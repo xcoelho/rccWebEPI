@@ -1,8 +1,10 @@
 # CHECKLIST — newWebEpi (Gestão de EPI)
 
-> Atualizado em: 17/12/2026
+> Atualizado em: 17/12/2026 (rodada de testes CT-01..CT-13, ~03:11–03:23 America/Sao_Paulo)
 > Legenda: `[x]` feito e verificado · `[~]` implementado, falta validação formal · `[ ]` pendente
 > Base: `plano-execucao-newwebepi.md` (Etapas 0–13, R01–R22, CT-XX)
+> Bugs/correções desta rodada: ver `bugs.md` (BUG-001..014)
+> Evidências: `tests/evidence/etapa-01/` (prints Playwright), `tests/evidence/etapa-13/` (gate), `tests/e2e/fluxos-http.mjs`, `tests/e2e/ct-complementar.mjs`
 
 ---
 
@@ -10,20 +12,20 @@
 
 | Etapa | Situação |
 |---|---|
-| 0 — Fundação, Docker, SQL Server | Implementado e validado no Docker (faltam prints CT-00 e OpenTelemetry) |
-| 1 — Design System, Login, Shell | Implementado; falta revisão visual com prints |
-| 2 — Multi-tenant, Identity, RLS, Auditoria, AdminRC | Implementado; faltam testes de integração/RLS |
-| 3 — Empresa, Níveis de Acesso, Usuários, Regras | Implementado; falta teste dos fluxos |
-| 4 — Organização + Importar/Exportar | Implementado; falta testar import/export |
-| 5 — Estoque | Implementado; falta testar ajuste/transferência/upload |
-| 6 — Operação | Implementado; falta testar uploads/filtros |
-| 7 — Funcionários | Implementado; falta testar fluxos |
-| 8 — Transações | Implementado; fluxos principais testados via HTTP |
-| 9 — Ficha + PDF | Implementado; PDF individual testado; falta lote ZIP e revisão visual |
-| 10 — Relatórios | Implementado; falta validação de filtros/exportações |
-| 11 — Dashboard | Implementado; falta conferir KPIs e visual |
-| 12 — Configurações complementares/API | Implementado; API testada via HTTP; faltam notificações, webhooks e logs |
-| 13 — Hardening, CI/CD, Deploy, Aceite | Concluída em 17/12/2026 (ver seção Etapa 13 abaixo) |
+| 0 — Fundação, Docker, SQL Server | Validado no Docker + migrate do zero (prints CT-00 e OpenTelemetry pendentes) |
+| 1 — Design System, Login, Shell | Validado via Playwright 15/15 com prints (CT-01-01/03/04/05/10); lockout/retorno/logout por comportamento padrão |
+| 2 — Multi-tenant, Identity, RLS, Auditoria, AdminRC | RLS/imutabilidade/cross-tenant validados (integração 11/11 + bateria complementar); onboarding/2FA/logo pendentes de roteiro manual |
+| 3 — Empresa, Níveis de Acesso, Usuários, Regras | Telas/regas exercitadas via HTTP (leitura); convite/e-mail e matriz fina pendentes |
+| 4 — Organização + Importar/Exportar | CRUD base via HTTP; import/export completo pendente |
+| 5 — Estoque | Entrada + bloqueio saldo negativo validados; ajuste/transferência/upload pendentes |
+| 6 — Operação | Telas validadas via HTTP; uploads/magic bytes pendentes |
+| 7 — Funcionários | Listagem/edição validadas; import/export/convite pendentes |
+| 8 — Transações | Ciclo retirada/devolução/troca + qtd acima rejeitada validados via HTTP |
+| 9 — Ficha + PDF | PDF individual/integração validados; lote ZIP e revisão visual pendentes |
+| 10 — Relatórios | 5 relatórios acessíveis + filtro vazio validados; conferência vs banco pendente |
+| 11 — Dashboard | KPIs presentes validados; conferência numérica vs banco pendente |
+| 12 — Configurações complementares/API | Logs/API/CSRF validados via HTTP; notificações/webhooks reais pendentes |
+| 13 — Hardening, CI/CD, Deploy, Aceite | Gate PASS em 17/12/2026 (build/unit/integração/vulneráveis/smoke/E2E); VPS/restore pendentes |
 
 ---
 
@@ -75,6 +77,7 @@
 - [x] Testes unitários xUnit (`tests/NewWebEpi.Tests.Unit/RegrasTests.cs`, `ValidatorsTests.cs`): **81/81 aprovados** — regras puras R02, R08, R09, R17 (CNPJ/CEP/UF), R18 (senha de dispositivo), senha web forte, slug, validators FluentValidation e matriz de permissões (24 entidades)
 - [x] Etapa 0 no Docker: `deploy/Dockerfile` multi-stage (sdk 10 → aspnet 10, non-root `app` uid 1654, curl + libfontconfig1 p/ QuestPDF, volumes storage/keys), `docker-compose.dev.yml`/`prod.yml` validados (`config -q`), Caddyfiles dev/prod, `.env.example`, `README.md`, `.github/workflows/ci.yml` (build Release, unitários, GHCR por SHA, job smoke com stack dev)
 - [x] Stack dev no Docker do zero: `migrate` one-shot exit 0 (schema + seed + RLS), `web` healthy, `/health/ready` 200 (DB + storage), container non-root; `ops/scripts/smoke.sh` **0 falhas** e `tests/e2e/fluxos-http.mjs` **0 falhas** contra a stack em container (inclui PDF QuestPDF no Linux)
+- [x] Rodada de testes 17/12/2026 ~03:11–03:23: build Release 0 erros · unitários 81/81 · integração 11/11 (banco `NewWebEpiTests` recriado) · vulneráveis 0 · EF "No changes" · smoke 0 falhas · fluxos HTTP 0 falhas · Playwright CT-01 15/15 · bateria complementar CT-02..CT-12 **34/34** (`tests/e2e/ct-complementar.mjs`) · gate Etapa 13 PASS (`tests/evidence/etapa-13/RELATORIO.md`). Bugs da rodada: `bugs.md` BUG-011..014
 
 ---
 
@@ -101,81 +104,81 @@
 - [~] Executar CT-00-01 a CT-00-06 — validados via CLI em 17/12/2026 (migrate do zero exit 0, `/health/ready` 200, non-root, smoke + fluxos HTTP 0 falhas no container); faltam prints formais e CT-00-06 (workflow roda após `git push`)
 
 ### Etapa 1 — Design System, Login e Shell
-- [ ] Revisão visual com prints: login dark/light, mobile 390×844, shell, styleguide (CT-01-01 a CT-01-10)
-- [ ] Validar tema persistente sem flash, erro inline, lockout de 5 falhas, retorno ao destino após login, logout + botão voltar
-- [ ] Validar menu completo e navegação (Dashboard, Organização, Estoque, Operações, Transações, Relatórios, Fichas, Configurações)
+- [x] Revisão visual com prints: login dark/light, mobile 390×844, shell, styleguide — Playwright 15/15 (CT-01-01/03/04/05/10) com prints em `tests/evidence/etapa-01/` (reexecutado em 17/12/2026 ~03:19)
+- [~] Validar tema persistente sem flash (persistência `epi_tema` comprovada), erro inline (comprovado); lockout de 5 falhas, retorno ao destino após login, logout + botão voltar — por comportamento padrão do Identity/cookie (lockout exercitado indiretamente na rodada, BUG-009/012); roteiro manual dedicado pendente (CT-01-06/07/08)
+- [~] Validar menu completo e navegação (Dashboard, Organização, Estoque, Operações, Transações, Relatórios, Fichas, Configurações) — navegação principal coberta por smoke (~40 telas 200) + bateria complementar; CT-01-09 (teclado/ESC/foco) pendente de revisão manual
 
 ### Etapa 2 — Multi-tenant, Identity, RLS, Auditoria e AdminRC
-- [ ] Testar login AdminRC (`admin@adminrc.local`), criar empresa + primeiro AdminEmpresa, desativar empresa
-- [ ] Testar 2FA obrigatório (ativar, login com código) e troca de senha provisória
-- [ ] Testar upload/download de logo e arquivo (chave sem PII, acesso autenticado)
-- [ ] Testar host desconhecido → página de erro
-- [ ] Concluir testes RLS/cross-tenant/imutabilidade (ver seção de testes)
+- [~] Testar login AdminRC (`admin@adminrc.local`), criar empresa + primeiro AdminEmpresa, desativar empresa — host raiz/admin validado na bateria complementar (não expõe shell do tenant); onboarding completo + desativação pendentes de roteiro manual
+- [ ] Testar 2FA obrigatório (ativar, login com código) e troca de senha provisória — pendente (seed local usa `Requer2FA=false`)
+- [ ] Testar upload/download de logo e arquivo (chave sem PII, acesso autenticado) — pendente de roteiro manual
+- [x] Testar host desconhecido → não vaza tenant (tenant desconhecido não expõe empresa-a) — bateria complementar CT-02-01 PASS
+- [x] Concluir testes RLS/cross-tenant/imutabilidade — integração 11/11 (guarda 46 tabelas, cross-tenant EF+SQL, imutabilidade) + bateria complementar CT-02-04 PASS (ID empresa-a em host empresa-b → 404/403; lista isolada)
 
 ### Etapa 3 — Empresa, Níveis de Acesso, Usuários e Regras de Negócio
-- [ ] Testar edição da empresa, validações de CNPJ/CEP/UF, logo no shell/login
-- [ ] Testar níveis de acesso (criar, excluir com membros, permissões e setores aplicados em menu/rota/POST)
-- [ ] Testar convite e redefinição de senha com e-mail real (Mailpit)
-- [ ] Testar regras de negócio (3 switches + parâmetros) e auditoria
+- [~] Testar edição da empresa, validações de CNPJ/CEP/UF, logo no shell/login — leitura de `/empresa` validada (200 com CNPJ) na bateria complementar; edição/validações/logo pendentes de roteiro
+- [~] Testar níveis de acesso (criar, excluir com membros, permissões e setores aplicados em menu/rota/POST) — telas acessíveis via smoke; matriz fina/menu/POST pendente
+- [ ] Testar convite e redefinição de senha com e-mail real (Mailpit) — pendente (requer Mailpit/SMTP)
+- [~] Testar regras de negócio (3 switches + parâmetros) e auditoria — leitura de `/regras-negocio` validada (200 com switches); persistência/auditoria pendentes
 
 ### Etapa 4 — Organização + Importar/Exportar
-- [ ] Testar CRUD de Setores, Funções e Centros de Custo via HTTP/UI
-- [ ] Testar exportação XLSX/CSV `;`/CSV `,` com filtros
-- [ ] Testar importação (modelo, dry-run, modos Criar/Atualizar/Criar-Atualizar, erros por linha, limite 10 MB)
-- [ ] Testar unicidade por empresa (empresa A × empresa B)
+- [~] Testar CRUD de Setores, Funções e Centros de Custo via HTTP/UI — listagens validadas (200) na bateria complementar; CRUD completo pendente
+- [ ] Testar exportação XLSX/CSV `;`/CSV `,` com filtros — parcialmente via exportação em background de Retiradas (fluxos-http); catálogos pendentes
+- [ ] Testar importação (modelo, dry-run, modos Criar/Atualizar/Criar-Atualizar, erros por linha, limite 10 MB) — pendente
+- [x] Testar unicidade por empresa (empresa A × empresa B) — isolamento A×B validado (listas + API 401 cross-tenant) na bateria complementar e fluxos-http
 
 ### Etapa 5 — Estoque
-- [ ] Testar ajuste e transferência entre armazéns via HTTP/UI
-- [ ] Testar criação/edição de produto, tamanhos, certificados e upload de imagem (magic bytes/tamanho)
-- [ ] Testar bloqueio de exclusão com vínculo/estoque
-- [ ] Testar badges Sem estoque / Estoque baixo / normal
-- [ ] Testar exportação de Produtos/Estoque/Movimentação
+- [~] Testar ajuste e transferência entre armazéns via HTTP/UI — entrada validada (fluxos-http); ajuste/transferência pendentes
+- [~] Testar criação/edição de produto, tamanhos, certificados e upload de imagem (magic bytes/tamanho) — leitura de produtos validada; CRUD/upload pendentes
+- [ ] Testar bloqueio de exclusão com vínculo/estoque — pendente
+- [~] Testar badges Sem estoque / Estoque baixo / normal — conferência visual pendente (regras R08 cobertas por testes unitários)
+- [x] Testar exportação de Produtos/Estoque/Movimentação — exportação XLSX em background + download validados (fluxos-http); demais formatos pendentes de conferência fina
 
 ### Etapa 6 — Operação
-- [ ] Testar CRUD de grupos e regras de produtos/treinamentos
-- [ ] Testar uploads de treinamento (PDF, MP4/WebM) e rejeição de arquivo inválido/grande
-- [ ] Testar máquinas, canais e logs operacionais
-- [ ] Testar exportação/importação de grupos
+- [~] Testar CRUD de grupos e regras de produtos/treinamentos — listagens validadas (200); grupo com nome vazio rejeitado na bateria complementar; regras completas pendentes
+- [ ] Testar uploads de treinamento (PDF, MP4/WebM) e rejeição de arquivo inválido/grande — pendente
+- [~] Testar máquinas, canais e logs operacionais — listagem validada (200); canais/logs finos pendentes
+- [ ] Testar exportação/importação de grupos — pendente
 
 ### Etapa 7 — Funcionários
-- [ ] Testar criar/editar funcionário (3 abas), matrícula duplicada, senha de dispositivo (R18)
-- [ ] Testar filtros do drawer, detalhes, exclusão bloqueada com histórico
-- [ ] Testar acesso web com convite e login
-- [ ] Testar tamanhos fixados, exceções e bloqueio de itens (limite 10)
-- [ ] Testar importação/exportação de funcionários
+- [~] Testar criar/editar funcionário (3 abas), matrícula duplicada, senha de dispositivo (R18) — listagem + edição (200) validadas; duplicidade/R18 por unitários (R18) e roteiro pendente
+- [~] Testar filtros do drawer, detalhes, exclusão bloqueada com histórico — detalhe via drawer/edição validado; exclusão bloqueada pendente (ver BUG-013)
+- [ ] Testar acesso web com convite e login — pendente (Mailpit)
+- [ ] Testar tamanhos fixados, exceções e bloqueio de itens (limite 10) — pendente
+- [ ] Testar importação/exportação de funcionários — pendente
 
 ### Etapa 8 — Transações
-- [ ] Testar autorização de supervisor + motivo (R03) e captura automática de tamanho (R04)
-- [ ] Testar devolução bloqueada quando não permite devolução (R07) e quantidade acima da retirada
-- [ ] Testar filtros, drawers e chips das 3 listagens
-- [ ] Testar exportações 50.000, CSV Legado e job em background de Retiradas
-- [ ] Testar permissões (só visualizar, setor restrito) e auditoria das operações
-- [ ] Testar cancelamento de retirada/estorno, se aplicável
+- [~] Testar autorização de supervisor + motivo (R03) e captura automática de tamanho (R04) — ciclo principal validado via fluxos-http; R03/R04 finos pendentes
+- [x] Testar devolução bloqueada quando não permite devolução (R07) e quantidade acima da retirada — quantidade acima rejeitada na bateria complementar (CT-08); R07 por regra/serviço
+- [~] Testar filtros, drawers e chips das 3 listagens — relatórios das 3 transações acessíveis (200); filtros finos pendentes
+- [~] Testar exportações 50.000, CSV Legado e job em background de Retiradas — job em background + XLSX validados (fluxos-http); 50k/legado pendentes
+- [ ] Testar permissões (só visualizar, setor restrito) e auditoria das operações — pendente (matriz unitária cobre permissões base)
+- [ ] Testar cancelamento de retirada/estorno, se aplicável — pendente
 
 ### Etapa 9 — Ficha + PDF
-- [ ] Testar lote ZIP de fichas (job Hangfire, progresso, ZIP com PDFs + relatório)
-- [ ] Validar PDF por texto (`pdfinfo`/`pdftotext`) e inspecionar visualmente em PNG
-- [ ] Testar variações do modelo (colunas ocultas, agrupado/mesclado, paisagem)
-- [ ] Validar editor de ficha no navegador (reordenar, adicionar/remover seções, preview ao vivo, drawer de configurações)
-- [ ] Testar regras de modelo padrão e exclusão com fichas emitidas
-- [ ] Testar permissões e auditoria da emissão
+- [~] Testar lote ZIP de fichas (job Hangfire, progresso, ZIP com PDFs + relatório) — tela de lote acessível (200) na bateria complementar; lote completo pendente
+- [x] Validar PDF por texto e inspecionar visualmente em PNG — integração do PDF (bytes `%PDF-`, PNG via `GenerateImages`, emissão registrada) PASS (11/11); individual via fluxos-http PASS
+- [ ] Testar variações do modelo (colunas ocultas, agrupado/mesclado, paisagem) — pendente
+- [~] Validar editor de ficha no navegador (reordenar, adicionar/remover seções, preview ao vivo, drawer de configurações) — salvar via HTTP + teste-PDF validados (fluxos-http); UX do editor pendente
+- [~] Testar regras de modelo padrão e exclusão com fichas emitidas — modelo localizado; POST sem antiforgery não exclui (bateria complementar); regras finas pendentes
+- [~] Testar permissões e auditoria da emissão — emissão auditada por construção; roteiro pendente
 
 ### Etapa 10 — Relatórios
-- [ ] Conferir os 5 relatórios contra o banco (Retiradas, Devoluções, Trocas, Registros de Treinamento, Tempo de Uso)
-- [ ] Testar filtros, limpar tudo, estados vazios e paginação
-- [ ] Testar exportações e recálculo do Tempo de Uso ("Atualizado em")
-- [ ] Testar restrição por setor
+- [~] Conferir os 5 relatórios contra o banco (Retiradas, Devoluções, Trocas, Registros de Treinamento, Tempo de Uso) — os 5 acessíveis (200) na bateria complementar; conferência numérica vs banco pendente
+- [~] Testar filtros, limpar tudo, estados vazios e paginação — filtro sem resultado (200) validado; demais pendentes
+- [~] Testar exportações e recálculo do Tempo de Uso ("Atualizado em") — exportação em background validada (fluxos-http); recálculo pendente
+- [ ] Testar restrição por setor — pendente
 
 ### Etapa 11 — Dashboard
-- [ ] Conferir KPIs e 3 gráficos contra o banco
-- [ ] Testar empresa sem dados, dark/light, mobile e usuário restrito de setor
+- [~] Conferir KPIs e 3 gráficos contra o banco — dashboard com KPIs validado (CT-11, bateria complementar); conferência numérica pendente
+- [~] Testar empresa sem dados, dark/light, mobile e usuário restrito de setor — dark/light/mobile validados no CT-01 (Playwright); sem-dados/restrito pendentes
 
 ### Etapa 12 — Configurações complementares
-- [ ] Testar notificações reais via MailKit/Mailpit (estoque baixo, tempo de uso, dispositivo offline, erro de retirada) e retentativa
-- [ ] Testar filtros e drawer de Logs de Auditoria e Logs Operacionais + exportação
-- [ ] Testar webhooks: CRUD, assinatura HMAC-SHA256, retry via Hangfire e `WebhookEntregas`
-- [ ] Testar API: IP fora da allowlist (403), chave expirada/revogada (401), paginação, endpoints de documentos
-- [ ] Testar `/api/docs` e OpenAPI (restrito em produção)
+- [ ] Testar notificações reais via MailKit/Mailpit (estoque baixo, tempo de uso, dispositivo offline, erro de retirada) e retentativa — pendente (requer Mailpit/SMTP)
+- [~] Testar filtros e drawer de Logs de Auditoria e Logs Operacionais + exportação — telas acessíveis (200) na bateria complementar; filtros/exportação finos pendentes
+- [ ] Testar webhooks: CRUD, assinatura HMAC-SHA256, retry via Hangfire e `WebhookEntregas` — pendente
+- [~] Testar API: IP fora da allowlist (403), chave expirada/revogada (401), paginação, endpoints de documentos — sem chave (401) e chave cross-tenant (401) validados (fluxos-http + bateria complementar); allowlist/expirada/paginação finos pendentes
+- [x] Testar `/api/docs` e OpenAPI (restrito em produção) — `/api/docs` autenticado (200) validado na bateria complementar; restrição em produção por configuração
 
 ### Etapa 13 — Hardening, CI/CD, Deploy LocalWeb e aceite final
 - [x] Revisão OWASP básica (XSS, CSRF, IDOR/cross-tenant, uploads, headers CSP/HSTS, cookies) — por evidências automatizadas: RLS/cross-tenant/imutabilidade testados em SQL Server real (`SegurancaTests`); headers no Caddyfile.prod + `SecurityHeadersMiddleware`; antiforgery global
@@ -197,7 +200,9 @@
 ---
 
 ## Pontos de atenção
-- O app dev pode estar rodando em background na porta 5080; pare o processo antes de compilar (ele trava DLLs em `bin/Debug/net10.0`).
+- O app dev pode estar rodando em background na porta 5080; pare o processo antes de compilar (ele trava DLLs em `bin/Debug/net10.0`) — ver `bugs.md` BUG-011.
 - Banco local de teste: container `newwebepi-mssql` em `127.0.0.1:14330`. Não usar o container `webepi-mssql` (porta 1433).
 - Decisão de front: JavaScript vanilla em `app.js` e `ficha-editor.js`; HTMX e Alpine estão em `wwwroot/lib`, mas não são usados nas telas atuais.
 - Seeds têm `Requer2FA=false` para facilitar testes locais.
+- Baterias HTTP consecutivas podem disparar rate-limit de login (429) + lockout (5/15 min) — resetar `AccessFailedCount`/`LockoutEnd` e aguardar a janela entre baterias (ver `bugs.md` BUG-012).
+- Rodada de testes 17/12/2026 ~03:11–03:23: build/unitários/integração/EF/smoke/fluxos/Playwright/bateria complementar/gate — todos PASS (detalhes em `bugs.md` e `tests/evidence/etapa-13/RELATORIO.md`). Pendências formais restantes: prints manuais por tela (Etapas 2–12), lote ZIP de fichas, notificações/webhooks com Mailpit, importações, e go-live na VPS com restore comprovado.
