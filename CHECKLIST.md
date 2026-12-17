@@ -106,7 +106,7 @@
 ### Etapa 1 — Design System, Login e Shell
 - [x] Revisão visual com prints: login dark/light, mobile 390×844, shell, styleguide — Playwright 15/15 (CT-01-01/03/04/05/10) com prints em `tests/evidence/etapa-01/` (reexecutado em 17/12/2026 ~03:19)
 - [~] Validar tema persistente sem flash (persistência `epi_tema` comprovada), erro inline (comprovado); lockout de 5 falhas, retorno ao destino após login, logout + botão voltar — por comportamento padrão do Identity/cookie (lockout exercitado indiretamente na rodada, BUG-009/012); roteiro manual dedicado pendente (CT-01-06/07/08)
-- [~] Validar menu completo e navegação (Dashboard, Organização, Estoque, Operações, Transações, Relatórios, Fichas, Configurações) — navegação principal coberta por smoke (~40 telas 200) + bateria complementar; CT-01-09 (teclado/ESC/foco) pendente de revisão manual
+- [~] Validar menu completo e navegação (Dashboard, Organização, Estoque, Operações, Transações, Relatórios, Fichas, Configurações) — navegação principal coberta por smoke (~40 telas 200) + bateria complementar; CT-01-09 (teclado/ESC/foco) pendente de revisão manual. BUG-016 (17/12/2026 ~03:58–04:13): sidebar marcava todos os itens de Relatórios/Fichas como ativos (chave de navegação compartilhada) — corrigido p/ chave por item; reteste `tests/e2e/bug016-sidebar-active.mjs` 0 falhas (ver `bugs.md`)
 
 ### Etapa 2 — Multi-tenant, Identity, RLS, Auditoria e AdminRC
 - [~] Testar login AdminRC (`admin@adminrc.local`), criar empresa + primeiro AdminEmpresa, desativar empresa — host raiz/admin validado na bateria complementar (não expõe shell do tenant); onboarding completo + desativação pendentes de roteiro manual

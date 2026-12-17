@@ -241,7 +241,7 @@ public class FichasController : BaseController
     public async Task<IActionResult> Emitir(CancellationToken ct)
     {
         if (!await PodeVer("modelos_ficha") && !await PodeVer("funcionarios")) return Negar();
-        Pagina("Emitir Ficha", "Gere a ficha de controle de EPI em PDF para um funcionário", "fichas");
+        Pagina("Emitir Ficha", "Gere a ficha de controle de EPI em PDF para um funcionário", "fichas-emitir");
         var funcs = Db.Funcionarios.Where(f => f.EmpresaId == EmpresaId && f.Situacao == SituacaoFuncionario.Ativo);
         if (Tenant.SetoresPermitidos is { Count: > 0 })
         {
@@ -277,7 +277,7 @@ public class FichasController : BaseController
     public async Task<IActionResult> Lote(CancellationToken ct)
     {
         if (!await PodeVer("modelos_ficha") && !await PodeVer("funcionarios")) return Negar();
-        Pagina("Fichas em Lote", "Gere fichas em PDF para vários funcionários em um arquivo ZIP", "fichas");
+        Pagina("Fichas em Lote", "Gere fichas em PDF para vários funcionários em um arquivo ZIP", "fichas-lote");
         var funcs = Db.Funcionarios.Where(f => f.EmpresaId == EmpresaId && f.Situacao == SituacaoFuncionario.Ativo);
         if (Tenant.SetoresPermitidos is { Count: > 0 }) { var ids = Tenant.SetoresPermitidos.ToList(); funcs = funcs.Where(f => f.SetorId != null && ids.Contains(f.SetorId.Value)); }
         ViewBag.Funcionarios = await funcs.OrderBy(f => f.Nome).ToListAsync(ct);
@@ -315,7 +315,7 @@ public class FichasController : BaseController
     public async Task<IActionResult> Emitidas(Guid? funcionarioId, Guid? modeloId, DateOnly? inicio, DateOnly? fim, int pagina = 1, CancellationToken ct = default)
     {
         if (!await PodeVer("modelos_ficha") && !await PodeVer("funcionarios")) return Negar();
-        Pagina("Fichas Emitidas", "Histórico de fichas geradas com código de verificação e hash", "fichas");
+        Pagina("Fichas Emitidas", "Histórico de fichas geradas com código de verificação e hash", "fichas-emitidas");
         var q = Db.FichasEmitidas.AsNoTracking().Include(f => f.Funcionario).Where(f => f.EmpresaId == EmpresaId);
         if (funcionarioId.HasValue) q = q.Where(f => f.FuncionarioId == funcionarioId.Value);
         if (modeloId.HasValue) q = q.Where(f => f.ModeloId == modeloId.Value);

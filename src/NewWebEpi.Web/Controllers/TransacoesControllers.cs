@@ -130,7 +130,7 @@ public class RetiradasController : BaseController
     public async Task<IActionResult> Relatorio([FromQuery] RelatorioFiltro f, int pagina = 1, CancellationToken ct = default)
     {
         if (!await PodeVer("relatorios") && !await PodeVer("retiradas")) return Negar();
-        Pagina("Relatório de Retiradas", "Análise de retiradas por período, setor, funcionário e produto", "relatorios");
+        Pagina("Relatório de Retiradas", "Análise de retiradas por período, setor, funcionário e produto", "rel-retiradas");
         return View("Index", await MontarListaAsync(f, pagina, true, ct));
     }
 
@@ -336,7 +336,7 @@ public class DevolucoesController : BaseController
     public async Task<IActionResult> Relatorio([FromQuery] RelatorioFiltro f, int pagina = 1, CancellationToken ct = default)
     {
         if (!await PodeVer("relatorios") && !await PodeVer("devolucoes")) return Negar();
-        Pagina("Relatório de Devoluções", "Análise de devoluções por período, setor, funcionário e produto", "relatorios");
+        Pagina("Relatório de Devoluções", "Análise de devoluções por período, setor, funcionário e produto", "rel-devolucoes");
         return View("Index", await MontarListaAsync(f, pagina, true, ct));
     }
 
@@ -498,7 +498,7 @@ public class TrocasController : BaseController
     public async Task<IActionResult> Relatorio([FromQuery] RelatorioFiltro f, int pagina = 1, CancellationToken ct = default)
     {
         if (!await PodeVer("relatorios") && !await PodeVer("trocas")) return Negar();
-        Pagina("Relatório de Trocas", "Análise de trocas por período, setor, funcionário e produto", "relatorios");
+        Pagina("Relatório de Trocas", "Análise de trocas por período, setor, funcionário e produto", "rel-trocas");
         return View("Index", await MontarListaAsync(f, pagina, true, ct));
     }
 

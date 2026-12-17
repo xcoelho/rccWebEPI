@@ -29,6 +29,7 @@
 | BUG-013 | Asserts frágeis na bateria CT complementar (rota de detalhe inexistente; rota POST de CSRF inexistente) | Baixa | RESOLVIDO | 2026-12-17 ~03:20 | 2026-12-17 03:21 | bateria complementar 34/34 PASS |
 | BUG-014 | Launcher `abrir-sistema.cmd` trava sob automação não-interativa na 2ª abertura (`start` interativo) | Baixa | ABERTO (monitorar) | 2026-12-17 ~03:14–03:19 | — | abertura manual OK; automação via PowerShell travou (timeout 300s) |
 | BUG-015 | Redirect pós-salvamento em Produtos (e Armazéns/Grupos/Treinamentos/Máquinas) apontava p/ `/{recurso}/{id}` = **404** | Alta | RESOLVIDO | 2026-12-17 ~03:45 | 2026-12-17 ~03:52 | `bug015-produto-imagem.mjs` 0 falhas (imagem salva + redirect 200) |
+| BUG-016 | Sidebar marcava **todos** os itens de Relatórios/Fichas como selecionados | Média | RESOLVIDO | 2026-12-17 ~03:58 | 2026-12-17 ~04:13 | `bug016-sidebar-active.mjs` 0 falhas (1 active/grupo) |
 
 ---
 
@@ -139,6 +140,16 @@
   - Conferência final por grep: nenhum `"/(produtos|armazens|grupos|treinamentos|maquinas)/{"` restante nos controllers.
 - **Reteste:** 2026-12-17 ~03:52 — build Release 0 erros; app religada; `node tests/e2e/bug015-produto-imagem.mjs` = **0 falhas**: login 302 → `GET /produtos/detalhe/{id}` 200 → `POST /produtos/salvarbasico` (multipart c/ PNG 1×1) 302 p/ `/produtos/detalhe/{id}?tab=basico` → destino 200 → `GET /produtos/imagem/{id}` 200 `image/png` (68 bytes).
 
+### BUG-016 — Sidebar: todos os itens de Relatórios/Fichas marcados como ativos — RESOLVIDO
+- **Descoberto em:** 2026-12-17 ~03:58 (America/Sao_Paulo), relato do usuário com print da sidebar · **Severidade:** Média (visual/UX) · **Etapas:** 1 (Shell), 9 (Fichas), 10 (Relatórios)
+- **Sintoma:** ao abrir qualquer página do grupo **Relatórios** (Retiradas/Devoluções/Trocas/Registros/Tempo de Uso), todos os 5 itens apareciam destacados (fundo verde); só **Exportações** ficava sem destaque. O mesmo ocorria no grupo **Fichas** (4 itens destacados).
+- **Não era o CSS:** `.nav-item.active` em `wwwroot/css/app.css` está correto (destaca só quem tem a classe). O defeito estava no markup/dados: vários `<a class="nav-item">` compartilhavam a **mesma chave** de navegação (`nav == "relatorios"` / `nav == "fichas"`), então todos recebiam `active` ao mesmo tempo. Exportações (`nav == "exportacoes"`) era o único com chave própria — por isso era o único correto na foto.
+- **Causa raiz:** em `_Layout.cshtml`, os 5 itens de Relatórios usavam `nav == "relatorios"` e os 4 itens de Fichas usavam `nav == "fichas"`; os controllers (`Pagina(..., "relatorios")` / `"fichas"`) também reusavam a chave do grupo para todas as páginas-filhas.
+- **Correção:** chaves **distintas por item** (mantendo a chave genérica só para abrir o `<details>` do grupo):
+  - `_Layout.cshtml`: itens com `rel-retiradas`, `rel-devolucoes`, `rel-trocas`, `rel-treinamentos`, `rel-tempo-uso`, `fichas-emitir`, `fichas-lote`, `fichas-emitidas` (+ `grupoRelatorios`/`grupoFichas` reconhecendo as novas chaves para manter o grupo aberto);
+  - Controllers: `TransacoesControllers.Relatorio*` → `rel-*`; `RelatoriosController.RegistrosTreinamento` → `rel-treinamentos`, `TempoUso` → `rel-tempo-uso` (o índice `Index` mantém `"relatorios"`); `FichasControllers.Emitir/Lote/Emitidas` → `fichas-*` (Index/Editor mantêm `"fichas"`).
+- **Reteste:** 2026-12-17 ~04:13 — build Release 0 erros; app religada; antes da correção `bug016-sidebar-active.mjs` reproduziu 5 ativos (Relatórios) e 4 ativos (Fichas) em 9 páginas; depois = **0 falhas** (exatamente 1 `active` por grupo, no item da página), smoke 0 falhas, unitários 81/81.
+
 ---
 
 ## Histórico de correções (sessões anteriores à retomada de 17/12/2026)
@@ -167,4 +178,5 @@ Itens já registrados no `CHECKLIST.md` ("Correções aplicadas") e validados na
 | 2026-12-17 | BUG-001..010 | build + unitários + integração + smoke + fluxos HTTP + Playwright + gate | ver `tests/evidence/etapa-13/RELATORIO.md` e `CHECKLIST.md` | logs em `tests/evidence/etapa-13/` |
 | 2026-12-17 ~03:11–03:21 | BUG-001..013 (BUG-014 aberto/monitorar) | build Release 0 erros; unitários 81/81; integração 11/11; vulneráveis 0; EF No changes; smoke 0 falhas; fluxos HTTP 0 falhas; Playwright CT-01 15/15; bateria complementar CT-02..CT-12 34/34 | **PASS** (ver CHECKLIST.md) | `tests/e2e/ct-complementar.mjs`; logs da rodada em `tests/evidence/etapa-13/` |
 | 2026-12-17 ~03:45–03:52 | BUG-015 | salvar produto com imagem (multipart) → redirect `/produtos/detalhe/{id}` 200 + imagem servida | **PASS** (0 falhas) | `tests/e2e/bug015-produto-imagem.mjs` |
+| 2026-12-17 ~03:58–04:13 | BUG-016 | sidebar Relatórios/Fichas: exatamente 1 `active` por grupo (o da página) em 12 URLs | **PASS** (0 falhas) | `tests/e2e/bug016-sidebar-active.mjs` |
 | _(próximas rodadas)_ | | | | |

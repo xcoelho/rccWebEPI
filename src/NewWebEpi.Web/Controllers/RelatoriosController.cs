@@ -42,7 +42,7 @@ public class RelatoriosController : BaseController
     public async Task<IActionResult> RegistrosTreinamento([FromQuery] RelatorioFiltro f, int pagina = 1, CancellationToken ct = default)
     {
         if (!await PodeVer("relatorios") && !await PodeVer("treinamentos")) return Negar();
-        Pagina("Registros de Treinamento", "Histórico de treinamentos realizados pelos funcionários", "relatorios");
+        Pagina("Registros de Treinamento", "Histórico de treinamentos realizados pelos funcionários", "rel-treinamentos");
         var q = Db.TreinamentoRegistros.AsNoTracking().Include(r => r.Treinamento).Include(r => r.Funcionario).ThenInclude(x => x!.Setor)
             .Where(r => r.EmpresaId == EmpresaId);
         if (f.TreinamentoId.HasValue) q = q.Where(r => r.TreinamentoId == f.TreinamentoId.Value);
@@ -78,7 +78,7 @@ public class RelatoriosController : BaseController
     public async Task<IActionResult> TempoUso([FromQuery] RelatorioFiltro f, int pagina = 1, CancellationToken ct = default)
     {
         if (!await PodeVer("relatorios") && !await PodeVer("funcionarios")) return Negar();
-        Pagina("Tempo de Uso de EPI", "EPIs vencidos, a vencer e em dia por funcionário", "relatorios");
+        Pagina("Tempo de Uso de EPI", "EPIs vencidos, a vencer e em dia por funcionário", "rel-tempo-uso");
         var q = Db.TempoUsoEpiSnapshots.AsNoTracking().Include(s => s.Funcionario).ThenInclude(x => x!.Setor).Include(s => s.Produto)
             .Where(s => s.EmpresaId == EmpresaId);
         if (f.FuncionarioId.HasValue) q = q.Where(s => s.FuncionarioId == f.FuncionarioId.Value);

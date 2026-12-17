@@ -17,8 +17,8 @@
     var grupoEstoque = nav is "produtos" or "armazens" or "movimentacoes";
     var grupoOperacao = nav is "grupos" or "maquinas" or "treinamentos";
     var grupoTransacoes = nav is "retiradas" or "devolucoes" or "trocas";
-    var grupoRelatorios = nav is "relatorios" or "exportacoes";
-    var grupoFichas = nav == "fichas";
+    var grupoRelatorios = nav is "relatorios" or "rel-retiradas" or "rel-devolucoes" or "rel-trocas" or "rel-treinamentos" or "rel-tempo-uso" or "exportacoes";
+    var grupoFichas = nav is "fichas" or "fichas-emitir" or "fichas-lote" or "fichas-emitidas";
     var grupoConfig = nav is "usuarios" or "niveis" or "integracao" or "notificacoes" or "empresa" or "regras" or "logs-auditoria" or "logs-operacionais";
     var verRelatorios = P("relatorios") || P("retiradas") || P("devolucoes") || P("trocas") || P("treinamentos") || P("funcionarios");
     var verFichas = P("modelos_ficha") || P("funcionarios");
@@ -97,11 +97,11 @@
                     <details class="nav-collapse" open="@(grupoRelatorios ? "open" : null)">
                         <summary class="nav-grupo">@Html.Raw(Icons.Get("chart")) Relatórios <span class="chevron">@Html.Raw(Icons.Get("chevron"))</span></summary>
                         <div class="nav-sub">
-                            @if (P("relatorios") || P("retiradas")) { <a class="nav-item @(nav == "relatorios" ? "active" : "")" href="/retiradas/relatorio">Retiradas</a> }
-                            @if (P("relatorios") || P("devolucoes")) { <a class="nav-item @(nav == "relatorios" ? "active" : "")" href="/devolucoes/relatorio">Devoluções</a> }
-                            @if (P("relatorios") || P("trocas")) { <a class="nav-item @(nav == "relatorios" ? "active" : "")" href="/trocas/relatorio">Trocas</a> }
-                            @if (P("relatorios") || P("treinamentos")) { <a class="nav-item @(nav == "relatorios" ? "active" : "")" href="/relatorios/registros-treinamento">Registros de Treinamento</a> }
-                            @if (P("relatorios") || P("funcionarios")) { <a class="nav-item @(nav == "relatorios" ? "active" : "")" href="/relatorios/tempo-uso">Tempo de Uso de EPI</a> }
+                            @if (P("relatorios") || P("retiradas")) { <a class="nav-item @(nav == "rel-retiradas" ? "active" : "")" href="/retiradas/relatorio">Retiradas</a> }
+                            @if (P("relatorios") || P("devolucoes")) { <a class="nav-item @(nav == "rel-devolucoes" ? "active" : "")" href="/devolucoes/relatorio">Devoluções</a> }
+                            @if (P("relatorios") || P("trocas")) { <a class="nav-item @(nav == "rel-trocas" ? "active" : "")" href="/trocas/relatorio">Trocas</a> }
+                            @if (P("relatorios") || P("treinamentos")) { <a class="nav-item @(nav == "rel-treinamentos" ? "active" : "")" href="/relatorios/registros-treinamento">Registros de Treinamento</a> }
+                            @if (P("relatorios") || P("funcionarios")) { <a class="nav-item @(nav == "rel-tempo-uso" ? "active" : "")" href="/relatorios/tempo-uso">Tempo de Uso de EPI</a> }
                             <a class="nav-item @(nav == "exportacoes" ? "active" : "")" href="/exportacoes">Exportações</a>
                         </div>
                     </details>
@@ -113,9 +113,9 @@
                         <summary class="nav-grupo">@Html.Raw(Icons.Get("file")) Fichas <span class="chevron">@Html.Raw(Icons.Get("chevron"))</span></summary>
                         <div class="nav-sub">
                             @if (P("modelos_ficha")) { <a class="nav-item @(nav == "fichas" ? "active" : "")" href="/fichas">Modelos de Ficha</a> }
-                            <a class="nav-item @(nav == "fichas" ? "active" : "")" href="/fichas/emitir">Emitir Ficha</a>
-                            <a class="nav-item @(nav == "fichas" ? "active" : "")" href="/fichas/lote">Fichas em Lote</a>
-                            <a class="nav-item @(nav == "fichas" ? "active" : "")" href="/fichas/emitidas">Fichas Emitidas</a>
+                            <a class="nav-item @(nav == "fichas-emitir" ? "active" : "")" href="/fichas/emitir">Emitir Ficha</a>
+                            <a class="nav-item @(nav == "fichas-lote" ? "active" : "")" href="/fichas/lote">Fichas em Lote</a>
+                            <a class="nav-item @(nav == "fichas-emitidas" ? "active" : "")" href="/fichas/emitidas">Fichas Emitidas</a>
                         </div>
                     </details>
                 }
