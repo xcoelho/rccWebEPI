@@ -129,6 +129,7 @@
 
 ### Etapa 5 — Estoque
 - [x] BUG-015 (17/12/2026 ~03:45–03:52): salvar produto com imagem redirecionava p/ `/produtos/{id}` (404) — corrigido p/ `/produtos/detalhe/{id}` também em Armazéns/Grupos/Treinamentos/Máquinas; reteste `tests/e2e/bug015-produto-imagem.mjs` 0 falhas (ver `bugs.md`)
+- [x] BUG-017 (17/12/2026 ~09:52–09:58, melhoria UX): miniaturas da lista de Produtos 38px → 68px (~80% maiores, escopo `.produtos-lista`) p/ identificar o EPI; reteste `tests/e2e/bug017-produtos-thumb.mjs` (68×68px) + print em `tests/evidence/etapa-05/` (ver `bugs.md`)
 - [~] Testar ajuste e transferência entre armazéns via HTTP/UI — entrada validada (fluxos-http); ajuste/transferência pendentes
 - [~] Testar criação/edição de produto, tamanhos, certificados e upload de imagem (magic bytes/tamanho) — leitura de produtos validada; CRUD/upload pendentes
 - [ ] Testar bloqueio de exclusão com vínculo/estoque — pendente

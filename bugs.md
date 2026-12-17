@@ -30,6 +30,7 @@
 | BUG-014 | Launcher `abrir-sistema.cmd` trava sob automação não-interativa na 2ª abertura (`start` interativo) | Baixa | ABERTO (monitorar) | 2026-12-17 ~03:14–03:19 | — | abertura manual OK; automação via PowerShell travou (timeout 300s) |
 | BUG-015 | Redirect pós-salvamento em Produtos (e Armazéns/Grupos/Treinamentos/Máquinas) apontava p/ `/{recurso}/{id}` = **404** | Alta | RESOLVIDO | 2026-12-17 ~03:45 | 2026-12-17 ~03:52 | `bug015-produto-imagem.mjs` 0 falhas (imagem salva + redirect 200) |
 | BUG-016 | Sidebar marcava **todos** os itens de Relatórios/Fichas como selecionados | Média | RESOLVIDO | 2026-12-17 ~03:58 | 2026-12-17 ~04:13 | `bug016-sidebar-active.mjs` 0 falhas (1 active/grupo) |
+| BUG-017 | (Melhoria UX) Miniaturas da lista de Produtos pequenas demais p/ identificar o EPI | Baixa | RESOLVIDO | 2026-12-17 ~09:52 | 2026-12-17 ~09:58 | medição 68×68px + print `tests/evidence/etapa-05/` |
 
 ---
 
@@ -149,6 +150,13 @@
   - `_Layout.cshtml`: itens com `rel-retiradas`, `rel-devolucoes`, `rel-trocas`, `rel-treinamentos`, `rel-tempo-uso`, `fichas-emitir`, `fichas-lote`, `fichas-emitidas` (+ `grupoRelatorios`/`grupoFichas` reconhecendo as novas chaves para manter o grupo aberto);
   - Controllers: `TransacoesControllers.Relatorio*` → `rel-*`; `RelatoriosController.RegistrosTreinamento` → `rel-treinamentos`, `TempoUso` → `rel-tempo-uso` (o índice `Index` mantém `"relatorios"`); `FichasControllers.Emitir/Lote/Emitidas` → `fichas-*` (Index/Editor mantêm `"fichas"`).
 - **Reteste:** 2026-12-17 ~04:13 — build Release 0 erros; app religada; antes da correção `bug016-sidebar-active.mjs` reproduziu 5 ativos (Relatórios) e 4 ativos (Fichas) em 9 páginas; depois = **0 falhas** (exatamente 1 `active` por grupo, no item da página), smoke 0 falhas, unitários 81/81.
+
+### BUG-017 — (Melhoria UX) Miniaturas da lista de Produtos maiores — RESOLVIDO
+- **Descoberto em:** 2026-12-17 ~09:52 (America/Sao_Paulo), pedido do usuário com print da lista · **Severidade:** Baixa (UX) · **Etapa:** 5 (Estoque)
+- **Pedido:** deixar as imagens dos EPIs na lista de Produtos pelo menos 80% maiores para identificar o equipamento.
+- **Estado anterior:** `.thumb`/`.thumb-ph` = 38×38px globais (lista e detalhe).
+- **Correção:** regra escopada `.produtos-lista .thumb, .produtos-lista .thumb-ph { width:68px; height:68px }` (+68/38 ≈ +79% ≈ 80%; placeholder com ícone 30px) em `wwwroot/css/app.css`, aplicada só à tabela da lista (`Views/Produtos/Index.cshtml` com classe `produtos-lista`). O detalhe mantém 38px (preview de 64px inline).
+- **Reteste:** 2026-12-17 ~09:58 — build Release 0 erros; app religada; `node tests/e2e/bug017-produtos-thumb.mjs` mediu `.produtos-lista .thumb` = **68×68px** (CSS `68px`) e gerou `tests/evidence/etapa-05/produtos-lista-thumb-68px.png`; smoke 0 falhas.
 
 ---
 
