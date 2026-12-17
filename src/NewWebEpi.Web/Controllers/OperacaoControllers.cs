@@ -47,7 +47,7 @@ public class GruposController : BaseController
         await Db.SaveChangesAsync(ct);
         await Audit.RegistrarAsync("Criar", "Grupo", grupo.Id.ToString(), $"Grupo {nome} criado.");
         Ok("Grupo criado. Adicione produtos e treinamentos nas abas.");
-        return Redirect($"/grupos/{grupo.Id}");
+        return Redirect($"/grupos/detalhe/{grupo.Id}");
     }
 
     public async Task<IActionResult> Detalhe(Guid id, string tab = "geral", CancellationToken ct = default)
@@ -73,13 +73,13 @@ public class GruposController : BaseController
         var grupo = await Db.Grupos.FirstOrDefaultAsync(g => g.Id == id && g.EmpresaId == EmpresaId, ct);
         if (grupo == null) return NotFound();
         nome = (nome ?? "").Trim();
-        if (nome.Length == 0 || nome.Length > 100) { Erro("Informe um nome de 1 a 100 caracteres."); return Redirect($"/grupos/{id}"); }
+        if (nome.Length == 0 || nome.Length > 100) { Erro("Informe um nome de 1 a 100 caracteres."); return Redirect($"/grupos/detalhe/{id}"); }
         if (await Db.Grupos.AnyAsync(g => g.EmpresaId == EmpresaId && g.Id != id && g.Nome.ToLower() == nome.ToLower(), ct))
-        { Erro("Já existe um grupo com este nome."); return Redirect($"/grupos/{id}"); }
+        { Erro("Já existe um grupo com este nome."); return Redirect($"/grupos/detalhe/{id}"); }
         grupo.Nome = nome; grupo.AtualizadoEmUtc = Dt.UtcNow;
         await Db.SaveChangesAsync(ct);
         Ok("Grupo atualizado.");
-        return Redirect($"/grupos/{id}");
+        return Redirect($"/grupos/detalhe/{id}");
     }
 
     [HttpPost]
@@ -90,7 +90,7 @@ public class GruposController : BaseController
         var grupo = await Db.Grupos.Include(g => g.Produtos).Include(g => g.Treinamentos).FirstOrDefaultAsync(g => g.Id == id && g.EmpresaId == EmpresaId, ct);
         if (grupo == null) return NotFound();
         if (await Db.Funcionarios.AnyAsync(f => f.GrupoId == id, ct))
-        { Erro("Não é possível excluir o grupo: existem funcionários vinculados. Altere o grupo dos funcionários antes de excluir."); return Redirect($"/grupos/{id}"); }
+        { Erro("Não é possível excluir o grupo: existem funcionários vinculados. Altere o grupo dos funcionários antes de excluir."); return Redirect($"/grupos/detalhe/{id}"); }
         Db.GrupoProdutos.RemoveRange(grupo.Produtos);
         Db.GrupoTreinamentos.RemoveRange(grupo.Treinamentos);
         Db.Grupos.Remove(grupo);
@@ -105,14 +105,14 @@ public class GruposController : BaseController
     {
         if (!await PodeEditar("grupos")) return Negar();
         if (grupoIdInvalido(id) || !await Db.Grupos.AnyAsync(g => g.Id == id && g.EmpresaId == EmpresaId, ct)) return NotFound();
-        if (!await Db.Produtos.AnyAsync(p => p.Id == produtoId && p.EmpresaId == EmpresaId, ct)) { Erro("Produto não encontrado."); return Redirect($"/grupos/{id}?tab=produtos"); }
-        if (quantidade < 1) { Erro("A quantidade deve ser no mínimo 1."); return Redirect($"/grupos/{id}?tab=produtos"); }
-        if (periodoDias < 1 || periodoDias > 3650) { Erro("O período deve estar entre 1 e 3650 dias."); return Redirect($"/grupos/{id}?tab=produtos"); }
-        if (await Db.GrupoProdutos.AnyAsync(g => g.GrupoId == id && g.ProdutoId == produtoId, ct)) { Erro("Este produto já está no grupo."); return Redirect($"/grupos/{id}?tab=produtos"); }
+        if (!await Db.Produtos.AnyAsync(p => p.Id == produtoId && p.EmpresaId == EmpresaId, ct)) { Erro("Produto não encontrado."); return Redirect($"/grupos/detalhe/{id}?tab=produtos"); }
+        if (quantidade < 1) { Erro("A quantidade deve ser no mínimo 1."); return Redirect($"/grupos/detalhe/{id}?tab=produtos"); }
+        if (periodoDias < 1 || periodoDias > 3650) { Erro("O período deve estar entre 1 e 3650 dias."); return Redirect($"/grupos/detalhe/{id}?tab=produtos"); }
+        if (await Db.GrupoProdutos.AnyAsync(g => g.GrupoId == id && g.ProdutoId == produtoId, ct)) { Erro("Este produto já está no grupo."); return Redirect($"/grupos/detalhe/{id}?tab=produtos"); }
         Db.GrupoProdutos.Add(new GrupoProduto { EmpresaId = EmpresaId, GrupoId = id, ProdutoId = produtoId, Quantidade = quantidade, PeriodoDias = periodoDias });
         await Db.SaveChangesAsync(ct);
         Ok("Produto adicionado ao grupo.");
-        return Redirect($"/grupos/{id}?tab=produtos");
+        return Redirect($"/grupos/detalhe/{id}?tab=produtos");
     }
 
     [HttpPost]
@@ -122,12 +122,12 @@ public class GruposController : BaseController
         if (!await PodeEditar("grupos")) return Negar();
         var gp = await Db.GrupoProdutos.FirstOrDefaultAsync(g => g.GrupoId == id && g.ProdutoId == produtoId && g.EmpresaId == EmpresaId, ct);
         if (gp == null) return NotFound();
-        if (quantidade < 1) { Erro("A quantidade deve ser no mínimo 1."); return Redirect($"/grupos/{id}?tab=produtos"); }
-        if (periodoDias < 1 || periodoDias > 3650) { Erro("O período deve estar entre 1 e 3650 dias."); return Redirect($"/grupos/{id}?tab=produtos"); }
+        if (quantidade < 1) { Erro("A quantidade deve ser no mínimo 1."); return Redirect($"/grupos/detalhe/{id}?tab=produtos"); }
+        if (periodoDias < 1 || periodoDias > 3650) { Erro("O período deve estar entre 1 e 3650 dias."); return Redirect($"/grupos/detalhe/{id}?tab=produtos"); }
         gp.Quantidade = quantidade; gp.PeriodoDias = periodoDias;
         await Db.SaveChangesAsync(ct);
         Ok("Produto do grupo atualizado.");
-        return Redirect($"/grupos/{id}?tab=produtos");
+        return Redirect($"/grupos/detalhe/{id}?tab=produtos");
     }
 
     [HttpPost]
@@ -140,7 +140,7 @@ public class GruposController : BaseController
         Db.GrupoProdutos.Remove(gp);
         await Db.SaveChangesAsync(ct);
         Ok("Produto removido do grupo.");
-        return Redirect($"/grupos/{id}?tab=produtos");
+        return Redirect($"/grupos/detalhe/{id}?tab=produtos");
     }
 
     [HttpPost]
@@ -149,13 +149,13 @@ public class GruposController : BaseController
     {
         if (!await PodeEditar("grupos")) return Negar();
         if (!await Db.Grupos.AnyAsync(g => g.Id == id && g.EmpresaId == EmpresaId, ct)) return NotFound();
-        if (!await Db.Treinamentos.AnyAsync(t => t.Id == treinamentoId && t.EmpresaId == EmpresaId, ct)) { Erro("Treinamento não encontrado."); return Redirect($"/grupos/{id}?tab=treinamentos"); }
-        if (validadeDias.HasValue && (validadeDias < 1 || validadeDias > 3650)) { Erro("Validade deve estar entre 1 e 3650 dias."); return Redirect($"/grupos/{id}?tab=treinamentos"); }
-        if (await Db.GrupoTreinamentos.AnyAsync(g => g.GrupoId == id && g.TreinamentoId == treinamentoId, ct)) { Erro("Este treinamento já está vinculado ao grupo."); return Redirect($"/grupos/{id}?tab=treinamentos"); }
+        if (!await Db.Treinamentos.AnyAsync(t => t.Id == treinamentoId && t.EmpresaId == EmpresaId, ct)) { Erro("Treinamento não encontrado."); return Redirect($"/grupos/detalhe/{id}?tab=treinamentos"); }
+        if (validadeDias.HasValue && (validadeDias < 1 || validadeDias > 3650)) { Erro("Validade deve estar entre 1 e 3650 dias."); return Redirect($"/grupos/detalhe/{id}?tab=treinamentos"); }
+        if (await Db.GrupoTreinamentos.AnyAsync(g => g.GrupoId == id && g.TreinamentoId == treinamentoId, ct)) { Erro("Este treinamento já está vinculado ao grupo."); return Redirect($"/grupos/detalhe/{id}?tab=treinamentos"); }
         Db.GrupoTreinamentos.Add(new GrupoTreinamento { EmpresaId = EmpresaId, GrupoId = id, TreinamentoId = treinamentoId, Obrigatorio = obrigatorio, ValidadeDias = validadeDias });
         await Db.SaveChangesAsync(ct);
         Ok("Treinamento vinculado ao grupo.");
-        return Redirect($"/grupos/{id}?tab=treinamentos");
+        return Redirect($"/grupos/detalhe/{id}?tab=treinamentos");
     }
 
     [HttpPost]
@@ -168,7 +168,7 @@ public class GruposController : BaseController
         Db.GrupoTreinamentos.Remove(gt);
         await Db.SaveChangesAsync(ct);
         Ok("Treinamento removido do grupo.");
-        return Redirect($"/grupos/{id}?tab=treinamentos");
+        return Redirect($"/grupos/detalhe/{id}?tab=treinamentos");
     }
 
     [HttpGet]
@@ -222,7 +222,7 @@ public class TreinamentosController : BaseController
         await Db.SaveChangesAsync(ct);
         await Audit.RegistrarAsync("Criar", "Treinamento", t.Id.ToString(), $"Treinamento {nome} criado.");
         Ok("Treinamento criado. Envie os arquivos PDF e vídeos nas abas.");
-        return Redirect($"/treinamentos/{t.Id}");
+        return Redirect($"/treinamentos/detalhe/{t.Id}");
     }
 
     public async Task<IActionResult> Detalhe(Guid id, string tab = "geral", CancellationToken ct = default)
@@ -250,13 +250,13 @@ public class TreinamentosController : BaseController
         if (t == null) return NotFound();
         nome = (nome ?? "").Trim();
         descricao = string.IsNullOrWhiteSpace(descricao) ? null : descricao.Trim();
-        if (nome.Length == 0 || nome.Length > 150) { Erro("Informe um nome de 1 a 150 caracteres."); return Redirect($"/treinamentos/{id}"); }
-        if (descricao != null && descricao.Length > 1000) { Erro("A descrição deve ter no máximo 1000 caracteres."); return Redirect($"/treinamentos/{id}"); }
-        if (await Db.Treinamentos.AnyAsync(x => x.EmpresaId == EmpresaId && x.Id != id && x.Nome.ToLower() == nome.ToLower(), ct)) { Erro("Já existe um treinamento com este nome."); return Redirect($"/treinamentos/{id}"); }
+        if (nome.Length == 0 || nome.Length > 150) { Erro("Informe um nome de 1 a 150 caracteres."); return Redirect($"/treinamentos/detalhe/{id}"); }
+        if (descricao != null && descricao.Length > 1000) { Erro("A descrição deve ter no máximo 1000 caracteres."); return Redirect($"/treinamentos/detalhe/{id}"); }
+        if (await Db.Treinamentos.AnyAsync(x => x.EmpresaId == EmpresaId && x.Id != id && x.Nome.ToLower() == nome.ToLower(), ct)) { Erro("Já existe um treinamento com este nome."); return Redirect($"/treinamentos/detalhe/{id}"); }
         t.Nome = nome; t.Descricao = descricao; t.AtualizadoEmUtc = Dt.UtcNow;
         await Db.SaveChangesAsync(ct);
         Ok("Treinamento atualizado.");
-        return Redirect($"/treinamentos/{id}");
+        return Redirect($"/treinamentos/detalhe/{id}");
     }
 
     [HttpPost]
@@ -267,7 +267,7 @@ public class TreinamentosController : BaseController
         var t = await Db.Treinamentos.Include(x => x.Arquivos).Include(x => x.Videos).FirstOrDefaultAsync(x => x.Id == id && x.EmpresaId == EmpresaId, ct);
         if (t == null) return NotFound();
         if (await Db.GrupoTreinamentos.AnyAsync(g => g.TreinamentoId == id, ct) || await Db.TreinamentoRegistros.AnyAsync(r => r.TreinamentoId == id, ct))
-        { Erro("Não é possível excluir o treinamento: existem grupos ou registros vinculados."); return Redirect($"/treinamentos/{id}"); }
+        { Erro("Não é possível excluir o treinamento: existem grupos ou registros vinculados."); return Redirect($"/treinamentos/detalhe/{id}"); }
         foreach (var a in t.Arquivos) { Db.TreinamentoArquivos.Remove(a); try { await _storage.ExcluirAsync(a.StorageKey, ct); } catch { } }
         foreach (var v in t.Videos) { Db.TreinamentoVideos.Remove(v); try { await _storage.ExcluirAsync(v.StorageKey, ct); } catch { } }
         Db.Treinamentos.Remove(t);
@@ -283,9 +283,9 @@ public class TreinamentosController : BaseController
     {
         if (!await PodeEditar("treinamentos")) return Negar();
         if (!await Db.Treinamentos.AnyAsync(t => t.Id == id && t.EmpresaId == EmpresaId, ct)) return NotFound();
-        if (arquivo == null || arquivo.Length == 0) { Erro("Selecione um arquivo PDF."); return Redirect($"/treinamentos/{id}?tab=materiais"); }
+        if (arquivo == null || arquivo.Length == 0) { Erro("Selecione um arquivo PDF."); return Redirect($"/treinamentos/detalhe/{id}?tab=materiais"); }
         var erro = ArquivoValidacao.ValidarPdf(arquivo);
-        if (erro != null) { Erro(erro); return Redirect($"/treinamentos/{id}?tab=materiais"); }
+        if (erro != null) { Erro(erro); return Redirect($"/treinamentos/detalhe/{id}?tab=materiais"); }
         await using var stream = arquivo.OpenReadStream();
         var key = await _storage.SalvarAsync(EmpresaId, "treinamentos", stream, ".pdf", ct);
         Db.TreinamentoArquivos.Add(new TreinamentoArquivo
@@ -296,7 +296,7 @@ public class TreinamentosController : BaseController
         await Db.SaveChangesAsync(ct);
         await Audit.RegistrarAsync("Upload", "TreinamentoArquivo", id.ToString(), $"PDF {arquivo.FileName} enviado.");
         Ok("Arquivo PDF enviado.");
-        return Redirect($"/treinamentos/{id}?tab=materiais");
+        return Redirect($"/treinamentos/detalhe/{id}?tab=materiais");
     }
 
     [HttpPost]
@@ -306,9 +306,9 @@ public class TreinamentosController : BaseController
     {
         if (!await PodeEditar("treinamentos")) return Negar();
         if (!await Db.Treinamentos.AnyAsync(t => t.Id == id && t.EmpresaId == EmpresaId, ct)) return NotFound();
-        if (arquivo == null || arquivo.Length == 0) { Erro("Selecione um vídeo MP4 ou WebM."); return Redirect($"/treinamentos/{id}?tab=materiais"); }
+        if (arquivo == null || arquivo.Length == 0) { Erro("Selecione um vídeo MP4 ou WebM."); return Redirect($"/treinamentos/detalhe/{id}?tab=materiais"); }
         var erro = ArquivoValidacao.ValidarVideo(arquivo);
-        if (erro != null) { Erro(erro); return Redirect($"/treinamentos/{id}?tab=materiais"); }
+        if (erro != null) { Erro(erro); return Redirect($"/treinamentos/detalhe/{id}?tab=materiais"); }
         var ext = Path.GetExtension(arquivo.FileName).ToLowerInvariant();
         await using var stream = arquivo.OpenReadStream();
         var key = await _storage.SalvarAsync(EmpresaId, "treinamentos", stream, ext, ct);
@@ -320,7 +320,7 @@ public class TreinamentosController : BaseController
         await Db.SaveChangesAsync(ct);
         await Audit.RegistrarAsync("Upload", "TreinamentoVideo", id.ToString(), $"Vídeo {arquivo.FileName} enviado.");
         Ok("Vídeo enviado.");
-        return Redirect($"/treinamentos/{id}?tab=materiais");
+        return Redirect($"/treinamentos/detalhe/{id}?tab=materiais");
     }
 
     [HttpPost]
@@ -334,7 +334,7 @@ public class TreinamentosController : BaseController
         await Db.SaveChangesAsync(ct);
         try { await _storage.ExcluirAsync(a.StorageKey, ct); } catch { }
         Ok("Arquivo removido.");
-        return Redirect($"/treinamentos/{id}?tab=materiais");
+        return Redirect($"/treinamentos/detalhe/{id}?tab=materiais");
     }
 
     [HttpPost]
@@ -348,7 +348,7 @@ public class TreinamentosController : BaseController
         await Db.SaveChangesAsync(ct);
         try { await _storage.ExcluirAsync(v.StorageKey, ct); } catch { }
         Ok("Vídeo removido.");
-        return Redirect($"/treinamentos/{id}?tab=materiais");
+        return Redirect($"/treinamentos/detalhe/{id}?tab=materiais");
     }
 
     [HttpGet]
@@ -375,7 +375,7 @@ public class TreinamentosController : BaseController
     {
         if (!await PodeEditar("treinamentos")) return Negar();
         if (!await Db.Treinamentos.AnyAsync(t => t.Id == id && t.EmpresaId == EmpresaId, ct)) return NotFound();
-        if (!await Db.Funcionarios.AnyAsync(f => f.Id == funcionarioId && f.EmpresaId == EmpresaId, ct)) { Erro("Funcionário não encontrado."); return Redirect($"/treinamentos/{id}?tab=registros"); }
+        if (!await Db.Funcionarios.AnyAsync(f => f.Id == funcionarioId && f.EmpresaId == EmpresaId, ct)) { Erro("Funcionário não encontrado."); return Redirect($"/treinamentos/detalhe/{id}?tab=registros"); }
         var reg = new TreinamentoRegistro
         {
             EmpresaId = EmpresaId, TreinamentoId = id, FuncionarioId = funcionarioId, Status = status, Origem = OrigemTreinamento.Web,
@@ -385,7 +385,7 @@ public class TreinamentosController : BaseController
         await Db.SaveChangesAsync(ct);
         await Audit.RegistrarAsync("Registrar", "TreinamentoRegistro", reg.Id.ToString(), $"Registro de treinamento ({status}) criado.");
         Ok("Registro de treinamento adicionado.");
-        return Redirect($"/treinamentos/{id}?tab=registros");
+        return Redirect($"/treinamentos/detalhe/{id}?tab=registros");
     }
 
     [HttpPost]
@@ -398,7 +398,7 @@ public class TreinamentosController : BaseController
         Db.TreinamentoRegistros.Remove(r);
         await Db.SaveChangesAsync(ct);
         Ok("Registro removido.");
-        return Redirect($"/treinamentos/{id}?tab=registros");
+        return Redirect($"/treinamentos/detalhe/{id}?tab=registros");
     }
 }
 
@@ -441,7 +441,7 @@ public class MaquinasController : BaseController
         await Db.SaveChangesAsync(ct);
         await Audit.RegistrarAsync("Criar", "Maquina", maq.Id.ToString(), $"Máquina {maq.Nome} ({maq.Codigo}) criada.");
         Ok("Máquina cadastrada.");
-        return Redirect($"/maquinas/{maq.Id}");
+        return Redirect($"/maquinas/detalhe/{maq.Id}");
     }
 
     public async Task<IActionResult> Detalhe(Guid id, string tab = "geral", CancellationToken ct = default)
@@ -474,15 +474,15 @@ public class MaquinasController : BaseController
         nome = (nome ?? "").Trim();
         codigo = (codigo ?? "").Trim().ToUpperInvariant();
         versaoApp = string.IsNullOrWhiteSpace(versaoApp) ? null : versaoApp.Trim();
-        if (nome.Length == 0 || nome.Length > 120) { Erro("Informe um nome de 1 a 120 caracteres."); return Redirect($"/maquinas/{id}"); }
-        if (codigo.Length < 1 || codigo.Length > 4 || !codigo.All(c => char.IsLetterOrDigit(c))) { Erro("O código deve ter de 1 a 4 letras ou números."); return Redirect($"/maquinas/{id}"); }
-        if (versaoApp != null && versaoApp.Length > 30) { Erro("A versão deve ter no máximo 30 caracteres."); return Redirect($"/maquinas/{id}"); }
-        if (await Db.Maquinas.AnyAsync(m => m.EmpresaId == EmpresaId && m.Id != id && m.Codigo == codigo, ct)) { Erro("Já existe uma máquina com este código."); return Redirect($"/maquinas/{id}"); }
+        if (nome.Length == 0 || nome.Length > 120) { Erro("Informe um nome de 1 a 120 caracteres."); return Redirect($"/maquinas/detalhe/{id}"); }
+        if (codigo.Length < 1 || codigo.Length > 4 || !codigo.All(c => char.IsLetterOrDigit(c))) { Erro("O código deve ter de 1 a 4 letras ou números."); return Redirect($"/maquinas/detalhe/{id}"); }
+        if (versaoApp != null && versaoApp.Length > 30) { Erro("A versão deve ter no máximo 30 caracteres."); return Redirect($"/maquinas/detalhe/{id}"); }
+        if (await Db.Maquinas.AnyAsync(m => m.EmpresaId == EmpresaId && m.Id != id && m.Codigo == codigo, ct)) { Erro("Já existe uma máquina com este código."); return Redirect($"/maquinas/detalhe/{id}"); }
         maq.Nome = nome; maq.Codigo = codigo; maq.VersaoApp = versaoApp; maq.Status = status; maq.Saude = Math.Clamp(saude, 0, 100);
         maq.AtualizadoEmUtc = Dt.UtcNow;
         await Db.SaveChangesAsync(ct);
         Ok("Máquina atualizada.");
-        return Redirect($"/maquinas/{id}");
+        return Redirect($"/maquinas/detalhe/{id}");
     }
 
     [HttpPost]
@@ -493,7 +493,7 @@ public class MaquinasController : BaseController
         var maq = await Db.Maquinas.Include(m => m.Canais).FirstOrDefaultAsync(m => m.Id == id && m.EmpresaId == EmpresaId, ct);
         if (maq == null) return NotFound();
         if (await Db.LogsOperacionais.AnyAsync(l => l.MaquinaId == id, ct) || await Db.Retiradas.AnyAsync(r => r.MaquinaId == id, ct))
-        { Erro("Máquina com histórico de operações não pode ser excluída."); return Redirect($"/maquinas/{id}"); }
+        { Erro("Máquina com histórico de operações não pode ser excluída."); return Redirect($"/maquinas/detalhe/{id}"); }
         Db.MaquinaCanais.RemoveRange(maq.Canais);
         Db.Maquinas.Remove(maq);
         await Db.SaveChangesAsync(ct);
@@ -507,15 +507,15 @@ public class MaquinasController : BaseController
     {
         if (!await PodeEditar("maquinas")) return Negar();
         if (!await Db.Maquinas.AnyAsync(m => m.Id == id && m.EmpresaId == EmpresaId, ct)) return NotFound();
-        if (numeroCanal < 1 || numeroCanal > 64) { Erro("O número do canal deve estar entre 1 e 64."); return Redirect($"/maquinas/{id}?tab=canais"); }
-        if (quantidade <= 0) { Erro("A quantidade deve ser maior que zero."); return Redirect($"/maquinas/{id}?tab=canais"); }
-        if (await Db.MaquinaCanais.AnyAsync(c => c.MaquinaId == id && c.NumeroCanal == numeroCanal, ct)) { Erro("Já existe um canal com este número."); return Redirect($"/maquinas/{id}?tab=canais"); }
-        if (!await Db.ProdutoTamanhos.AnyAsync(t => t.Id == tamanhoId && t.ProdutoId == produtoId && t.EmpresaId == EmpresaId, ct)) { Erro("Tamanho inválido para o produto selecionado."); return Redirect($"/maquinas/{id}?tab=canais"); }
-        if (certificadoId.HasValue && !await Db.ProdutoCertificados.AnyAsync(c => c.Id == certificadoId && c.ProdutoId == produtoId && c.EmpresaId == EmpresaId, ct)) { Erro("Certificado inválido para o produto selecionado."); return Redirect($"/maquinas/{id}?tab=canais"); }
+        if (numeroCanal < 1 || numeroCanal > 64) { Erro("O número do canal deve estar entre 1 e 64."); return Redirect($"/maquinas/detalhe/{id}?tab=canais"); }
+        if (quantidade <= 0) { Erro("A quantidade deve ser maior que zero."); return Redirect($"/maquinas/detalhe/{id}?tab=canais"); }
+        if (await Db.MaquinaCanais.AnyAsync(c => c.MaquinaId == id && c.NumeroCanal == numeroCanal, ct)) { Erro("Já existe um canal com este número."); return Redirect($"/maquinas/detalhe/{id}?tab=canais"); }
+        if (!await Db.ProdutoTamanhos.AnyAsync(t => t.Id == tamanhoId && t.ProdutoId == produtoId && t.EmpresaId == EmpresaId, ct)) { Erro("Tamanho inválido para o produto selecionado."); return Redirect($"/maquinas/detalhe/{id}?tab=canais"); }
+        if (certificadoId.HasValue && !await Db.ProdutoCertificados.AnyAsync(c => c.Id == certificadoId && c.ProdutoId == produtoId && c.EmpresaId == EmpresaId, ct)) { Erro("Certificado inválido para o produto selecionado."); return Redirect($"/maquinas/detalhe/{id}?tab=canais"); }
         Db.MaquinaCanais.Add(new MaquinaCanal { EmpresaId = EmpresaId, MaquinaId = id, NumeroCanal = numeroCanal, ProdutoId = produtoId, TamanhoId = tamanhoId, CertificadoId = certificadoId, Quantidade = quantidade, Ativo = true });
         await Db.SaveChangesAsync(ct);
         Ok("Canal adicionado.");
-        return Redirect($"/maquinas/{id}?tab=canais");
+        return Redirect($"/maquinas/detalhe/{id}?tab=canais");
     }
 
     [HttpPost]
@@ -528,7 +528,7 @@ public class MaquinasController : BaseController
         Db.MaquinaCanais.Remove(canal);
         await Db.SaveChangesAsync(ct);
         Ok("Canal removido.");
-        return Redirect($"/maquinas/{id}?tab=canais");
+        return Redirect($"/maquinas/detalhe/{id}?tab=canais");
     }
 
     [HttpGet]

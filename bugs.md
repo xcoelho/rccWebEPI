@@ -28,6 +28,7 @@
 | BUG-012 | Baterias HTTP consecutivas disparam rate-limit de login (429) e lockout (5/15 min) | Baixa | RESOLVIDO (procedimento) | 2026-12-17 ~03:20 | 2026-12-17 03:21 | login empresa-b 302 após reset + janela; bateria 34/34 |
 | BUG-013 | Asserts frágeis na bateria CT complementar (rota de detalhe inexistente; rota POST de CSRF inexistente) | Baixa | RESOLVIDO | 2026-12-17 ~03:20 | 2026-12-17 03:21 | bateria complementar 34/34 PASS |
 | BUG-014 | Launcher `abrir-sistema.cmd` trava sob automação não-interativa na 2ª abertura (`start` interativo) | Baixa | ABERTO (monitorar) | 2026-12-17 ~03:14–03:19 | — | abertura manual OK; automação via PowerShell travou (timeout 300s) |
+| BUG-015 | Redirect pós-salvamento em Produtos (e Armazéns/Grupos/Treinamentos/Máquinas) apontava p/ `/{recurso}/{id}` = **404** | Alta | RESOLVIDO | 2026-12-17 ~03:45 | 2026-12-17 ~03:52 | `bug015-produto-imagem.mjs` 0 falhas (imagem salva + redirect 200) |
 
 ---
 
@@ -126,6 +127,18 @@
 - **Correção:** nenhuma alteração de código nesta rodada (uso manual via duplo-clique funciona). Mitigação: para automação, subir com `dotnet run` direto em background em vez do `.cmd`; o `.cmd` permanece para uso manual. Reavaliar se automatizar de fato (ex.: `start /min` + redirecionamento).
 - **Reteste:** pendente — se reproduzir no duplo-clique manual, reabrir como bug de produto. Evidência: `/health/ready` OK em 03:19 apesar do timeout do orquestrador.
 
+### BUG-015 — Redirect pós-salvamento 404 em Produtos/Armazéns/Grupos/Treinamentos/Máquinas — RESOLVIDO
+- **Descoberto em:** 2026-12-17 ~03:45 (America/Sao_Paulo), relato do usuário ao salvar produto com nova imagem · **Severidade:** Alta · **Etapas:** 5 (Estoque), 6 (Operação)
+- **Sintoma:** após **Salvar alterações** (com ou sem imagem), o navegador caía em `http://empresa-a.localhost:5080/produtos/{id}?tab=basico` com **HTTP 404** ("Não é possível encontrar esta página"). Os dados/imagem eram gravados, mas a tela de retorno não existia.
+- **Reprodução:** `GET /produtos/detalhe/{id}` = 302 p/ login (existe); `GET /produtos/{id}?tab=basico` = **404** (não existe rota `{controller}/{id}` — o detalhe é a action `Detalhe`).
+- **Causa raiz:** todos os `Redirect($"/produtos/{id}?...")` (e equivalentes em Armazéns/Grupos/Treinamentos/Máquinas) omitiam o segmento da action `detalhe`. As views linkam corretamente para `/produtos/detalhe/{id}`, mas os redirects pós-POST foram escritos como `/{recurso}/{id}`.
+- **Correção:** redirects corrigidos para `/{recurso}/detalhe/{id}` preservando `?tab=`:
+  - `ProdutosController`: Criar, SalvarBasico (incl. erro de imagem/validação), RemoverImagem, Adicionar/ExcluirTamanho, Adicionar/ExcluirCertificado (19 redirects);
+  - `ArmazensController.Criar` (1);
+  - `GruposController` (19), `TreinamentosController` (17), `MaquinasController` (14) em `OperacaoControllers.cs`.
+  - Conferência final por grep: nenhum `"/(produtos|armazens|grupos|treinamentos|maquinas)/{"` restante nos controllers.
+- **Reteste:** 2026-12-17 ~03:52 — build Release 0 erros; app religada; `node tests/e2e/bug015-produto-imagem.mjs` = **0 falhas**: login 302 → `GET /produtos/detalhe/{id}` 200 → `POST /produtos/salvarbasico` (multipart c/ PNG 1×1) 302 p/ `/produtos/detalhe/{id}?tab=basico` → destino 200 → `GET /produtos/imagem/{id}` 200 `image/png` (68 bytes).
+
 ---
 
 ## Histórico de correções (sessões anteriores à retomada de 17/12/2026)
@@ -153,4 +166,5 @@ Itens já registrados no `CHECKLIST.md` ("Correções aplicadas") e validados na
 |---|---|---|---|---|
 | 2026-12-17 | BUG-001..010 | build + unitários + integração + smoke + fluxos HTTP + Playwright + gate | ver `tests/evidence/etapa-13/RELATORIO.md` e `CHECKLIST.md` | logs em `tests/evidence/etapa-13/` |
 | 2026-12-17 ~03:11–03:21 | BUG-001..013 (BUG-014 aberto/monitorar) | build Release 0 erros; unitários 81/81; integração 11/11; vulneráveis 0; EF No changes; smoke 0 falhas; fluxos HTTP 0 falhas; Playwright CT-01 15/15; bateria complementar CT-02..CT-12 34/34 | **PASS** (ver CHECKLIST.md) | `tests/e2e/ct-complementar.mjs`; logs da rodada em `tests/evidence/etapa-13/` |
+| 2026-12-17 ~03:45–03:52 | BUG-015 | salvar produto com imagem (multipart) → redirect `/produtos/detalhe/{id}` 200 + imagem servida | **PASS** (0 falhas) | `tests/e2e/bug015-produto-imagem.mjs` |
 | _(próximas rodadas)_ | | | | |

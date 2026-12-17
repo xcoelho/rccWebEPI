@@ -54,7 +54,7 @@ public class ProdutosController : BaseController
         await Db.SaveChangesAsync(ct);
         await Audit.RegistrarAsync("Criar", "Produto", produto.Id.ToString(), $"Produto {produto.Nome} criado.");
         Ok("Produto criado. Adicione tamanhos e certificados nas abas abaixo.");
-        return Redirect($"/produtos/{produto.Id}?tab=tamanhos");
+        return Redirect($"/produtos/detalhe/{produto.Id}?tab=tamanhos");
     }
 
     public async Task<IActionResult> Detalhe(Guid id, string tab = "basico", CancellationToken ct = default)
@@ -90,13 +90,13 @@ public class ProdutosController : BaseController
         produto.Ativo = ativo;
         produto.AtualizadoEmUtc = Dt.UtcNow;
         var val = new ProdutoValidator().Validate(produto);
-        if (!val.IsValid) { Erro(string.Join(" ", val.Errors.Select(e => e.ErrorMessage))); return Redirect($"/produtos/{id}?tab=basico"); }
+        if (!val.IsValid) { Erro(string.Join(" ", val.Errors.Select(e => e.ErrorMessage))); return Redirect($"/produtos/detalhe/{id}?tab=basico"); }
         if (await Db.Produtos.AnyAsync(p => p.EmpresaId == EmpresaId && p.Id != id && p.Nome.ToLower() == produto.Nome.ToLower(), ct))
-        { Erro("Já existe um produto com este nome."); return Redirect($"/produtos/{id}?tab=basico"); }
+        { Erro("Já existe um produto com este nome."); return Redirect($"/produtos/detalhe/{id}?tab=basico"); }
         if (imagem != null && imagem.Length > 0)
         {
             var erroImg = ArquivoValidacao.ValidarImagem(imagem);
-            if (erroImg != null) { Erro(erroImg); return Redirect($"/produtos/{id}?tab=basico"); }
+            if (erroImg != null) { Erro(erroImg); return Redirect($"/produtos/detalhe/{id}?tab=basico"); }
             await using var ms = new MemoryStream();
             await imagem.CopyToAsync(ms, ct);
             var bytes = ms.ToArray();
@@ -109,7 +109,7 @@ public class ProdutosController : BaseController
         }
         await Db.SaveChangesAsync(ct);
         Ok("Produto atualizado com sucesso.");
-        return Redirect($"/produtos/{id}?tab=basico");
+        return Redirect($"/produtos/detalhe/{id}?tab=basico");
     }
 
     [HttpPost]
@@ -123,7 +123,7 @@ public class ProdutosController : BaseController
         produto.ImagemStorageKey = null; produto.ImagemSha256 = null; produto.ImagemContentType = null;
         await Db.SaveChangesAsync(ct);
         Ok("Imagem removida.");
-        return Redirect($"/produtos/{id}?tab=basico");
+        return Redirect($"/produtos/detalhe/{id}?tab=basico");
     }
 
     [HttpPost]
@@ -157,14 +157,14 @@ public class ProdutosController : BaseController
         var produto = await Db.Produtos.FirstOrDefaultAsync(p => p.Id == id && p.EmpresaId == EmpresaId, ct);
         if (produto == null) return NotFound();
         nome = (nome ?? "").Trim(); codigo = (codigo ?? "").Trim();
-        if (nome.Length == 0 || codigo.Length == 0) { Erro("Informe nome e código do tamanho."); return Redirect($"/produtos/{id}?tab=tamanhos"); }
-        if (nome.Length > 40 || codigo.Length > 40) { Erro("Nome e código devem ter no máximo 40 caracteres."); return Redirect($"/produtos/{id}?tab=tamanhos"); }
-        if (await Db.ProdutoTamanhos.AnyAsync(t => t.ProdutoId == id && t.Nome.ToLower() == nome.ToLower(), ct)) { Erro("Já existe um tamanho com este nome."); return Redirect($"/produtos/{id}?tab=tamanhos"); }
-        if (await Db.ProdutoTamanhos.AnyAsync(t => t.ProdutoId == id && t.Codigo.ToLower() == codigo.ToLower(), ct)) { Erro("Já existe um tamanho com este código."); return Redirect($"/produtos/{id}?tab=tamanhos"); }
+        if (nome.Length == 0 || codigo.Length == 0) { Erro("Informe nome e código do tamanho."); return Redirect($"/produtos/detalhe/{id}?tab=tamanhos"); }
+        if (nome.Length > 40 || codigo.Length > 40) { Erro("Nome e código devem ter no máximo 40 caracteres."); return Redirect($"/produtos/detalhe/{id}?tab=tamanhos"); }
+        if (await Db.ProdutoTamanhos.AnyAsync(t => t.ProdutoId == id && t.Nome.ToLower() == nome.ToLower(), ct)) { Erro("Já existe um tamanho com este nome."); return Redirect($"/produtos/detalhe/{id}?tab=tamanhos"); }
+        if (await Db.ProdutoTamanhos.AnyAsync(t => t.ProdutoId == id && t.Codigo.ToLower() == codigo.ToLower(), ct)) { Erro("Já existe um tamanho com este código."); return Redirect($"/produtos/detalhe/{id}?tab=tamanhos"); }
         Db.ProdutoTamanhos.Add(new ProdutoTamanho { EmpresaId = EmpresaId, ProdutoId = id, Nome = nome, Codigo = codigo });
         await Db.SaveChangesAsync(ct);
         Ok("Tamanho adicionado.");
-        return Redirect($"/produtos/{id}?tab=tamanhos");
+        return Redirect($"/produtos/detalhe/{id}?tab=tamanhos");
     }
 
     [HttpPost]
@@ -177,11 +177,11 @@ public class ProdutosController : BaseController
         var temUso = await Db.SaldosEstoque.AnyAsync(s => s.TamanhoId == tamanhoId && s.Quantidade > 0, ct)
             || await Db.RetiradaItens.AnyAsync(i => i.TamanhoId == tamanhoId, ct)
             || await Db.MovimentacoesEstoque.AnyAsync(m => m.TamanhoId == tamanhoId, ct);
-        if (temUso) { Erro("Tamanho com estoque ou histórico não pode ser excluído."); return Redirect($"/produtos/{id}?tab=tamanhos"); }
+        if (temUso) { Erro("Tamanho com estoque ou histórico não pode ser excluído."); return Redirect($"/produtos/detalhe/{id}?tab=tamanhos"); }
         Db.ProdutoTamanhos.Remove(tam);
         await Db.SaveChangesAsync(ct);
         Ok("Tamanho excluído.");
-        return Redirect($"/produtos/{id}?tab=tamanhos");
+        return Redirect($"/produtos/detalhe/{id}?tab=tamanhos");
     }
 
     [HttpPost]
@@ -192,12 +192,12 @@ public class ProdutosController : BaseController
         var produto = await Db.Produtos.FirstOrDefaultAsync(p => p.Id == id && p.EmpresaId == EmpresaId, ct);
         if (produto == null) return NotFound();
         nome = (nome ?? "").Trim(); numero = (numero ?? "").Trim();
-        if (nome.Length == 0 || numero.Length == 0) { Erro("Informe nome e número do certificado."); return Redirect($"/produtos/{id}?tab=certificados"); }
-        if (await Db.ProdutoCertificados.AnyAsync(c => c.ProdutoId == id && c.Numero.ToLower() == numero.ToLower(), ct)) { Erro("Já existe um certificado com este número."); return Redirect($"/produtos/{id}?tab=certificados"); }
+        if (nome.Length == 0 || numero.Length == 0) { Erro("Informe nome e número do certificado."); return Redirect($"/produtos/detalhe/{id}?tab=certificados"); }
+        if (await Db.ProdutoCertificados.AnyAsync(c => c.ProdutoId == id && c.Numero.ToLower() == numero.ToLower(), ct)) { Erro("Já existe um certificado com este número."); return Redirect($"/produtos/detalhe/{id}?tab=certificados"); }
         Db.ProdutoCertificados.Add(new ProdutoCertificado { EmpresaId = EmpresaId, ProdutoId = id, Nome = nome, Numero = numero, DataValidade = dataValidade });
         await Db.SaveChangesAsync(ct);
         Ok("Certificado adicionado.");
-        return Redirect($"/produtos/{id}?tab=certificados");
+        return Redirect($"/produtos/detalhe/{id}?tab=certificados");
     }
 
     [HttpPost]
@@ -208,11 +208,11 @@ public class ProdutosController : BaseController
         var cert = await Db.ProdutoCertificados.FirstOrDefaultAsync(c => c.Id == certificadoId && c.ProdutoId == id && c.EmpresaId == EmpresaId, ct);
         if (cert == null) return NotFound();
         var temUso = await Db.SaldosEstoque.AnyAsync(s => s.CertificadoId == certificadoId && s.Quantidade > 0, ct) || await Db.RetiradaItens.AnyAsync(i => i.CertificadoId == certificadoId, ct);
-        if (temUso) { Erro("Certificado com estoque ou histórico não pode ser excluído."); return Redirect($"/produtos/{id}?tab=certificados"); }
+        if (temUso) { Erro("Certificado com estoque ou histórico não pode ser excluído."); return Redirect($"/produtos/detalhe/{id}?tab=certificados"); }
         Db.ProdutoCertificados.Remove(cert);
         await Db.SaveChangesAsync(ct);
         Ok("Certificado excluído.");
-        return Redirect($"/produtos/{id}?tab=certificados");
+        return Redirect($"/produtos/detalhe/{id}?tab=certificados");
     }
 
     [HttpGet]
@@ -351,7 +351,7 @@ public class ArmazensController : BaseController
         Db.Armazens.Add(armazem);
         await Db.SaveChangesAsync(ct);
         Ok("Armazém criado com sucesso.");
-        return Redirect($"/armazens/{armazem.Id}");
+        return Redirect($"/armazens/detalhe/{armazem.Id}");
     }
 
     public async Task<IActionResult> Detalhe(Guid id, string? busca, int pagina = 1, CancellationToken ct = default)

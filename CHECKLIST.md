@@ -128,6 +128,7 @@
 - [x] Testar unicidade por empresa (empresa A × empresa B) — isolamento A×B validado (listas + API 401 cross-tenant) na bateria complementar e fluxos-http
 
 ### Etapa 5 — Estoque
+- [x] BUG-015 (17/12/2026 ~03:45–03:52): salvar produto com imagem redirecionava p/ `/produtos/{id}` (404) — corrigido p/ `/produtos/detalhe/{id}` também em Armazéns/Grupos/Treinamentos/Máquinas; reteste `tests/e2e/bug015-produto-imagem.mjs` 0 falhas (ver `bugs.md`)
 - [~] Testar ajuste e transferência entre armazéns via HTTP/UI — entrada validada (fluxos-http); ajuste/transferência pendentes
 - [~] Testar criação/edição de produto, tamanhos, certificados e upload de imagem (magic bytes/tamanho) — leitura de produtos validada; CRUD/upload pendentes
 - [ ] Testar bloqueio de exclusão com vínculo/estoque — pendente
