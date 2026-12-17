@@ -44,6 +44,8 @@ public sealed class EstoqueConcorrenciaTests
     public async Task Concorrencia_UltimaUnidade_UmSucessoUmErro_SemSaldoNegativo()
     {
         var (empresaId, armazemId, produtoId, tamanhoId, certificadoId) = await PrepararSaldoUnicoAsync();
+        // Motivo único por execução: torna o teste idempotente em reexecuções no mesmo banco.
+        var motivo = "Teste concorrência " + Guid.NewGuid().ToString("N")[..8];
 
         async Task<bool> TentarBaixarAsync()
         {
@@ -53,7 +55,7 @@ public sealed class EstoqueConcorrenciaTests
                 var motor = db.ObterEstoqueMotor();
                 await using var tx = await db.Database.BeginTransactionAsync();
                 var ok = await motor.BaixarAsync(armazemId, produtoId, tamanhoId, certificadoId, 1m,
-                    TipoMovimentacao.Saida, OrigemMovimentacao.Retirada, Guid.NewGuid(), "Teste concorrência", null);
+                    TipoMovimentacao.Saida, OrigemMovimentacao.Retirada, Guid.NewGuid(), motivo, null);
                 if (ok)
                 {
                     await db.SaveChangesAsync();
@@ -84,7 +86,7 @@ public sealed class EstoqueConcorrenciaTests
             Assert.True(saldoFinal >= 0);
 
             var movs = await dbVerifica.MovimentacoesEstoque.AsNoTracking()
-                .Where(m => m.EmpresaId == empresaId && m.ProdutoId == produtoId && m.Motivo == "Teste concorrência")
+                .Where(m => m.EmpresaId == empresaId && m.ProdutoId == produtoId && m.Motivo == motivo)
                 .CountAsync();
             Assert.Equal(1, movs);
         }

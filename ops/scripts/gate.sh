@@ -70,13 +70,17 @@ else
   registrar "Smoke HTTP" "SKIP (stack dev não está no ar)"
 fi
 
-# E2E Playwright (se configurado)
+# E2E Playwright (se configurado e stack dev no ar)
 log "E2E Playwright (opcional)..."
 if [[ -f tests/e2e/playwright.config.mjs && -d tests/e2e/node_modules ]]; then
-  if (cd tests/e2e && npx playwright test --reporter=list) > "${EVIDENCIAS}/e2e.log" 2>&1; then
-    registrar "E2E Playwright" "PASS"
+  if curl -sf -H "Host: empresa-a.localhost:${PORTA_SMOKE}" "http://127.0.0.1:${PORTA_SMOKE}/health/ready" >/dev/null 2>&1; then
+    if (cd tests/e2e && npx playwright test --reporter=list) > "${EVIDENCIAS}/e2e.log" 2>&1; then
+      registrar "E2E Playwright" "PASS"
+    else
+      registrar "E2E Playwright" "FAIL"; tail -n 80 "${EVIDENCIAS}/e2e.log" || true
+    fi
   else
-    registrar "E2E Playwright" "FAIL"; tail -n 80 "${EVIDENCIAS}/e2e.log" || true
+    registrar "E2E Playwright" "SKIP (stack dev não está no ar)"
   fi
 else
   registrar "E2E Playwright" "SKIP (não instalado/configurado)"
