@@ -1,0 +1,126 @@
+@model TrocasListaVm
+@inject IDateTimeProvider Dt
+@{
+    var f = Model.Filtro;
+    var q = new Dictionary<string, string?>
+    {
+        ["texto"] = f.Texto,
+        ["funcionarioId"] = f.FuncionarioId?.ToString(),
+        ["setorId"] = f.SetorId?.ToString(),
+        ["produtoId"] = f.ProdutoId?.ToString(),
+        ["armazemId"] = f.ArmazemId?.ToString(),
+        ["inicio"] = f.Inicio?.ToString("yyyy-MM-dd"),
+        ["fim"] = f.Fim?.ToString("yyyy-MM-dd")
+    };
+    var baseUrl = Model.EhRelatorio ? "/trocas/relatorio" : "/trocas";
+    var pager = new PagerVm { Pagina = Model.Pagina, TotalPaginas = Model.TotalPaginas, Total = Model.Total, BaseUrl = baseUrl, Query = q, Texto = "trocas" };
+    var qs = string.Join("&", q.Where(x => !string.IsNullOrWhiteSpace(x.Value)).Select(x => $"{x.Key}={Uri.EscapeDataString(x.Value!)}"));
+    var qsExport = string.IsNullOrWhiteSpace(qs) ? "" : "&" + qs;
+}
+<div class="toolbar">
+    <div class="flex wrap">
+        <button class="btn ghost" type="button" data-open="#filtros-trocas">@Html.Raw(Icons.Get("filter")) Filtros</button>
+        @if (qs.Length > 0) { <a class="btn link" href="@baseUrl">Limpar filtros</a> }
+    </div>
+    <div class="toolbar-actions">
+        <a class="btn ghost" href="/trocas/exportar?formato=1@qsExport">@Html.Raw(Icons.Get("download")) XLSX</a>
+        <a class="btn ghost" href="/trocas/exportar?formato=2@qsExport">CSV</a>
+        @if (!Model.EhRelatorio)
+        {
+            <a class="btn primary" href="/trocas/nova">@Html.Raw(Icons.Get("plus")) Nova troca</a>
+        }
+    </div>
+</div>
+
+<div class="table-wrap">
+    <table class="table">
+        <thead>
+            <tr><th>Data</th><th>Funcionário</th><th>Setor</th><th>Armazém</th><th>Itens (devolvido → novo)</th><th>Status</th><th class="actions-col">Ações</th></tr>
+        </thead>
+        <tbody>
+            @if (Model.Itens.Count == 0)
+            {
+                <tr><td colspan="7"><div class="empty">@Html.Raw(Icons.Get("swap"))<strong>Nenhuma troca encontrada</strong><span>Ajuste os filtros ou registre uma nova troca.</span></div></td></tr>
+            }
+            @foreach (var t in Model.Itens)
+            {
+                <tr>
+                    <td>@Fmt.DataHora(t.DataHora, Dt.TimeZone)</td>
+                    <td><span class="cell-main">@t.Funcionario?.Nome</span><span class="cell-sub mono">@t.Funcionario?.Matricula</span></td>
+                    <td>@(t.Funcionario?.Setor?.Nome ?? "—")</td>
+                    <td>@(t.Armazem?.Nome ?? "—")</td>
+                    <td>
+                        @foreach (var i in t.Itens)
+                        {
+                            var devTam = Model.Tamanhos.GetValueOrDefault(i.TamanhoDevolvidoId, "—");
+                            var novoTam = Model.Tamanhos.GetValueOrDefault(i.TamanhoNovoId, "—");
+                            <span class="cell-sub" style="margin-top:0">@i.ProdutoDevolvido?.Nome (@devTam) → @i.ProdutoNovo?.Nome (@novoTam) × @Fmt.Qtd(i.Quantidade)</span>
+                        }
+                    </td>
+                    <td><span class="badge @Fmt.BadgeStatus(t.Status)">@Fmt.Rotulo(t.Status)</span></td>
+                    <td class="actions-col">
+                        <button class="icon-action" type="button" title="Detalhes" data-drawer-url="/trocas/detalhes/@t.Id" data-drawer-title="Troca · @t.Funcionario?.Nome">@Html.Raw(Icons.Get("eye"))</button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+@await Html.PartialAsync("_Pager", pager)
+
+<div class="drawer filter-drawer" id="filtros-trocas">
+    <div class="drawer-head"><h2>Filtrar trocas</h2><button class="icon-btn" type="button" data-close aria-label="Fechar">✕</button></div>
+    <div class="drawer-body">
+        <form method="get" action="@baseUrl">
+            <label class="field"><span>Funcionário (nome ou matrícula)</span><input name="texto" value="@f.Texto" /></label>
+            <label class="field">
+                <span>Funcionário</span>
+                <select name="funcionarioId">
+                    <option value="">Todos</option>
+                    @foreach (var x in Model.Opcoes.Funcionarios)
+                    {
+                        <option value="@x.Id" selected="@(f.FuncionarioId == x.Id ? "selected" : null)">@x.Nome (@x.Matricula)</option>
+                    }
+                </select>
+            </label>
+            <label class="field">
+                <span>Setor</span>
+                <select name="setorId">
+                    <option value="">Todos</option>
+                    @foreach (var x in Model.Opcoes.Setores)
+                    {
+                        <option value="@x.Id" selected="@(f.SetorId == x.Id ? "selected" : null)">@x.Nome</option>
+                    }
+                </select>
+            </label>
+            <label class="field">
+                <span>Produto (devolvido ou novo)</span>
+                <select name="produtoId">
+                    <option value="">Todos</option>
+                    @foreach (var x in Model.Opcoes.Produtos)
+                    {
+                        <option value="@x.Id" selected="@(f.ProdutoId == x.Id ? "selected" : null)">@x.Nome</option>
+                    }
+                </select>
+            </label>
+            <label class="field">
+                <span>Armazém</span>
+                <select name="armazemId">
+                    <option value="">Todos</option>
+                    @foreach (var x in Model.Opcoes.Armazens)
+                    {
+                        <option value="@x.Id" selected="@(f.ArmazemId == x.Id ? "selected" : null)">@x.Nome</option>
+                    }
+                </select>
+            </label>
+            <div class="form-grid">
+                <label class="field"><span>Início</span><input type="date" name="inicio" value="@f.Inicio?.ToString("yyyy-MM-dd")" /></label>
+                <label class="field"><span>Fim</span><input type="date" name="fim" value="@f.Fim?.ToString("yyyy-MM-dd")" /></label>
+            </div>
+            <div class="flex">
+                <button class="btn primary" type="submit">Aplicar filtros</button>
+                <a class="btn ghost" href="@baseUrl">Limpar</a>
+            </div>
+        </form>
+    </div>
+</div>

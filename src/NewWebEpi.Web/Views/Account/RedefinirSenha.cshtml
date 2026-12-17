@@ -1,0 +1,46 @@
+@{
+    Layout = "_AuthLayout";
+    var ehConvite = Context.Request.Path.StartsWithSegments("/convite");
+    ViewBag.PageTitle = ehConvite ? "Aceitar convite" : "Redefinir senha";
+    var token = (string)(ViewBag.Token ?? "");
+    var email = (string)(ViewBag.Email ?? "");
+    var erro = ViewBag.Erro as string;
+}
+<div class="login-form-head">
+    <div class="eyebrow">@(ehConvite ? "Primeiro acesso" : "Recuperação de acesso")</div>
+    <h2>@(ehConvite ? "Defina sua senha de acesso" : "Redefinir senha")</h2>
+    <p>@(ehConvite ? "Crie uma senha forte para ativar sua conta." : "Escolha uma nova senha forte para sua conta.")</p>
+</div>
+@if (!string.IsNullOrEmpty(erro))
+{
+    <div class="alert danger">@Html.Raw(Icons.Get("alert")) <span>@erro</span></div>
+}
+@if (string.IsNullOrEmpty(token))
+{
+    <div class="alert warn">Link inválido. Solicite um novo link ao administrador ou use "Esqueci minha senha".</div>
+}
+<form class="auth-form" method="post" action="@(ehConvite ? "/convite" : "/redefinir-senha")">
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="token" value="@token" />
+    <input type="hidden" name="email" value="@email" />
+    @if (!string.IsNullOrEmpty(email))
+    {
+        <div class="field">
+            <span>E-mail</span>
+            <input value="@email" readonly />
+        </div>
+    }
+    <label class="field">
+        <span>Nova senha</span>
+        <input type="password" name="novaSenha" autocomplete="new-password" required minlength="10" placeholder="Mínimo de 10 caracteres" />
+        <span class="field-hint">Use letras maiúsculas, minúsculas, número e símbolo.</span>
+    </label>
+    <label class="field">
+        <span>Confirmar nova senha</span>
+        <input type="password" name="confirmar" autocomplete="new-password" required minlength="10" placeholder="Repita a nova senha" />
+    </label>
+    <button class="btn primary block" type="submit">Salvar senha</button>
+</form>
+<div class="flex-between">
+    <a class="login-help" href="/entrar">Voltar ao login</a>
+</div>

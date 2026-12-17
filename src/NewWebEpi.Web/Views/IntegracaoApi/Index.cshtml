@@ -1,0 +1,144 @@
+@model IntegracaoVm
+@inject IDateTimeProvider Dt
+@{
+    bool podeEditar = Model.PodeEditar;
+}
+@if (!string.IsNullOrWhiteSpace(Model.NovaChave))
+{
+    <div class="alert success mb-3" style="align-items:center;flex-wrap:wrap">
+        <strong>Chave de API criada — copie agora, ela não será exibida novamente:</strong>
+        <code id="nova-chave" class="mono" style="word-break:break-all">@Model.NovaChave</code>
+        <button class="btn ghost xs" type="button" data-copy="#nova-chave">@Html.Raw(Icons.Get("copy")) Copiar</button>
+    </div>
+}
+@if (!string.IsNullOrWhiteSpace(Model.NovoWebhookSegredo))
+{
+    <div class="alert warn mb-3" style="align-items:center;flex-wrap:wrap">
+        <strong>Segredo do webhook (use para validar a assinatura HMAC-SHA256):</strong>
+        <code id="novo-segredo" class="mono" style="word-break:break-all">@Model.NovoWebhookSegredo</code>
+        <button class="btn ghost xs" type="button" data-copy="#novo-segredo">@Html.Raw(Icons.Get("copy")) Copiar</button>
+    </div>
+}
+
+<div class="card">
+    <div class="card-head">
+        <h2>Chaves de API</h2>
+        <a class="btn ghost xs" href="/api/docs" target="_blank" rel="noopener">@Html.Raw(Icons.Get("file")) Documentação da API</a>
+    </div>
+    <div class="card-pad" style="display:grid;gap:14px">
+        <div class="alert">
+            <span>URL base da API: <code class="mono">@Model.UrlBase/api/v1</code> — autentique com <code class="mono">Authorization: Bearer &lt;chave&gt;</code> ou <code class="mono">X-Api-Key: &lt;chave&gt;</code>. A API é somente leitura e respeita o isolamento por empresa.</span>
+        </div>
+        @if (podeEditar)
+        {
+            <form method="post" action="/integracao-api/criarchave" class="flex wrap" style="align-items:end">
+                @Html.AntiForgeryToken()
+                <label class="field" style="min-width:200px;flex:1"><span>Nome da chave *</span><input name="nome" required maxlength="100" placeholder="Ex.: ERP integração" /></label>
+                <label class="field" style="width:150px"><span>Validade (dias)</span><input type="number" name="validadeDias" min="1" max="3650" placeholder="Sem prazo" /></label>
+                <label class="field" style="min-width:220px;flex:1"><span>IPs/CIDRs permitidos (opcional)</span><input name="ipsPermitidos" placeholder="Ex.: 10.0.0.0/8, 203.0.113.5" /></label>
+                <button class="btn primary" type="submit">@Html.Raw(Icons.Get("plus")) Criar chave</button>
+            </form>
+        }
+        <div class="table-wrap">
+            <table class="table">
+                <thead><tr><th>Nome</th><th>Prefixo</th><th>Criada em</th><th>Expira em</th><th>Último uso</th><th>IPs permitidos</th><th>Status</th><th class="actions-col">Ações</th></tr></thead>
+                <tbody>
+                    @if (Model.Chaves.Count == 0)
+                    {
+                        <tr><td colspan="8"><div class="empty">@Html.Raw(Icons.Get("file"))<strong>Nenhuma chave de API</strong><span>Crie uma chave para integrar sistemas externos.</span></div></td></tr>
+                    }
+                    @foreach (var c in Model.Chaves)
+                    {
+                        var expirada = c.ExpiraEm.HasValue && c.ExpiraEm.Value < Dt.UtcNow;
+                        var revogada = c.RevogadaEmUtc.HasValue;
+                        var ativa = c.Ativo && !revogada && !expirada;
+                        var rotulo = revogada ? "Revogada" : expirada ? "Expirada" : c.Ativo ? "Ativa" : "Inativa";
+                        var badge = revogada ? "red" : expirada ? "amber" : c.Ativo ? "green" : "neutral";
+                        <tr>
+                            <td><span class="cell-main">@c.Nome</span></td>
+                            <td class="mono">@c.Prefixo…</td>
+                            <td>@Fmt.DataHora(c.CriadoEmUtc, Dt.TimeZone)</td>
+                            <td>@(c.ExpiraEm.HasValue ? Fmt.DataHora(c.ExpiraEm, Dt.TimeZone) : "Sem prazo")</td>
+                            <td>@(c.UltimoUsoEmUtc.HasValue ? Fmt.DataHora(c.UltimoUsoEmUtc, Dt.TimeZone) : "—")</td>
+                            <td><span class="small mono">@(c.IpsPermitidos ?? "Qualquer IP")</span></td>
+                            <td><span class="badge @badge">@rotulo</span></td>
+                            <td class="actions-col">
+                                @if (podeEditar && ativa)
+                                {
+                                    <form method="post" action="/integracao-api/revogarchave" data-confirm="Revogar a chave &quot;@c.Nome&quot;? Esta ação não pode ser desfeita.">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@c.Id" />
+                                        <button class="btn danger xs" type="submit">Revogar</button>
+                                    </form>
+                                }
+                                else
+                                {
+                                    <span class="muted small">—</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div class="card mt-3">
+    <div class="card-head">
+        <h2>Webhooks</h2>
+        <span class="muted small">Eventos: <code class="mono">retirada.criada</code>, <code class="mono">estoque.baixo</code>, <code class="mono">ficha.emitida</code> ou <code class="mono">*</code></span>
+    </div>
+    <div class="card-pad" style="display:grid;gap:14px">
+        @if (podeEditar)
+        {
+            <form method="post" action="/integracao-api/criarwebhook" class="flex wrap" style="align-items:end">
+                @Html.AntiForgeryToken()
+                <label class="field" style="min-width:170px;flex:1"><span>Nome *</span><input name="nome" required maxlength="100" placeholder="Ex.: ERP — estoque" /></label>
+                <label class="field" style="min-width:260px;flex:2"><span>URL de destino (http/https) *</span><input name="url" type="url" required maxlength="500" placeholder="https://erp.exemplo.com/webhooks/epi" /></label>
+                <label class="field" style="min-width:150px"><span>Eventos</span><input name="eventos" placeholder="* ou lista" /></label>
+                <label class="field" style="min-width:150px"><span>Segredo (opcional)</span><input name="segredo" maxlength="200" autocomplete="off" /></label>
+                <button class="btn primary" type="submit">@Html.Raw(Icons.Get("plus")) Criar webhook</button>
+            </form>
+        }
+        <div class="table-wrap">
+            <table class="table">
+                <thead><tr><th>Nome</th><th>URL</th><th>Eventos</th><th>Criado em</th><th>Status</th><th class="actions-col">Ações</th></tr></thead>
+                <tbody>
+                    @if (Model.Webhooks.Count == 0)
+                    {
+                        <tr><td colspan="6"><div class="empty">@Html.Raw(Icons.Get("swap"))<strong>Nenhum webhook</strong><span>Cadastre uma URL para receber notificações de eventos via POST.</span></div></td></tr>
+                    }
+                    @foreach (var w in Model.Webhooks)
+                    {
+                        <tr>
+                            <td><span class="cell-main">@w.Nome</span></td>
+                            <td><span class="small mono" style="word-break:break-all">@w.Url</span></td>
+                            <td class="mono">@w.Eventos</td>
+                            <td>@Fmt.DataHora(w.CriadoEmUtc, Dt.TimeZone)</td>
+                            <td><span class="badge @(w.Ativo ? "green" : "neutral")">@(w.Ativo ? "Ativo" : "Inativo")</span></td>
+                            <td class="actions-col">
+                                @if (podeEditar)
+                                {
+                                    <div class="flex wrap gap-sm">
+                                        <form method="post" action="/integracao-api/alternarwebhook">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="id" value="@w.Id" />
+                                            <button class="btn ghost xs" type="submit">@(w.Ativo ? "Desativar" : "Ativar")</button>
+                                        </form>
+                                        <form method="post" action="/integracao-api/excluirwebhook" data-confirm="Excluir o webhook &quot;@w.Nome&quot;?">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="id" value="@w.Id" />
+                                            <button class="btn danger xs" type="submit">@Html.Raw(Icons.Get("trash")) Excluir</button>
+                                        </form>
+                                    </div>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <p class="muted small">As entregas são assinadas com HMAC-SHA256 no cabeçalho <code class="mono">X-Webhook-Signature</code> usando o segredo do webhook. Consulte os detalhes em <a class="btn link" href="/api/docs" target="_blank" rel="noopener">Documentação da API</a>.</p>
+    </div>
+</div>

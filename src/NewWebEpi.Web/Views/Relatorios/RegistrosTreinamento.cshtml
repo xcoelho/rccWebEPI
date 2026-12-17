@@ -1,0 +1,85 @@
+@model TreinamentosRegVm
+@inject IDateTimeProvider Dt
+@{
+    var f = Model.Filtro;
+    var q = new Dictionary<string, string?>
+    {
+        ["texto"] = f.Texto,
+        ["funcionarioId"] = f.FuncionarioId?.ToString(),
+        ["setorId"] = f.SetorId?.ToString(),
+        ["grupoId"] = f.GrupoId?.ToString(),
+        ["treinamentoId"] = f.TreinamentoId?.ToString(),
+        ["status"] = f.Status?.ToString(),
+        ["inicio"] = f.Inicio?.ToString("yyyy-MM-dd"),
+        ["fim"] = f.Fim?.ToString("yyyy-MM-dd")
+    };
+    var pager = new PagerVm { Pagina = Model.Pagina, TotalPaginas = Model.TotalPaginas, Total = Model.Total, BaseUrl = "/relatorios/registros-treinamento", Query = q, Texto = "registros" };
+    var qs = string.Join("&", q.Where(x => !string.IsNullOrWhiteSpace(x.Value)).Select(x => $"{x.Key}={Uri.EscapeDataString(x.Value!)}"));
+    var qsExport = string.IsNullOrWhiteSpace(qs) ? "" : "&" + qs;
+}
+<div class="toolbar">
+    <form method="get" action="/relatorios/registros-treinamento" class="flex wrap" style="align-items:end">
+        <input class="input" type="search" name="texto" value="@f.Texto" placeholder="Funcionário ou matrícula…" style="max-width:200px" />
+        <select class="input" name="funcionarioId" data-auto-submit style="max-width:200px">
+            <option value="">Todos os funcionários</option>
+            @foreach (var x in Model.Opcoes.Funcionarios)
+            {
+                <option value="@x.Id" selected="@(f.FuncionarioId == x.Id ? "selected" : null)">@x.Nome (@x.Matricula)</option>
+            }
+        </select>
+        <select class="input" name="setorId" data-auto-submit style="max-width:150px">
+            <option value="">Todos os setores</option>
+            @foreach (var x in Model.Opcoes.Setores)
+            {
+                <option value="@x.Id" selected="@(f.SetorId == x.Id ? "selected" : null)">@x.Nome</option>
+            }
+        </select>
+        <select class="input" name="treinamentoId" data-auto-submit style="max-width:180px">
+            <option value="">Todos os treinamentos</option>
+            @foreach (var x in Model.Opcoes.Treinamentos)
+            {
+                <option value="@x.Id" selected="@(f.TreinamentoId == x.Id ? "selected" : null)">@x.Nome</option>
+            }
+        </select>
+        <select class="input" name="status" data-auto-submit style="max-width:130px">
+            <option value="">Todos os status</option>
+            <option value="1" selected="@(f.Status == 1 ? "selected" : null)">Pendente</option>
+            <option value="2" selected="@(f.Status == 2 ? "selected" : null)">Concluído</option>
+            <option value="3" selected="@(f.Status == 3 ? "selected" : null)">Vencido</option>
+        </select>
+        <label class="field"><span>Início</span><input type="date" name="inicio" value="@f.Inicio?.ToString("yyyy-MM-dd")" /></label>
+        <label class="field"><span>Fim</span><input type="date" name="fim" value="@f.Fim?.ToString("yyyy-MM-dd")" /></label>
+        <button class="btn ghost" type="submit">@Html.Raw(Icons.Get("filter")) Filtrar</button>
+        <a class="btn link" href="/relatorios/registros-treinamento">Limpar</a>
+    </form>
+    <div class="toolbar-actions">
+        <a class="btn ghost" href="/relatorios/exportar-registros-treinamento?formato=1@qsExport">@Html.Raw(Icons.Get("download")) XLSX</a>
+        <a class="btn ghost" href="/relatorios/exportar-registros-treinamento?formato=2@qsExport">CSV</a>
+    </div>
+</div>
+
+<div class="table-wrap">
+    <table class="table">
+        <thead><tr><th>Data</th><th>Funcionário</th><th>Setor</th><th>Treinamento</th><th>Status</th><th>Origem</th><th>Duração</th></tr></thead>
+        <tbody>
+            @if (Model.Itens.Count == 0)
+            {
+                <tr><td colspan="7"><div class="empty">@Html.Raw(Icons.Get("file"))<strong>Nenhum registro encontrado</strong><span>Ajuste os filtros para ampliar a busca.</span></div></td></tr>
+            }
+            @foreach (var r in Model.Itens)
+            {
+                var badge = r.Status == StatusRegistroTreinamento.Concluido ? "green" : r.Status == StatusRegistroTreinamento.Vencido ? "red" : "amber";
+                <tr>
+                    <td>@Fmt.DataHora(r.DataHora, Dt.TimeZone)</td>
+                    <td><span class="cell-main">@(r.Funcionario?.Nome ?? "—")</span><span class="cell-sub mono">@(r.Funcionario?.Matricula)</span></td>
+                    <td>@(r.Funcionario?.Setor?.Nome ?? "—")</td>
+                    <td>@(r.Treinamento?.Nome ?? "—")</td>
+                    <td><span class="badge @badge">@Fmt.Rotulo(r.Status)</span></td>
+                    <td>@Fmt.Rotulo(r.Origem)</td>
+                    <td>@Fmt.Duracao(r.DuracaoSegundos)</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+@await Html.PartialAsync("_Pager", pager)

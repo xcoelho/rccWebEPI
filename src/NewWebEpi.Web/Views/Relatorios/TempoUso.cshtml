@@ -1,0 +1,76 @@
+@model TempoUsoVm
+@inject IDateTimeProvider Dt
+@{
+    var f = Model.Filtro;
+    var q = new Dictionary<string, string?>
+    {
+        ["texto"] = f.Texto,
+        ["funcionarioId"] = f.FuncionarioId?.ToString(),
+        ["setorId"] = f.SetorId?.ToString(),
+        ["produtoId"] = f.ProdutoId?.ToString(),
+        ["status"] = f.Status?.ToString()
+    };
+    var pager = new PagerVm { Pagina = Model.Pagina, TotalPaginas = Model.TotalPaginas, Total = Model.Total, BaseUrl = "/relatorios/tempo-uso", Query = q, Texto = "registros" };
+    var qs = string.Join("&", q.Where(x => !string.IsNullOrWhiteSpace(x.Value)).Select(x => $"{x.Key}={Uri.EscapeDataString(x.Value!)}"));
+    var qsExport = string.IsNullOrWhiteSpace(qs) ? "" : "&" + qs;
+}
+<div class="kpis">
+    <div class="card kpi kpi-critico"><span class="kpi-label">Vencidos</span><span class="kpi-valor">@Model.Vencidos</span><span class="kpi-sub">EPIs acima do tempo máximo de uso</span></div>
+    <div class="card kpi kpi-alerta"><span class="kpi-label">A vencer</span><span class="kpi-valor">@Model.AVencer</span><span class="kpi-sub">dentro da janela de aviso</span></div>
+    <div class="card kpi kpi-ok"><span class="kpi-label">Total de registros</span><span class="kpi-valor">@Model.Total</span><span class="kpi-sub">para os filtros atuais</span></div>
+    <div class="card kpi"><span class="kpi-label">Último cálculo</span><span class="kpi-valor" style="font-size:16px">@Fmt.DataHora(Model.AtualizadoEm, Dt.TimeZone)</span><span class="kpi-sub">snapshots calculados</span></div>
+</div>
+
+<div class="toolbar">
+    <form method="get" action="/relatorios/tempo-uso" class="flex wrap" style="align-items:end">
+        <input class="input" type="search" name="texto" value="@f.Texto" placeholder="Funcionário ou matrícula…" style="max-width:200px" />
+        <select class="input" name="funcionarioId" data-auto-submit style="max-width:220px">
+            <option value="">Todos os funcionários</option>
+            @foreach (var x in Model.Funcionarios)
+            {
+                <option value="@x.Id" selected="@(f.FuncionarioId == x.Id ? "selected" : null)">@x.Nome (@x.Matricula)</option>
+            }
+        </select>
+        <select class="input" name="status" data-auto-submit style="max-width:140px">
+            <option value="">Todos os status</option>
+            <option value="0" selected="@(f.Status == 0 ? "selected" : null)">Em dia</option>
+            <option value="1" selected="@(f.Status == 1 ? "selected" : null)">A vencer</option>
+            <option value="2" selected="@(f.Status == 2 ? "selected" : null)">Vencido</option>
+        </select>
+        <button class="btn ghost" type="submit">@Html.Raw(Icons.Get("filter")) Filtrar</button>
+        <a class="btn link" href="/relatorios/tempo-uso">Limpar</a>
+    </form>
+    <div class="toolbar-actions">
+        <form method="post" action="/relatorios/recalcular-tempo-uso">
+            @Html.AntiForgeryToken()
+            <button class="btn ghost" type="submit">Recalcular agora</button>
+        </form>
+        <a class="btn ghost" href="/relatorios/exportar-tempo-uso?formato=1@qsExport">@Html.Raw(Icons.Get("download")) XLSX</a>
+        <a class="btn ghost" href="/relatorios/exportar-tempo-uso?formato=2@qsExport">CSV</a>
+    </div>
+</div>
+
+<div class="table-wrap">
+    <table class="table">
+        <thead><tr><th>Funcionário</th><th>Setor</th><th>Produto</th><th>Status</th><th>Vencimento</th><th class="right">Dias restantes</th><th>Última retirada do produto</th></tr></thead>
+        <tbody>
+            @if (Model.Itens.Count == 0)
+            {
+                <tr><td colspan="7"><div class="empty">@Html.Raw(Icons.Get("clock"))<strong>Nenhum registro de tempo de uso</strong><span>Clique em "Recalcular agora" para gerar os snapshots a partir das retiradas.</span></div></td></tr>
+            }
+            @foreach (var s in Model.Itens)
+            {
+                <tr>
+                    <td><span class="cell-main">@(s.Funcionario?.Nome ?? "—")</span><span class="cell-sub mono">@(s.Funcionario?.Matricula)</span></td>
+                    <td>@(s.Funcionario?.Setor?.Nome ?? "—")</td>
+                    <td>@(s.Produto?.Nome ?? "—")</td>
+                    <td><span class="badge @Fmt.BadgeStatusUso(s.Status)">@Fmt.Rotulo(s.Status)</span></td>
+                    <td>@Fmt.Data(s.DataVencimento)</td>
+                    <td class="right"><strong>@s.DiasRestantes</strong></td>
+                    <td>@Fmt.DataHora(s.UltimaRetiradaProdutoEmUtc, Dt.TimeZone)</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+@await Html.PartialAsync("_Pager", pager)

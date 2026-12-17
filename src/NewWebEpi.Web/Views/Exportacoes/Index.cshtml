@@ -1,0 +1,65 @@
+@model ExportacoesVm
+@inject IDateTimeProvider Dt
+<div class="toolbar" @(Model.TemAtivos ? Html.Raw("data-poll-exportacoes=\"1\"") : null)>
+    <div class="flex wrap">
+        @if (Model.TemAtivos)
+        {
+            <span class="badge blue">Processando em segundo plano… atualizando automaticamente</span>
+        }
+        else
+        {
+            <span class="muted small">Arquivos gerados em segundo plano dos últimos 50 pedidos.</span>
+        }
+    </div>
+    <div class="toolbar-actions">
+        <a class="btn ghost" href="/relatorios">@Html.Raw(Icons.Get("chart")) Relatórios</a>
+        <a class="btn ghost" href="/fichas/lote">Fichas em lote</a>
+    </div>
+</div>
+
+<div class="table-wrap">
+    <table class="table">
+        <thead>
+            <tr><th>Solicitada em</th><th>Tipo</th><th>Status</th><th>Progresso</th><th>Arquivo</th><th class="actions-col">Ações</th></tr>
+        </thead>
+        <tbody>
+            @if (Model.Itens.Count == 0)
+            {
+                <tr><td colspan="6"><div class="empty">@Html.Raw(Icons.Get("download"))<strong>Nenhuma exportação solicitada</strong><span>Use "Exportar em segundo plano" ou "Fichas em lote" para gerar arquivos aqui.</span></div></td></tr>
+            }
+            @foreach (var e in Model.Itens)
+            {
+                var pct = e.Total > 0 ? (int)Math.Round(100.0 * e.Progresso / e.Total) : (e.Status == StatusExportacao.Concluida ? 100 : 0);
+                <tr>
+                    <td>@Fmt.DataHora(e.CriadoEmUtc, Dt.TimeZone)</td>
+                    <td><span class="mono">@e.Tipo</span></td>
+                    <td><span class="badge @Fmt.BadgeExportacao(e.Status)" data-exp-status="@e.Id">@Fmt.Rotulo(e.Status)</span></td>
+                    <td style="min-width:150px">
+                        <div class="flex gap-sm">
+                            <div class="progress" style="flex:1"><div class="progress-bar" data-exp-bar="@e.Id" style="width:@(pct)%"></div></div>
+                            <span class="small muted" data-exp-pct="@e.Id">@pct%</span>
+                        </div>
+                    </td>
+                    <td>
+                        @if (!string.IsNullOrWhiteSpace(e.NomeArquivo)) { <span class="small">@e.NomeArquivo</span> }
+                        @if (!string.IsNullOrWhiteSpace(e.MensagemErro)) { <span class="cell-sub" style="color:var(--red)">@e.MensagemErro</span> }
+                    </td>
+                    <td class="actions-col">
+                        @if (e.Status == StatusExportacao.Concluida)
+                        {
+                            <a class="btn ghost xs" href="/exportacoes/download/@e.Id">@Html.Raw(Icons.Get("download")) Baixar</a>
+                        }
+                        else if (e.Status == StatusExportacao.Falha)
+                        {
+                            <span class="muted small">Falhou</span>
+                        }
+                        else
+                        {
+                            <span class="muted small">Aguardando…</span>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>

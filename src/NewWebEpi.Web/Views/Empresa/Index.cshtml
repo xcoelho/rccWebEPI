@@ -1,0 +1,103 @@
+@model Empresa
+@{
+    bool podeEditar = ViewBag.PodeEditar;
+    var ufs = new[] { "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO" };
+}
+<form method="post" action="/empresa/salvar" enctype="multipart/form-data">
+    @Html.AntiForgeryToken()
+    <div class="grid grid-2-1">
+        <div class="card">
+            <div class="card-head">
+                <h2>Dados cadastrais e endereço</h2>
+                <span class="muted small">Empresa: <span class="mono">@Model.Slug</span></span>
+            </div>
+            <div class="card-pad">
+                <div class="form-grid">
+                    <label class="field">
+                        <span>Nome fantasia *</span>
+                        <input name="nomeFantasia" value="@Model.NomeFantasia" required maxlength="150" disabled="@(!podeEditar)" />
+                    </label>
+                    <label class="field">
+                        <span>Razão social *</span>
+                        <input name="razaoSocial" value="@Model.RazaoSocial" required maxlength="200" disabled="@(!podeEditar)" />
+                    </label>
+                    <label class="field">
+                        <span>CNPJ *</span>
+                        <input name="cnpj" value="@Model.Cnpj" required maxlength="18" inputmode="numeric" placeholder="Somente números ou com máscara" disabled="@(!podeEditar)" />
+                    </label>
+                    <label class="field">
+                        <span>CEP</span>
+                        <input name="cep" value="@Model.Cep" maxlength="9" inputmode="numeric" placeholder="00000-000" disabled="@(!podeEditar)" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Logradouro</span>
+                        <input name="logradouro" value="@Model.Logradouro" maxlength="150" disabled="@(!podeEditar)" />
+                    </label>
+                    <label class="field">
+                        <span>Número</span>
+                        <input name="numero" value="@Model.Numero" maxlength="20" disabled="@(!podeEditar)" />
+                    </label>
+                    <label class="field">
+                        <span>Complemento</span>
+                        <input name="complemento" value="@Model.Complemento" maxlength="100" disabled="@(!podeEditar)" />
+                    </label>
+                    <label class="field">
+                        <span>Bairro</span>
+                        <input name="bairro" value="@Model.Bairro" maxlength="100" disabled="@(!podeEditar)" />
+                    </label>
+                    <label class="field">
+                        <span>Cidade</span>
+                        <input name="cidade" value="@Model.Cidade" maxlength="100" disabled="@(!podeEditar)" />
+                    </label>
+                    <label class="field">
+                        <span>Estado (UF)</span>
+                        <select name="estado" disabled="@(!podeEditar)">
+                            <option value="">—</option>
+                            @foreach (var uf in ufs)
+                            {
+                                <option value="@uf" selected="@(Model.Estado == uf ? "selected" : null)">@uf</option>
+                            }
+                        </select>
+                    </label>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-head"><h2>Logotipo</h2></div>
+            <div class="card-pad" style="display:grid;gap:14px">
+                @if (!string.IsNullOrWhiteSpace(Model.LogoStorageKey))
+                {
+                    <div style="display:grid;place-items:center;padding:18px;border:1px dashed var(--line-strong);border-radius:12px;background:rgba(255,255,255,.02)">
+                        <img src="/arquivos/logo?v=@Model.AtualizadoEmUtc.ToUnixTimeSeconds()" alt="Logotipo da empresa" style="max-width:180px;max-height:100px;object-fit:contain" />
+                    </div>
+                }
+                else
+                {
+                    <div class="empty" style="padding:22px">@Html.Raw(Icons.Get("file"))<strong>Sem logotipo</strong><span>Envie um PNG ou JPG de até 2 MB.</span></div>
+                }
+                <label class="field">
+                    <span>Enviar novo logotipo (PNG/JPG)</span>
+                    <input type="file" name="logo" accept=".png,.jpg,.jpeg" disabled="@(!podeEditar)" />
+                </label>
+                <p class="muted small">O logotipo aparece no menu lateral, no login e nas fichas emitidas da empresa.</p>
+            </div>
+        </div>
+    </div>
+
+    @if (podeEditar)
+    {
+        <div class="flex mt-3">
+            <button class="btn primary" type="submit">@Html.Raw(Icons.Get("check")) Salvar configurações</button>
+            <span class="muted small">Última atualização: @Fmt.DataHora(Model.AtualizadoEmUtc, TimeZoneInfo.Utc) UTC</span>
+        </div>
+    }
+</form>
+
+@if (podeEditar && !string.IsNullOrWhiteSpace(Model.LogoStorageKey))
+{
+    <form method="post" action="/empresa/removerlogo" class="mt-2" data-confirm="Remover o logotipo da empresa?">
+        @Html.AntiForgeryToken()
+        <button class="btn danger xs" type="submit">@Html.Raw(Icons.Get("trash")) Remover logotipo</button>
+    </form>
+}

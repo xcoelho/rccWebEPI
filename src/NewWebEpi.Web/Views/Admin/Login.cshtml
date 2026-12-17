@@ -1,0 +1,29 @@
+@model AdminLoginVm
+@{
+    Layout = "_AuthLayout";
+    ViewBag.PageTitle = "AdminRC · Entrar";
+}
+<div class="login-form-head">
+    <div class="eyebrow">AdminRC</div>
+    <h2>Administração do sistema</h2>
+    <p>Acesso restrito à equipe responsável pelas empresas cadastradas.</p>
+</div>
+@if (!string.IsNullOrEmpty(Model.Erro))
+{
+    <div class="alert danger">@Html.Raw(Icons.Get("alert")) <span>@Model.Erro</span></div>
+}
+<form class="auth-form" method="post" action="/admin/entrar">
+    @Html.AntiForgeryToken()
+    <label class="field">
+        <span>E-mail</span>
+        <input asp-for="Email" type="email" autocomplete="username" autofocus placeholder="admin@adminrc.local" />
+    </label>
+    <label class="field">
+        <span>Senha</span>
+        <input asp-for="Senha" type="password" autocomplete="current-password" placeholder="••••••••" />
+    </label>
+    <button class="btn primary block" type="submit">Entrar no AdminRC</button>
+</form>
+<div class="flex-between">
+    <a class="login-help" href="/api/docs">Documentação da API</a>
+</div>

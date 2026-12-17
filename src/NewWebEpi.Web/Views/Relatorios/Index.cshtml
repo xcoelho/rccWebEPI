@@ -1,0 +1,56 @@
+@{
+    var cards = new[]
+    {
+        ("/retiradas/relatorio", "Retiradas", "Entregas de EPI por período, setor, funcionário e produto.", "swap"),
+        ("/devolucoes/relatorio", "Devoluções", "Devoluções ao estoque por período, setor e produto.", "swap"),
+        ("/trocas/relatorio", "Trocas", "Trocas de EPI por período, setor e produto.", "swap"),
+        ("/relatorios/registros-treinamento", "Registros de Treinamento", "Histórico de treinamentos realizados pelos funcionários.", "file"),
+        ("/relatorios/tempo-uso", "Tempo de Uso de EPI", "EPIs vencidos, a vencer e em dia por funcionário.", "clock"),
+        ("/exportacoes", "Exportações", "Arquivos gerados em segundo plano (relatórios e fichas em lote).", "download")
+    };
+}
+<div class="grid grid-3">
+    @foreach (var c in cards)
+    {
+        <a class="card card-pad" href="@c.Item1" style="display:grid;gap:8px;align-content:start">
+            <span class="flex"><span style="color:var(--green)">@Html.Raw(Icons.Get(c.Item4))</span><strong>@c.Item2</strong></span>
+            <span class="muted small">@c.Item3</span>
+            <span class="btn link" style="padding:0;justify-content:flex-start">Abrir relatório →</span>
+        </a>
+    }
+</div>
+
+<div class="card mt-3" style="max-width:720px">
+    <div class="card-head"><h2>Agendar exportação em segundo plano</h2></div>
+    <div class="card-pad">
+        <form method="post" action="/relatorios/agendar" class="flex wrap" style="align-items:end">
+            @Html.AntiForgeryToken()
+            <label class="field" style="min-width:240px">
+                <span>Tipo de relatório</span>
+                <select name="tipo" required>
+                    <option value="retiradas">Retiradas</option>
+                    <option value="devolucoes">Devoluções</option>
+                    <option value="trocas">Trocas</option>
+                    <option value="treinamentos">Registros de treinamento</option>
+                    <option value="tempo_uso">Tempo de uso de EPI</option>
+                    <option value="funcionarios">Funcionários</option>
+                    <option value="produtos">Produtos</option>
+                    <option value="estoque">Estoque</option>
+                    <option value="movimentacoes">Movimentações</option>
+                    <option value="logs_auditoria">Logs de auditoria</option>
+                    <option value="logs_operacionais">Logs operacionais</option>
+                </select>
+            </label>
+            <label class="field" style="min-width:150px">
+                <span>Formato</span>
+                <select name="formato">
+                    <option value="1">XLSX</option>
+                    <option value="2">CSV (;)</option>
+                    <option value="3">CSV (,)</option>
+                </select>
+            </label>
+            <button class="btn primary" type="submit">Agendar exportação</button>
+        </form>
+        <p class="muted small mt-1">O processamento ocorre em segundo plano (Hangfire). Acompanhe o progresso e baixe o arquivo em <a class="btn link" href="/exportacoes">Exportações</a>.</p>
+    </div>
+</div>

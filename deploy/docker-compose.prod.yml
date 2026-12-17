@@ -1,0 +1,96 @@
+# Produção (VPS Locaweb): só o Caddy publica portas (80/443). Web e mssql ficam na rede interna.
+# Uso (da raiz): cp .env.example .env (preencher segredos) \
+#   docker compose -f deploy/docker-compose.prod.yml up -d --build
+# NOTA Etapa 13: substituir a conta `sa` pelos logins dedicados
+# webepi_migracao (migrate) e webepi_app (web) — ver deploy/scripts/criar-login-aplicacao.sh.
+name: newwebepi-prod
+
+x-web-env: &web-env
+  ASPNETCORE_ENVIRONMENT: Production
+  ASPNETCORE_URLS: http://+:8080
+  ConnectionStrings__Default: "Server=mssql,1433;Database=${DB_NAME:-NewWebEpi};User Id=sa;Password=${MSSQL_SA_PASSWORD:?defina MSSQL_SA_PASSWORD no .env};TrustServerCertificate=True;Encrypt=False;MultipleActiveResultSets=True"
+  Tenant__BaseDomain: ${BASE_DOMAIN:?defina BASE_DOMAIN no .env}
+  Storage__Root: /var/lib/webepi/storage
+  DataProtection__KeysPath: /var/lib/webepi/keys
+  MigrarNoStartup: "false"
+  Seed__Enabled: "${SEED_ENABLED:-false}"
+  Email__Host: ${EMAIL_HOST:-}
+  Email__Port: "${EMAIL_PORT:-587}"
+  Email__User: ${EMAIL_USER:-}
+  Email__Password: ${EMAIL_PASSWORD:-}
+  Email__From: ${EMAIL_FROM:-nao-responda@${BASE_DOMAIN:-newwebepi.local}}
+  AllowedHosts: "${BASE_DOMAIN},*.${BASE_DOMAIN}"
+
+services:
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Express
+      MSSQL_MEMORY_LIMIT_MB: "1800"
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?defina MSSQL_SA_PASSWORD no .env}
+    volumes:
+      - mssql-data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' -b -o /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+  migrate:
+    image: ${WEB_IMAGE:-newwebepi:local}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    command: ["dotnet", "NewWebEpi.Web.dll", "--migrate"]
+    environment: *web-env
+    volumes:
+      - storage-data:/var/lib/webepi/storage
+      - keys-data:/var/lib/webepi/keys
+    depends_on:
+      mssql:
+        condition: service_healthy
+    restart: "no"
+
+  web:
+    image: ${WEB_IMAGE:-newwebepi:local}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    environment: *web-env
+    volumes:
+      - storage-data:/var/lib/webepi/storage
+      - keys-data:/var/lib/webepi/keys
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  caddy:
+    image: caddy:2
+    environment:
+      BASE_DOMAIN: ${BASE_DOMAIN:?defina BASE_DOMAIN no .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile.prod:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - web
+    restart: unless-stopped
+
+volumes:
+  mssql-data:
+  storage-data:
+  keys-data:
+  caddy-data:
+  caddy-config:

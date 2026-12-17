@@ -1,0 +1,48 @@
+@model FichaEmitida
+@inject IDateTimeProvider Dt
+@{
+    Layout = null;
+    var empresa = (string)(ViewBag.Empresa ?? "Gestão de EPI");
+    var codigo = (string)(ViewBag.Codigo ?? "");
+}
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Verificação de ficha · @empresa</title>
+    <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body class="status-page">
+    <main class="status-card" style="width:min(560px,100%);justify-items:stretch;text-align:left">
+        <div class="flex" style="justify-content:center">
+            <svg class="logo-shield" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.4 4.6 5.1v6.2c0 4.6 3 8.2 7.4 10.1 4.4-1.9 7.4-5.5 7.4-10.1V5.1L12 2.4Z" fill="rgba(141,255,77,.12)" stroke="#8dff4d" stroke-width="1.5"/><path d="m8.6 12.1 2.2 2.2 4.6-4.7" fill="none" stroke="#8dff4d" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <div style="text-align:center">
+            <div class="eyebrow">@empresa</div>
+            <h1>Verificação de ficha de EPI</h1>
+        </div>
+        @if (Model != null)
+        {
+            <div class="alert success">@Html.Raw(Icons.Get("check")) <span>Ficha autêntica e emitida por esta empresa.</span></div>
+            <dl class="kv">
+                <dt>Código</dt><dd class="mono">@Model.CodigoVerificacao</dd>
+                <dt>Funcionário</dt><dd>@(Model.Funcionario?.Nome ?? "—")</dd>
+                <dt>Matrícula</dt><dd class="mono">@(Model.Funcionario?.Matricula ?? "—")</dd>
+                <dt>Emitida em</dt><dd>@Fmt.DataHora(Model.EmitidoEmUtc, Dt.TimeZone)</dd>
+                @if (Model.PeriodoInicio.HasValue || Model.PeriodoFim.HasValue)
+                {
+                    <dt>Período</dt><dd>@Fmt.Data(Model.PeriodoInicio) a @Fmt.Data(Model.PeriodoFim)</dd>
+                }
+                <dt>Hash SHA-256</dt><dd class="mono" style="word-break:break-all">@Model.HashSha256</dd>
+            </dl>
+        }
+        else
+        {
+            <div class="alert danger">@Html.Raw(Icons.Get("alert")) <span>Ficha não encontrada para o código <b class="mono">@codigo</b>. Verifique o código impresso no documento.</span></div>
+        }
+        <p class="muted small" style="text-align:center">Este código confirma que o documento foi gerado pelo sistema de Gestão de EPI desta empresa.</p>
+    </main>
+</body>
+</html>

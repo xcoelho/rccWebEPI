@@ -1,0 +1,207 @@
+@using System.Security.Claims
+@inject PermissionService Perm
+@inject ITenantContext Tenant
+@{
+    var autenticado = User.Identity?.IsAuthenticated == true;
+    var nome = User.FindFirst("nome")?.Value ?? User.Identity?.Name ?? "Usuário";
+    var email = User.FindFirst(ClaimTypes.Email)?.Value ?? "";
+    var iniciais = string.Concat(nome.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(x => char.ToUpperInvariant(x[0])));
+    if (string.IsNullOrEmpty(iniciais)) iniciais = "EP";
+    var nav = (string)(ViewBag.ActiveNav ?? "");
+    var titulo = (string)(ViewBag.PageTitle ?? "Gestão de EPI");
+    var sub = (string)(ViewBag.PageSub ?? "");
+    var p = new Dictionary<string, bool>();
+    foreach (var ent in Permissoes.Entidades) p[ent.Chave] = await Perm.PodeVerAsync(ent.Chave);
+    bool P(string k) => p.TryGetValue(k, out var v) && v;
+    var grupoOrg = nav is "setores" or "funcoes" or "centros-custo" or "funcionarios";
+    var grupoEstoque = nav is "produtos" or "armazens" or "movimentacoes";
+    var grupoOperacao = nav is "grupos" or "maquinas" or "treinamentos";
+    var grupoTransacoes = nav is "retiradas" or "devolucoes" or "trocas";
+    var grupoRelatorios = nav is "relatorios" or "exportacoes";
+    var grupoFichas = nav == "fichas";
+    var grupoConfig = nav is "usuarios" or "niveis" or "integracao" or "notificacoes" or "empresa" or "regras" or "logs-auditoria" or "logs-operacionais";
+    var verRelatorios = P("relatorios") || P("retiradas") || P("devolucoes") || P("trocas") || P("treinamentos") || P("funcionarios");
+    var verFichas = P("modelos_ficha") || P("funcionarios");
+    var verConfig = P("usuarios") || P("niveis_acesso") || P("integracao_api") || P("alertas_notificacao") || P("empresa") || P("regras_negocio") || P("logs_auditoria") || P("logs_operacionais");
+}
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@titulo · Gestão de EPI</title>
+    <link rel="stylesheet" href="/css/app.css" />
+    <script>try { if (localStorage.getItem('epi_tema') === 'light') document.documentElement.setAttribute('data-theme', 'light'); } catch (_) { }</script>
+</head>
+<body>
+    <div class="app">
+        <aside class="sidebar" id="sidebar">
+            <a class="brand" href="/">
+                <svg class="logo-shield" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.4 4.6 5.1v6.2c0 4.6 3 8.2 7.4 10.1 4.4-1.9 7.4-5.5 7.4-10.1V5.1L12 2.4Z" fill="rgba(141,255,77,.12)" stroke="#8dff4d" stroke-width="1.5"/><path d="m8.6 12.1 2.2 2.2 4.6-4.7" fill="none" stroke="#8dff4d" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <div class="brand-text"><strong>GESTÃO DE EPI</strong><span>@(Tenant.NomeEmpresa ?? "Controle de EPI")</span></div>
+            </a>
+            <nav class="nav">
+                <a class="nav-item @(nav == "dashboard" ? "active" : "")" href="/">@Html.Raw(Icons.Get("home")) Dashboard</a>
+
+                @if (P("setores") || P("funcoes") || P("centros_custo") || P("funcionarios"))
+                {
+                    <details class="nav-collapse" open="@(grupoOrg ? "open" : null)">
+                        <summary class="nav-grupo">@Html.Raw(Icons.Get("org")) Organização <span class="chevron">@Html.Raw(Icons.Get("chevron"))</span></summary>
+                        <div class="nav-sub">
+                            @if (P("setores")) { <a class="nav-item @(nav == "setores" ? "active" : "")" href="/setores">Setores</a> }
+                            @if (P("centros_custo")) { <a class="nav-item @(nav == "centros-custo" ? "active" : "")" href="/centros-custo">Centros de Custo</a> }
+                            @if (P("funcoes")) { <a class="nav-item @(nav == "funcoes" ? "active" : "")" href="/funcoes">Funções</a> }
+                            @if (P("funcionarios")) { <a class="nav-item @(nav == "funcionarios" ? "active" : "")" href="/funcionarios">Funcionários</a> }
+                        </div>
+                    </details>
+                }
+
+                @if (P("produtos") || P("armazens") || P("estoque") || P("movimentacoes"))
+                {
+                    <details class="nav-collapse" open="@(grupoEstoque ? "open" : null)">
+                        <summary class="nav-grupo">@Html.Raw(Icons.Get("box")) Estoque <span class="chevron">@Html.Raw(Icons.Get("chevron"))</span></summary>
+                        <div class="nav-sub">
+                            @if (P("produtos")) { <a class="nav-item @(nav == "produtos" ? "active" : "")" href="/produtos">Produtos</a> }
+                            @if (P("armazens") || P("estoque")) { <a class="nav-item @(nav == "armazens" ? "active" : "")" href="/armazens">Armazéns e Saldos</a> }
+                            @if (P("movimentacoes") || P("estoque")) { <a class="nav-item @(nav == "movimentacoes" ? "active" : "")" href="/movimentacoes">Movimentações</a> }
+                        </div>
+                    </details>
+                }
+
+                @if (P("grupos") || P("maquinas") || P("treinamentos"))
+                {
+                    <details class="nav-collapse" open="@(grupoOperacao ? "open" : null)">
+                        <summary class="nav-grupo">@Html.Raw(Icons.Get("ops")) Operações <span class="chevron">@Html.Raw(Icons.Get("chevron"))</span></summary>
+                        <div class="nav-sub">
+                            @if (P("grupos")) { <a class="nav-item @(nav == "grupos" ? "active" : "")" href="/grupos">Grupos</a> }
+                            @if (P("maquinas")) { <a class="nav-item @(nav == "maquinas" ? "active" : "")" href="/maquinas">Máquinas</a> }
+                            @if (P("treinamentos")) { <a class="nav-item @(nav == "treinamentos" ? "active" : "")" href="/treinamentos">Treinamentos</a> }
+                        </div>
+                    </details>
+                }
+
+                @if (P("retiradas") || P("devolucoes") || P("trocas"))
+                {
+                    <details class="nav-collapse" open="@(grupoTransacoes ? "open" : null)">
+                        <summary class="nav-grupo">@Html.Raw(Icons.Get("swap")) Transações <span class="chevron">@Html.Raw(Icons.Get("chevron"))</span></summary>
+                        <div class="nav-sub">
+                            @if (P("retiradas")) { <a class="nav-item @(nav == "retiradas" ? "active" : "")" href="/retiradas">Retiradas</a> }
+                            @if (P("devolucoes")) { <a class="nav-item @(nav == "devolucoes" ? "active" : "")" href="/devolucoes">Devoluções</a> }
+                            @if (P("trocas")) { <a class="nav-item @(nav == "trocas" ? "active" : "")" href="/trocas">Trocas</a> }
+                        </div>
+                    </details>
+                }
+
+                @if (verRelatorios)
+                {
+                    <details class="nav-collapse" open="@(grupoRelatorios ? "open" : null)">
+                        <summary class="nav-grupo">@Html.Raw(Icons.Get("chart")) Relatórios <span class="chevron">@Html.Raw(Icons.Get("chevron"))</span></summary>
+                        <div class="nav-sub">
+                            @if (P("relatorios") || P("retiradas")) { <a class="nav-item @(nav == "relatorios" ? "active" : "")" href="/retiradas/relatorio">Retiradas</a> }
+                            @if (P("relatorios") || P("devolucoes")) { <a class="nav-item @(nav == "relatorios" ? "active" : "")" href="/devolucoes/relatorio">Devoluções</a> }
+                            @if (P("relatorios") || P("trocas")) { <a class="nav-item @(nav == "relatorios" ? "active" : "")" href="/trocas/relatorio">Trocas</a> }
+                            @if (P("relatorios") || P("treinamentos")) { <a class="nav-item @(nav == "relatorios" ? "active" : "")" href="/relatorios/registros-treinamento">Registros de Treinamento</a> }
+                            @if (P("relatorios") || P("funcionarios")) { <a class="nav-item @(nav == "relatorios" ? "active" : "")" href="/relatorios/tempo-uso">Tempo de Uso de EPI</a> }
+                            <a class="nav-item @(nav == "exportacoes" ? "active" : "")" href="/exportacoes">Exportações</a>
+                        </div>
+                    </details>
+                }
+
+                @if (verFichas)
+                {
+                    <details class="nav-collapse" open="@(grupoFichas ? "open" : null)">
+                        <summary class="nav-grupo">@Html.Raw(Icons.Get("file")) Fichas <span class="chevron">@Html.Raw(Icons.Get("chevron"))</span></summary>
+                        <div class="nav-sub">
+                            @if (P("modelos_ficha")) { <a class="nav-item @(nav == "fichas" ? "active" : "")" href="/fichas">Modelos de Ficha</a> }
+                            <a class="nav-item @(nav == "fichas" ? "active" : "")" href="/fichas/emitir">Emitir Ficha</a>
+                            <a class="nav-item @(nav == "fichas" ? "active" : "")" href="/fichas/lote">Fichas em Lote</a>
+                            <a class="nav-item @(nav == "fichas" ? "active" : "")" href="/fichas/emitidas">Fichas Emitidas</a>
+                        </div>
+                    </details>
+                }
+
+                @if (verConfig)
+                {
+                    <details class="nav-collapse" open="@(grupoConfig ? "open" : null)">
+                        <summary class="nav-grupo">@Html.Raw(Icons.Get("config")) Configurações <span class="chevron">@Html.Raw(Icons.Get("chevron"))</span></summary>
+                        <div class="nav-sub">
+                            @if (P("usuarios")) { <a class="nav-item @(nav == "usuarios" ? "active" : "")" href="/usuarios">Usuários Web</a> }
+                            @if (P("niveis_acesso")) { <a class="nav-item @(nav == "niveis" ? "active" : "")" href="/niveis-acesso">Níveis de Acesso</a> }
+                            @if (P("integracao_api")) { <a class="nav-item @(nav == "integracao" ? "active" : "")" href="/integracao-api">Integração de API</a> }
+                            @if (P("alertas_notificacao")) { <a class="nav-item @(nav == "notificacoes" ? "active" : "")" href="/notificacoes">Notificações</a> }
+                            @if (P("empresa")) { <a class="nav-item @(nav == "empresa" ? "active" : "")" href="/empresa">Config. da Empresa</a> }
+                            @if (P("regras_negocio")) { <a class="nav-item @(nav == "regras" ? "active" : "")" href="/regras-negocio">Regras de Negócio</a> }
+                            @if (P("logs_auditoria")) { <a class="nav-item @(nav == "logs-auditoria" ? "active" : "")" href="/logs-auditoria">Logs de Auditoria</a> }
+                            @if (P("logs_operacionais")) { <a class="nav-item @(nav == "logs-operacionais" ? "active" : "")" href="/logs-operacionais">Logs Operacionais</a> }
+                        </div>
+                    </details>
+                }
+            </nav>
+            <div class="user-card">
+                <span class="avatar">@iniciais</span>
+                <div class="uc-text"><strong>@nome</strong><span>@email</span></div>
+            </div>
+        </aside>
+        <div class="overlay" id="overlay"></div>
+        <div class="main">
+            <header class="topbar">
+                <button class="icon-btn menu-btn" type="button" data-toggle-menu aria-label="Abrir menu">@Html.Raw(Icons.Get("menu"))</button>
+                <div class="topbar-title">
+                    <h1>@titulo</h1>
+                    @if (!string.IsNullOrWhiteSpace(sub)) { <p>@sub</p> }
+                </div>
+                <div class="topbar-actions">
+                    <button class="icon-btn theme-toggle" type="button" data-theme-toggle aria-label="Alternar tema">
+                        <span class="theme-ico-sun">@Html.Raw(Icons.Get("sun"))</span>
+                        <span class="theme-ico-moon">@Html.Raw(Icons.Get("moon"))</span>
+                    </button>
+                    @if (autenticado)
+                    {
+                        <div class="dropdown">
+                            <button class="topbar-user" type="button" data-dropdown style="border:0;background:transparent;padding:0;color:inherit">
+                                <span class="avatar sm">@iniciais</span>
+                                <span class="topbar-user-text"><strong>@nome</strong><span>@email</span></span>
+                            </button>
+                            <div class="dropdown-menu">
+                                <a class="dropdown-item" href="/conta">@Html.Raw(Icons.Get("users")) Minha conta</a>
+                                <a class="dropdown-item" href="/conta/trocar-senha">Trocar senha</a>
+                                <form method="post" action="/sair">
+                                    @Html.AntiForgeryToken()
+                                    <button class="dropdown-item" type="submit">@Html.Raw(Icons.Get("logout")) Sair</button>
+                                </form>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <a class="btn primary xs" href="/entrar">Entrar</a>
+                    }
+                </div>
+            </header>
+            <main class="view">
+                @RenderBody()
+            </main>
+        </div>
+    </div>
+
+    <div class="toast-root">
+        @if (TempData["Sucesso"] is string sucesso)
+        {
+            <div class="toast success"><span>@sucesso</span><button type="button" aria-label="Fechar">✕</button></div>
+        }
+        @if (TempData["Erro"] is string erro)
+        {
+            <div class="toast error"><span>@erro</span><button type="button" aria-label="Fechar">✕</button></div>
+        }
+    </div>
+
+    <div class="modal-backdrop drawer-backdrop" id="drawer-backdrop"></div>
+    <aside class="drawer" id="app-drawer" aria-hidden="true">
+        <div class="drawer-head"><h2>Detalhes</h2><button class="icon-btn" type="button" data-close aria-label="Fechar">✕</button></div>
+        <div class="drawer-body"></div>
+    </aside>
+
+    <script src="/js/app.js"></script>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

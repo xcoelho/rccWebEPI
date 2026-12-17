@@ -1,0 +1,57 @@
+@inject ITenantContext Tenant
+@{
+    var titulo = (string)(ViewBag.PageTitle ?? "Acesso");
+    var empresa = Tenant.NomeEmpresa ?? "Gestão de EPI";
+}
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@titulo · Gestão de EPI</title>
+    <link rel="stylesheet" href="/css/app.css" />
+    <script>try { if (localStorage.getItem('epi_tema') === 'light') document.documentElement.setAttribute('data-theme', 'light'); } catch (_) { }</script>
+</head>
+<body>
+    <div class="login-screen">
+        <button class="icon-btn theme-toggle-login theme-toggle" type="button" data-theme-toggle aria-label="Alternar tema">
+            <span class="theme-ico-sun">@Html.Raw(Icons.Get("sun"))</span>
+            <span class="theme-ico-moon">@Html.Raw(Icons.Get("moon"))</span>
+        </button>
+        <div class="login-card">
+            <section class="login-brand">
+                <div class="brand">
+                    <svg class="logo-shield" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.4 4.6 5.1v6.2c0 4.6 3 8.2 7.4 10.1 4.4-1.9 7.4-5.5 7.4-10.1V5.1L12 2.4Z" fill="rgba(141,255,77,.12)" stroke="#8dff4d" stroke-width="1.5"/><path d="m8.6 12.1 2.2 2.2 4.6-4.7" fill="none" stroke="#8dff4d" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    <div class="brand-text"><strong>GESTÃO DE EPI</strong><span>CONTROLE DE EQUIPAMENTOS</span></div>
+                </div>
+                <div class="login-copy">
+                    <div class="eyebrow">@empresa</div>
+                    <h1>Controle de EPI simples, seguro e rastreável.</h1>
+                    <p>Entregas, devoluções, trocas, estoque, treinamentos e fichas de controle em um só lugar.</p>
+                </div>
+                <ul class="login-features">
+                    <li>@Html.Raw(Icons.Get("check")) Retiradas com regras de bloqueio e autorização</li>
+                    <li>@Html.Raw(Icons.Get("check")) Estoque por armazém, tamanho e certificado</li>
+                    <li>@Html.Raw(Icons.Get("check")) Fichas em PDF com código de verificação</li>
+                    <li>@Html.Raw(Icons.Get("check")) Auditoria completa e multiempresa</li>
+                </ul>
+                <div class="login-note">Acesso restrito. Todas as ações são registradas em log de auditoria.</div>
+            </section>
+            <section class="login-form-panel">
+                @RenderBody()
+            </section>
+        </div>
+    </div>
+    <div class="toast-root">
+        @if (TempData["Sucesso"] is string sucesso)
+        {
+            <div class="toast success"><span>@sucesso</span><button type="button" aria-label="Fechar">✕</button></div>
+        }
+        @if (TempData["Erro"] is string erro)
+        {
+            <div class="toast error"><span>@erro</span><button type="button" aria-label="Fechar">✕</button></div>
+        }
+    </div>
+    <script src="/js/app.js"></script>
+</body>
+</html>

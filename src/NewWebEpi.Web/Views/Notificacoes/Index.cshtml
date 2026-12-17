@@ -1,0 +1,203 @@
+@model NotificacoesVm
+@inject IDateTimeProvider Dt
+@{
+    bool podeEditar = Model.PodeEditar;
+    var tipos = new[] { TipoAlerta.EstoqueBaixo, TipoAlerta.DispositivoOffline, TipoAlerta.ErroRetirada, TipoAlerta.TempoMaximoUso };
+}
+<div class="toolbar">
+    <form method="get" action="/notificacoes" class="flex wrap" style="align-items:end">
+        <input class="input" type="search" name="filtroNome" value="@Model.FiltroNome" placeholder="Nome do alerta…" style="max-width:200px" />
+        <select class="input" name="filtroTipo" data-auto-submit style="max-width:190px">
+            <option value="">Todos os tipos</option>
+            @foreach (var t in tipos)
+            {
+                <option value="@((int)t)" selected="@(Model.FiltroTipo == t ? "selected" : null)">@Fmt.Rotulo(t)</option>
+            }
+        </select>
+        <select class="input" name="filtroAtivo" data-auto-submit style="max-width:130px">
+            <option value="">Todos</option>
+            <option value="true" selected="@(Model.FiltroAtivo == true ? "selected" : null)">Ativos</option>
+            <option value="false" selected="@(Model.FiltroAtivo == false ? "selected" : null)">Inativos</option>
+        </select>
+        <button class="btn ghost" type="submit">@Html.Raw(Icons.Get("filter")) Filtrar</button>
+        <a class="btn link" href="/notificacoes">Limpar</a>
+    </form>
+    <div class="toolbar-actions">
+        @if (podeEditar)
+        {
+            <button class="btn primary" type="button" data-open="#modal-alerta">@Html.Raw(Icons.Get("plus")) Novo alerta</button>
+        }
+    </div>
+</div>
+
+<div class="table-wrap">
+    <table class="table">
+        <thead><tr><th>Alerta</th><th>Tipo</th><th>Produtos</th><th>Destinatários</th><th>Status</th><th class="actions-col">Ações</th></tr></thead>
+        <tbody>
+            @if (Model.Alertas.Count == 0)
+            {
+                <tr><td colspan="6"><div class="empty">@Html.Raw(Icons.Get("alert"))<strong>Nenhum alerta configurado</strong><span>Crie alertas automáticos de estoque baixo, dispositivo offline, erro de retirada ou tempo máximo de uso.</span></div></td></tr>
+            }
+            @foreach (var a in Model.Alertas)
+            {
+                var emails = string.Join("; ", a.Destinatarios.Select(d => d.Email));
+                var editavel = new
+                {
+                    _action = "/notificacoes/salvar",
+                    _title = "Editar alerta",
+                    id = a.Id.ToString(),
+                    nome = a.Nome,
+                    tipo = (int)a.Tipo,
+                    ativo = a.Ativo,
+                    emails,
+                    produtos = a.Produtos.Select(p => p.ProdutoId.ToString()).ToArray()
+                };
+                <tr>
+                    <td><span class="cell-main">@a.Nome</span></td>
+                    <td>@Fmt.Rotulo(a.Tipo)</td>
+                    <td>
+                        @if (a.Produtos.Count == 0)
+                        {
+                            <span class="muted small">Todos</span>
+                        }
+                        else
+                        {
+                            <span class="small">@string.Join(", ", a.Produtos.Select(p => p.Produto?.Nome ?? "—"))</span>
+                        }
+                    </td>
+                    <td><span class="small">@emails</span></td>
+                    <td><span class="badge @(a.Ativo ? "green" : "neutral")">@(a.Ativo ? "Ativo" : "Inativo")</span></td>
+                    <td class="actions-col">
+                        @if (podeEditar)
+                        {
+                            <div class="flex wrap gap-sm">
+                                <button class="btn ghost xs" type="button" data-editar="@JsonSerializer.Serialize(editavel)" data-open="#modal-alerta">@Html.Raw(Icons.Get("edit")) Editar</button>
+                                <form method="post" action="/notificacoes/disparar" data-confirm="Disparar agora os alertas ativos do tipo @Fmt.Rotulo(a.Tipo)?">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="id" value="@a.Id" />
+                                    <button class="btn ghost xs" type="submit">Disparar</button>
+                                </form>
+                                <form method="post" action="/notificacoes/excluir" data-confirm="Excluir o alerta &quot;@a.Nome&quot;?">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="id" value="@a.Id" />
+                                    <button class="btn danger xs" type="submit">@Html.Raw(Icons.Get("trash")) Excluir</button>
+                                </form>
+                            </div>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+<div class="card mt-3">
+    <div class="card-head"><h2>Últimos envios</h2><span class="muted small">@Model.Envios.Count envio(s)</span></div>
+    <div class="table-wrap">
+        <table class="table">
+            <thead><tr><th>Data</th><th>Tipo</th><th>Assunto</th><th>Destinatários</th><th>Status</th></tr></thead>
+            <tbody>
+                @if (Model.Envios.Count == 0)
+                {
+                    <tr><td colspan="5"><div class="empty">Nenhum envio registrado ainda.</div></td></tr>
+                }
+                @foreach (var e in Model.Envios)
+                {
+                    <tr>
+                        <td>@Fmt.DataHora(e.CriadoEmUtc, Dt.TimeZone)</td>
+                        <td>@e.Tipo</td>
+                        <td>
+                            <span class="cell-main">@e.Assunto</span>
+                            @if (!string.IsNullOrWhiteSpace(e.Erro)) { <span class="cell-sub" style="color:var(--red)">@e.Erro</span> }
+                        </td>
+                        <td><span class="small">@e.Destinatarios</span></td>
+                        <td><span class="badge @Fmt.BadgeEnvio(e.Status)">@Fmt.Rotulo(e.Status)</span></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@if (podeEditar)
+{
+    <div class="modal-backdrop" id="modal-alerta">
+        <div class="modal" style="max-width:760px">
+            <div class="modal-head">
+                <h2 data-modal-title>Novo alerta</h2>
+                <button class="icon-btn" type="button" data-close aria-label="Fechar">✕</button>
+            </div>
+            <form id="form-alerta" method="post" action="/notificacoes/salvar">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" value="" />
+                <div class="modal-body" style="display:grid;gap:12px">
+                    <div class="form-grid">
+                        <label class="field">
+                            <span>Nome *</span>
+                            <input name="nome" required maxlength="120" placeholder="Ex.: Estoque crítico de luvas" />
+                        </label>
+                        <label class="field">
+                            <span>Tipo *</span>
+                            <select name="tipo" required>
+                                @foreach (var t in tipos)
+                                {
+                                    <option value="@((int)t)">@Fmt.Rotulo(t)</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field span-2">
+                            <span>E-mails destinatários * (separados por ; ou vírgula)</span>
+                            <textarea name="emails" rows="2" placeholder="compras@empresa.com; supervisor@empresa.com"></textarea>
+                        </label>
+                    </div>
+                    <div class="field">
+                        <span>Produtos monitorados (nenhum marcado = todos os produtos)</span>
+                        <div class="form-grid-3" style="max-height:200px;overflow:auto;padding:2px">
+                            @foreach (var p in Model.Produtos)
+                            {
+                                <label class="check-field"><input type="checkbox" name="produtos" value="@p.Id" /> @p.Nome</label>
+                            }
+                        </div>
+                    </div>
+                    <input type="hidden" name="ativo" value="false" />
+                    <label class="check-field"><input type="checkbox" name="ativo" value="true" checked /> Alerta ativo</label>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn ghost" type="button" data-close>Cancelar</button>
+                    <button class="btn primary" type="submit">Salvar alerta</button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+
+@section Scripts {
+    <script>
+        (function () {
+            var modal = document.getElementById('modal-alerta');
+            var form = document.getElementById('form-alerta');
+            if (!modal || !form) return;
+            var chkProdutos = Array.prototype.slice.call(form.querySelectorAll('input[name="produtos"]'));
+            document.addEventListener('click', function (e) {
+                var btn = e.target.closest('[data-editar]');
+                if (btn && btn.getAttribute('data-open') === '#modal-alerta') {
+                    var d;
+                    try { d = JSON.parse(btn.getAttribute('data-editar')); } catch (_) { return; }
+                    var ids = Array.isArray(d.produtos) ? d.produtos : [];
+                    chkProdutos.forEach(function (c) { c.checked = ids.indexOf(c.value) >= 0; });
+                    return;
+                }
+                var abrir = e.target.closest('[data-open="#modal-alerta"]');
+                if (!abrir) return;
+                form.reset();
+                form.setAttribute('action', '/notificacoes/salvar');
+                form.querySelector('[name="id"]').value = '';
+                chkProdutos.forEach(function (c) { c.checked = false; });
+                var ativo = form.querySelector('input[type="checkbox"][name="ativo"]');
+                if (ativo) ativo.checked = true;
+                var t = modal.querySelector('[data-modal-title]');
+                if (t) t.textContent = 'Novo alerta';
+            });
+        })();
+    </script>
+}

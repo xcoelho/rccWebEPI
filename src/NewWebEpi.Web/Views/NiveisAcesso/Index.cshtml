@@ -1,0 +1,223 @@
+@model NiveisVm
+@{
+    var grupos = Permissoes.Entidades.GroupBy(e => e.Grupo).ToList();
+    bool podeEditar = Model.PodeEditar;
+}
+<div class="toolbar">
+    <div class="legend-inline">
+        <span>Perfis de acesso: defina quais entidades o usuário pode visualizar e editar e, opcionalmente, restringir os setores visíveis.</span>
+    </div>
+    <div class="toolbar-actions">
+        @if (podeEditar)
+        {
+            <button class="btn primary" type="button" data-open="#modal-nivel">@Html.Raw(Icons.Get("plus")) Novo nível</button>
+        }
+    </div>
+</div>
+
+<div class="grid grid-2">
+    @if (Model.Niveis.Count == 0)
+    {
+        <div class="card card-pad"><div class="empty">@Html.Raw(Icons.Get("users"))<strong>Nenhum nível de acesso</strong><span>Crie um nível para vincular usuários web.</span></div></div>
+    }
+    @foreach (var n in Model.Niveis)
+    {
+        var editavel = new
+        {
+            _action = "/niveis-acesso/salvar",
+            _title = "Editar nível de acesso",
+            id = n.Id.ToString(),
+            nome = n.Nome,
+            descricao = n.Descricao ?? "",
+            todosSetores = n.TodosSetores
+        };
+        <div class="card">
+            <div class="card-head">
+                <div class="flex">
+                    <h2>@n.Nome</h2>
+                    <span class="badge @(n.TodosSetores ? "green" : "amber")">@(n.TodosSetores ? "Todos os setores" : $"{n.Setores.Count} setor(es)")</span>
+                </div>
+                <span class="muted small">@Model.Membros.GetValueOrDefault(n.Id, 0) usuário(s)</span>
+            </div>
+            <div class="card-pad" style="display:grid;gap:12px">
+                @if (!string.IsNullOrWhiteSpace(n.Descricao))
+                {
+                    <p class="muted small">@n.Descricao</p>
+                }
+                <div class="flex wrap">
+                    <span class="badge neutral">@n.Permissoes.Count(e => e.Visualizar) entidade(s) visível(is)</span>
+                    <span class="badge neutral">@n.Permissoes.Count(e => e.Editar) com edição</span>
+                </div>
+                @if (!n.TodosSetores && n.Setores.Count > 0)
+                {
+                    <p class="small muted">Setores: @string.Join(", ", Model.Setores.Where(s => n.Setores.Any(x => x.SetorId == s.Id)).Select(s => s.Nome))</p>
+                }
+                @if (podeEditar)
+                {
+                    <div class="flex wrap">
+                        <button class="btn ghost xs" type="button" data-editar="@JsonSerializer.Serialize(editavel)" data-open="#modal-nivel">@Html.Raw(Icons.Get("edit")) Editar</button>
+                        <form method="post" action="/niveis-acesso/excluir" data-confirm="Excluir o nível &quot;@n.Nome&quot;?">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="id" value="@n.Id" />
+                            <button class="btn danger xs" type="submit">@Html.Raw(Icons.Get("trash")) Excluir</button>
+                        </form>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@if (podeEditar)
+{
+    <div class="modal-backdrop" id="modal-nivel">
+        <div class="modal" style="max-width:900px">
+            <div class="modal-head">
+                <h2 data-modal-title>Novo nível de acesso</h2>
+                <button class="icon-btn" type="button" data-close aria-label="Fechar">✕</button>
+            </div>
+            <form id="form-nivel" method="post" action="/niveis-acesso/salvar">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" value="" />
+                <input type="hidden" name="setoresJson" id="nivel-setores-json" value="[]" />
+                <input type="hidden" name="permissoesJson" id="nivel-permissoes-json" value="{}" />
+                <div class="modal-body" style="display:grid;gap:14px">
+                    <div class="form-grid">
+                        <label class="field">
+                            <span>Nome *</span>
+                            <input name="nome" required maxlength="100" placeholder="Ex.: Supervisor de Produção" />
+                        </label>
+                        <label class="field">
+                            <span>Descrição</span>
+                            <input name="descricao" maxlength="300" placeholder="Opcional" />
+                        </label>
+                    </div>
+
+                    <div class="field">
+                        <span>Acesso a setores</span>
+                        <label class="check-field"><input type="checkbox" name="todosSetores" value="true" checked /> Todos os setores da empresa</label>
+                        <div class="form-grid-3 mt-1" id="nivel-setores">
+                            @foreach (var s in Model.Setores)
+                            {
+                                <label class="check-field"><input type="checkbox" data-setor-id="@s.Id" /> @s.Nome</label>
+                            }
+                        </div>
+                        @if (Model.Setores.Count == 0)
+                        {
+                            <p class="muted small">Nenhum setor cadastrado.</p>
+                        }
+                    </div>
+
+                    <div class="field">
+                        <span>Permissões por entidade</span>
+                        <div class="table-wrap" style="max-height:320px;overflow:auto">
+                            <table class="table">
+                                <thead><tr><th>Entidade</th><th style="text-align:center;width:110px">Visualizar</th><th style="text-align:center;width:100px">Editar</th></tr></thead>
+                                <tbody>
+                                    @foreach (var g in grupos)
+                                    {
+                                        <tr><td colspan="3" class="cell-sub" style="background:var(--panel-2)"><strong>@g.Key</strong></td></tr>
+                                        @foreach (var ent in g)
+                                        {
+                                            <tr>
+                                                <td>@ent.Rotulo <span class="muted small mono">@ent.Chave</span></td>
+                                                <td style="text-align:center"><input type="checkbox" data-entidade="@ent.Chave" data-perm="ver" aria-label="Visualizar @ent.Rotulo" /></td>
+                                                <td style="text-align:center"><input type="checkbox" data-entidade="@ent.Chave" data-perm="editar" aria-label="Editar @ent.Rotulo" /></td>
+                                            </tr>
+                                        }
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                        <p class="muted small">Marcar "Editar" habilita automaticamente "Visualizar".</p>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn ghost" type="button" data-close>Cancelar</button>
+                    <button class="btn primary" type="submit">Salvar nível</button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+
+<script type="application/json" id="niveis-data">@Html.Raw(Model.NiveisJson)</script>
+
+@section Scripts {
+    <script>
+        (function () {
+            var dataEl = document.getElementById('niveis-data');
+            var form = document.getElementById('form-nivel');
+            var modal = document.getElementById('modal-nivel');
+            if (!dataEl || !form || !modal) return;
+            var niveis = [];
+            try { niveis = JSON.parse(dataEl.textContent) || []; } catch (_) { }
+            var chkTodos = form.querySelector('[name="todosSetores"]');
+            var chkSetores = Array.prototype.slice.call(form.querySelectorAll('[data-setor-id]'));
+            var chkPerms = Array.prototype.slice.call(form.querySelectorAll('[data-entidade]'));
+
+            function syncSetores() {
+                var todos = !!(chkTodos && chkTodos.checked);
+                chkSetores.forEach(function (c) { c.disabled = todos; if (todos) c.checked = false; });
+            }
+            function limpar() {
+                form.reset();
+                form.setAttribute('action', '/niveis-acesso/salvar');
+                form.querySelector('[name="id"]').value = '';
+                chkSetores.forEach(function (c) { c.checked = false; });
+                chkPerms.forEach(function (c) { c.checked = false; });
+                var t = modal.querySelector('[data-modal-title]');
+                if (t) t.textContent = 'Novo nível de acesso';
+                syncSetores();
+            }
+
+            document.addEventListener('click', function (e) {
+                var btn = e.target.closest('[data-editar]');
+                if (btn && btn.getAttribute('data-open') === '#modal-nivel') {
+                    var d;
+                    try { d = JSON.parse(btn.getAttribute('data-editar')); } catch (_) { return; }
+                    var n = null;
+                    niveis.forEach(function (x) { if (x.id === d.id) n = x; });
+                    if (!n) return;
+                    var setores = n.setores || [];
+                    chkSetores.forEach(function (c) { c.checked = setores.indexOf(c.getAttribute('data-setor-id')) >= 0; });
+                    var perms = n.permissoes || {};
+                    chkPerms.forEach(function (c) {
+                        var p = perms[c.getAttribute('data-entidade')] || {};
+                        c.checked = c.getAttribute('data-perm') === 'editar' ? !!p.editar : !!p.ver;
+                    });
+                    if (chkTodos) chkTodos.checked = d.todosSetores !== false;
+                    syncSetores();
+                    return;
+                }
+                if (e.target.closest('[data-open="#modal-nivel"]')) limpar();
+            });
+
+            form.addEventListener('change', function (e) {
+                var c = e.target;
+                if (c === chkTodos) { syncSetores(); return; }
+                if (c.hasAttribute('data-entidade')) {
+                    var ent = c.getAttribute('data-entidade');
+                    var ver = form.querySelector('[data-entidade="' + ent + '"][data-perm="ver"]');
+                    var ed = form.querySelector('[data-entidade="' + ent + '"][data-perm="editar"]');
+                    if (c.getAttribute('data-perm') === 'editar' && c.checked && ver) ver.checked = true;
+                    if (c.getAttribute('data-perm') === 'ver' && !c.checked && ed) ed.checked = false;
+                }
+            });
+
+            form.addEventListener('submit', function () {
+                var todos = !!(chkTodos && chkTodos.checked);
+                var setores = todos ? [] : chkSetores.filter(function (c) { return c.checked; }).map(function (c) { return c.getAttribute('data-setor-id'); });
+                document.getElementById('nivel-setores-json').value = JSON.stringify(setores);
+                var perms = {};
+                chkPerms.forEach(function (c) {
+                    var ent = c.getAttribute('data-entidade');
+                    if (!perms[ent]) perms[ent] = { ver: false, editar: false };
+                    perms[ent][c.getAttribute('data-perm')] = c.checked;
+                });
+                Object.keys(perms).forEach(function (k) { if (!perms[k].ver && !perms[k].editar) delete perms[k]; });
+                document.getElementById('nivel-permissoes-json').value = JSON.stringify(perms);
+            });
+        })();
+    </script>
+}

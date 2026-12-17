@@ -1,0 +1,17 @@
+@model PagerVm
+@if (Model.Total > 0)
+{
+    <div class="pager">
+        <span>@Model.Total @Model.Texto · página @Model.Pagina de @Model.TotalPaginas</span>
+        <div class="pager-btns">
+            @if (Model.Pagina > 1)
+            {
+                <a class="btn ghost xs" href="@Model.Url(Model.Pagina - 1)">← Anterior</a>
+            }
+            @if (Model.Pagina < Model.TotalPaginas)
+            {
+                <a class="btn ghost xs" href="@Model.Url(Model.Pagina + 1)">Próxima →</a>
+            }
+        </div>
+    </div>
+}

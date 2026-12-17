@@ -1,0 +1,48 @@
+@model Funcionario
+@inject IDateTimeProvider Dt
+@{
+    var retiradas = ViewBag.Retiradas as List<Retirada> ?? new();
+}
+<dl class="kv">
+    <dt>Nome</dt><dd>@Model.Nome</dd>
+    <dt>Matrícula</dt><dd class="mono">@Model.Matricula</dd>
+    <dt>Situação</dt><dd><span class="badge @Fmt.BadgeSituacao(Model.Situacao)">@Fmt.Rotulo(Model.Situacao)</span></dd>
+    <dt>E-mail</dt><dd>@(Model.Email ?? "—")</dd>
+    <dt>Setor</dt><dd>@(Model.Setor?.Nome ?? "—")</dd>
+    <dt>Função</dt><dd>@(Model.Funcao?.Nome ?? "—")</dd>
+    <dt>Centro de custo</dt><dd>@(Model.CentroCusto?.Nome ?? "—")</dd>
+    <dt>Grupo de EPI</dt><dd>@(Model.Grupo?.Nome ?? "—")</dd>
+    <dt>Admissão</dt><dd>@Fmt.Data(Model.DataAdmissao)</dd>
+    <dt>Acesso web</dt><dd>@(Model.AcessoWeb ? "Habilitado" : "Não habilitado")</dd>
+    <dt>Senha do dispositivo</dt><dd>@(!string.IsNullOrEmpty(Model.SenhaDispositivoHash) ? "Definida" : "Não definida")</dd>
+</dl>
+
+<div class="divider"></div>
+<div class="section-title">Últimas retiradas</div>
+@if (retiradas.Count == 0)
+{
+    <p class="muted small">Nenhuma retirada registrada.</p>
+}
+else
+{
+    <div class="card card-pad" style="display:grid;gap:8px">
+        @foreach (var r in retiradas)
+        {
+            <div class="list-row">
+                <div>
+                    <strong>@Fmt.DataHora(r.DataEntrega, Dt.TimeZone)</strong>
+                    <div class="muted small">@(r.Armazem?.Nome ?? "—") · @string.Join(", ", r.Itens.Select(i => $"{i.Produto?.Nome} x{Fmt.Qtd(i.Quantidade)}"))</div>
+                </div>
+                <span class="badge @Fmt.BadgeStatus(r.Status)">@Fmt.Rotulo(r.Status)</span>
+            </div>
+        }
+    </div>
+}
+
+<div class="flex mt-2">
+    <a class="btn ghost" href="/funcionarios/editar/@Model.Id">Abrir cadastro</a>
+    @if (ViewBag.PodeEditar is true)
+    {
+        <a class="btn primary" href="/retiradas/nova?funcionarioId=@Model.Id">Nova retirada</a>
+    }
+</div>

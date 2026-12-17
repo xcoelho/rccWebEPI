@@ -1,0 +1,234 @@
+@model FuncionarioEditarVm
+@{
+    var f = Model.Funcionario;
+    var tab = (string)(ViewBag.Tab ?? "geral");
+    bool podeEditar = ViewBag.PodeEditar;
+    var fixos = f.TamanhosFixados;
+    var bloqueados = f.ProdutosBloqueados.Where(b => b.Bloqueado).Select(b => b.ProdutoId).ToHashSet();
+}
+<div class="toolbar">
+    <div class="flex">
+        <a class="btn ghost" href="/funcionarios">@Html.Raw(Icons.Get("back")) Voltar</a>
+        <span class="badge @Fmt.BadgeSituacao(f.Situacao)">@Fmt.Rotulo(f.Situacao)</span>
+        <span class="badge neutral mono">@f.Matricula</span>
+    </div>
+    <div class="toolbar-actions">
+        @if (podeEditar)
+        {
+            <form method="post" action="/funcionarios/excluir" data-confirm="Excluir o funcionário &quot;@f.Nome&quot;?">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" value="@f.Id" />
+                <button class="btn danger xs" type="submit">@Html.Raw(Icons.Get("trash")) Excluir funcionário</button>
+            </form>
+        }
+    </div>
+</div>
+
+<div class="card" data-tabs>
+    <div class="card-head">
+        <div class="tabs" style="border:0;margin:0">
+            <button class="tab @(tab == "geral" ? "active" : "")" type="button" data-tab-btn="geral">Dados gerais</button>
+            <button class="tab @(tab == "tamanhos" ? "active" : "")" type="button" data-tab-btn="tamanhos">Tamanhos e bloqueios</button>
+            <button class="tab @(tab == "bloqueios" ? "active" : "")" type="button" data-tab-btn="bloqueios">Produtos bloqueados</button>
+            <button class="tab @(tab == "acesso" ? "active" : "")" type="button" data-tab-btn="acesso">Acesso</button>
+        </div>
+    </div>
+
+    <div class="tab-panel @(tab == "geral" ? "active" : "") card-pad" data-tab-panel="geral">
+        <form method="post" action="/funcionarios/salvarbasico" style="display:grid;gap:16px">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="id" value="@f.Id" />
+            <div class="form-grid">
+                <label class="field"><span>Nome completo</span><input name="nome" value="@f.Nome" required maxlength="150" disabled="@(!podeEditar)" /></label>
+                <label class="field"><span>Matrícula</span><input name="matricula" value="@f.Matricula" required maxlength="40" disabled="@(!podeEditar)" /></label>
+                <label class="field"><span>E-mail</span><input name="email" type="email" value="@f.Email" maxlength="150" disabled="@(!podeEditar)" /></label>
+                <label class="field"><span>Data de admissão</span><input name="dataAdmissao" type="date" value="@f.DataAdmissao?.ToString("yyyy-MM-dd")" disabled="@(!podeEditar)" /></label>
+                <label class="field">
+                    <span>Situação</span>
+                    <select name="situacao" disabled="@(!podeEditar)">
+                        <option value="1" selected="@(f.Situacao == SituacaoFuncionario.Ativo ? "selected" : null)">Ativo</option>
+                        <option value="2" selected="@(f.Situacao == SituacaoFuncionario.Inativo ? "selected" : null)">Inativo</option>
+                        <option value="3" selected="@(f.Situacao == SituacaoFuncionario.Desligado ? "selected" : null)">Desligado</option>
+                    </select>
+                </label>
+                <label class="field">
+                    <span>Tipo de acesso</span>
+                    <select name="tipoAcesso" disabled="@(!podeEditar)">
+                        <option value="1" selected="@(f.TipoAcesso == TipoAcessoFuncionario.Funcionario ? "selected" : null)">Funcionário</option>
+                        <option value="2" selected="@(f.TipoAcesso == TipoAcessoFuncionario.AdministradorLocal ? "selected" : null)">Administrador local</option>
+                    </select>
+                </label>
+                <label class="field">
+                    <span>Setor</span>
+                    <select name="setorId" disabled="@(!podeEditar)">
+                        <option value="">Selecione…</option>
+                        @foreach (var s in Model.Setores)
+                        {
+                            <option value="@s.Id" selected="@(f.SetorId == s.Id ? "selected" : null)">@s.Nome</option>
+                        }
+                    </select>
+                </label>
+                <label class="field">
+                    <span>Função</span>
+                    <select name="funcaoId" disabled="@(!podeEditar)">
+                        <option value="">Selecione…</option>
+                        @foreach (var x in Model.Funcoes)
+                        {
+                            <option value="@x.Id" selected="@(f.FuncaoId == x.Id ? "selected" : null)">@x.Nome</option>
+                        }
+                    </select>
+                </label>
+                <label class="field">
+                    <span>Centro de custo</span>
+                    <select name="centroCustoId" disabled="@(!podeEditar)">
+                        <option value="">Selecione…</option>
+                        @foreach (var c in Model.CentrosCusto)
+                        {
+                            <option value="@c.Id" selected="@(f.CentroCustoId == c.Id ? "selected" : null)">@c.Nome</option>
+                        }
+                    </select>
+                </label>
+                <label class="field">
+                    <span>Segundo centro de custo</span>
+                    <select name="centroCusto2Id" disabled="@(!podeEditar)">
+                        <option value="">Nenhum</option>
+                        @foreach (var c in Model.CentrosCusto)
+                        {
+                            <option value="@c.Id" selected="@(f.CentroCusto2Id == c.Id ? "selected" : null)">@c.Nome</option>
+                        }
+                    </select>
+                </label>
+                <label class="field">
+                    <span>Grupo de EPI</span>
+                    <select name="grupoId" disabled="@(!podeEditar)">
+                        <option value="">Selecione…</option>
+                        @foreach (var g in Model.Grupos)
+                        {
+                            <option value="@g.Id" selected="@(f.GrupoId == g.Id ? "selected" : null)">@g.Nome</option>
+                        }
+                    </select>
+                </label>
+            </div>
+            @if (podeEditar)
+            {
+                <div class="flex"><button class="btn primary" type="submit">Salvar dados gerais</button></div>
+            }
+        </form>
+    </div>
+
+    <div class="tab-panel @(tab == "tamanhos" ? "active" : "") card-pad" data-tab-panel="tamanhos">
+        <div class="alert mb-2">Define o tamanho fixado por produto (R03) e a regra de bloqueio quando o tamanho divergir do fixado: <b>herdar</b> usa a regra da empresa, <b>habilitada</b> exige autorização e <b>desabilitada</b> permite a troca livre.</div>
+        <form method="post" action="/funcionarios/salvartamanhos" style="display:grid;gap:14px">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="id" value="@f.Id" />
+            <div class="table-wrap">
+                <table class="table">
+                    <thead><tr><th>Produto</th><th>Tamanho fixado</th><th>Regra de bloqueio</th></tr></thead>
+                    <tbody>
+                        @foreach (var p in Model.Produtos)
+                        {
+                            var fix = fixos.FirstOrDefault(x => x.ProdutoId == p.Id);
+                            <tr>
+                                <td>
+                                    <span class="cell-main">@p.Nome</span>
+                                    @if (Model.ProdutosDoGrupo.Contains(p.Id)) { <span class="badge blue">No grupo</span> }
+                                    @if (p.Tamanhos.Count == 0) { <span class="cell-sub">Sem tamanhos cadastrados</span> }
+                                </td>
+                                <td style="min-width:170px">
+                                    <select class="input" name="tamanho_@p.Id" disabled="@(!podeEditar)">
+                                        <option value="">Sem preferência</option>
+                                        @foreach (var t in p.Tamanhos.OrderBy(x => x.Nome))
+                                        {
+                                            <option value="@t.Id" selected="@(fix?.TamanhoId == t.Id ? "selected" : null)">@t.Nome (@t.Codigo)</option>
+                                        }
+                                    </select>
+                                </td>
+                                <td style="min-width:190px">
+                                    <select class="input" name="regra_@p.Id" disabled="@(!podeEditar)">
+                                        <option value="0" selected="@((fix?.RegraBloqueio ?? 0) == 0 ? "selected" : null)">Herdar regra da empresa</option>
+                                        <option value="1" selected="@((fix?.RegraBloqueio ?? 0) == 1 ? "selected" : null)">Habilitada (bloquear diferente)</option>
+                                        <option value="2" selected="@((fix?.RegraBloqueio ?? 0) == 2 ? "selected" : null)">Desabilitada (permitir livre)</option>
+                                    </select>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            @if (podeEditar)
+            {
+                <div class="flex"><button class="btn primary" type="submit">Salvar tamanhos e regras</button></div>
+            }
+        </form>
+    </div>
+
+    <div class="tab-panel @(tab == "bloqueios" ? "active" : "") card-pad" data-tab-panel="bloqueios">
+        <div class="alert warn mb-2">Produtos marcados ficam bloqueados para retirada por este funcionário (R05).</div>
+        <form method="post" action="/funcionarios/salvarbloqueios" style="display:grid;gap:14px">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="id" value="@f.Id" />
+            <div class="form-grid-3">
+                @foreach (var p in Model.Produtos)
+                {
+                    <label class="check-field"><input type="checkbox" name="bloqueados" value="@p.Id" checked="@bloqueados.Contains(p.Id)" disabled="@(!podeEditar)" /> @p.Nome</label>
+                }
+            </div>
+            @if (podeEditar)
+            {
+                <div class="flex"><button class="btn primary" type="submit">Salvar bloqueios</button></div>
+            }
+        </form>
+    </div>
+
+    <div class="tab-panel @(tab == "acesso" ? "active" : "") card-pad" data-tab-panel="acesso">
+        <div class="grid grid-2">
+            <div class="card card-pad" style="display:grid;gap:12px;align-content:start">
+                <div class="flex-between">
+                    <h3>Senha do dispositivo (R18)</h3>
+                    <span class="badge @(!string.IsNullOrEmpty(f.SenhaDispositivoHash) ? "green" : "neutral")">@(!string.IsNullOrEmpty(f.SenhaDispositivoHash) ? "Definida" : "Não definida")</span>
+                </div>
+                <p class="muted small">Senha numérica usada pelo funcionário no dispensário (mínimo de 4 dígitos). Armazenada com hash PBKDF2.</p>
+                @if (podeEditar)
+                {
+                    <form method="post" action="/funcionarios/salvardispositivo" class="flex wrap" style="align-items:end">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="id" value="@f.Id" />
+                        <label class="field" style="min-width:200px">
+                            <span>Nova senha do dispositivo</span>
+                            <input type="password" name="senhaDispositivo" inputmode="numeric" autocomplete="off" required />
+                        </label>
+                        <button class="btn primary" type="submit">Definir senha</button>
+                    </form>
+                    @if (!string.IsNullOrEmpty(f.SenhaDispositivoHash))
+                    {
+                        <form method="post" action="/funcionarios/removersenhadispositivo" data-confirm="Remover a senha do dispositivo deste funcionário?">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="id" value="@f.Id" />
+                            <button class="btn danger xs" type="submit">Remover senha do dispositivo</button>
+                        </form>
+                    }
+                }
+            </div>
+            <div class="card card-pad" style="display:grid;gap:12px;align-content:start">
+                <div class="flex-between">
+                    <h3>Acesso web</h3>
+                    <span class="badge @(f.AcessoWeb ? "green" : "neutral")">@(f.AcessoWeb ? "Habilitado" : "Não habilitado")</span>
+                </div>
+                @if (Model.Usuario != null)
+                {
+                    <dl class="kv">
+                        <dt>Usuário</dt><dd>@Model.Usuario.NomeExibicao</dd>
+                        <dt>E-mail</dt><dd>@Model.Usuario.Email</dd>
+                        <dt>Nível</dt><dd>@(Model.Usuario.NivelAcessoId.HasValue ? Model.NiveisNomes.GetValueOrDefault(Model.Usuario.NivelAcessoId.Value, "—") : "—")</dd>
+                        <dt>2FA</dt><dd>@(Model.Usuario.TwoFactorEnabled ? "Ativado" : "Desativado")</dd>
+                    </dl>
+                    <a class="btn ghost xs" href="/usuarios">Gerenciar usuários web</a>
+                }
+                else
+                {
+                    <p class="muted small">Este funcionário ainda não possui usuário web. Crie o acesso em <a class="btn link" href="/usuarios">Usuários Web</a> vinculando este funcionário.</p>
+                }
+            </div>
+        </div>
+    </div>
+</div>

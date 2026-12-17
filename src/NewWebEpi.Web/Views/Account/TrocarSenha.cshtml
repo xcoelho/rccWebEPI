@@ -1,0 +1,37 @@
+@model LoginVm
+@{
+    var forcar = ViewBag.ForcarTroca is true;
+}
+<div class="card" style="max-width:560px;margin:0 auto">
+    <div class="card-head"><h2>@(forcar ? "Defina sua nova senha" : "Trocar senha")</h2></div>
+    <div class="card-pad" style="display:grid;gap:14px">
+        @if (forcar)
+        {
+            <div class="alert warn">@Html.Raw(Icons.Get("alert")) <span>Por segurança, você deve trocar a senha provisória antes de continuar.</span></div>
+        }
+        @if (!ViewData.ModelState.IsValid)
+        {
+            <div class="alert danger">@Html.ValidationSummary(false, "", new { @class = "form-error" })</div>
+        }
+        <form method="post" action="/conta/trocar-senha" style="display:grid;gap:14px">
+            @Html.AntiForgeryToken()
+            <label class="field">
+                <span>Senha atual</span>
+                <input type="password" name="Senha" autocomplete="current-password" required />
+            </label>
+            <label class="field">
+                <span>Nova senha</span>
+                <input type="password" name="novaSenha" autocomplete="new-password" required minlength="10" />
+                <span class="field-hint">Mínimo de 10 caracteres, com maiúscula, minúscula, número e símbolo.</span>
+            </label>
+            <label class="field">
+                <span>Confirmar nova senha</span>
+                <input type="password" name="confirmar" autocomplete="new-password" required minlength="10" />
+            </label>
+            <div class="flex">
+                <button class="btn primary" type="submit">Salvar nova senha</button>
+                @if (!forcar) { <a class="btn ghost" href="/conta">Cancelar</a> }
+            </div>
+        </form>
+    </div>
+</div>

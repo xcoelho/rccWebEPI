@@ -1,0 +1,152 @@
+@model Maquina
+@inject IDateTimeProvider Dt
+@{
+    var tab = (string)(ViewBag.Tab ?? "geral");
+    bool podeEditar = ViewBag.PodeEditar;
+    var produtosJson = (string)(ViewBag.ProdutosJson ?? "[]");
+    var logs = ViewBag.Logs as List<LogOperacional> ?? new();
+}
+<div class="toolbar">
+    <div class="flex">
+        <a class="btn ghost" href="/maquinas">@Html.Raw(Icons.Get("back")) Voltar</a>
+        <span class="badge @(Model.Status == StatusMaquina.Online ? "green" : "neutral")">@Fmt.Rotulo(Model.Status)</span>
+        <span class="badge neutral">Código @Model.Codigo</span>
+    </div>
+    <div class="toolbar-actions">
+        @if (podeEditar)
+        {
+            <form method="post" action="/maquinas/excluir" data-confirm="Excluir a máquina &quot;@Model.Nome&quot;?">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" value="@Model.Id" />
+                <button class="btn danger xs" type="submit">@Html.Raw(Icons.Get("trash")) Excluir</button>
+            </form>
+        }
+    </div>
+</div>
+
+<div class="card" data-tabs>
+    <div class="card-head">
+        <div class="tabs" style="border:0;margin:0">
+            <button class="tab @(tab == "geral" ? "active" : "")" type="button" data-tab-btn="geral">Geral</button>
+            <button class="tab @(tab == "canais" ? "active" : "")" type="button" data-tab-btn="canais">Canais (@Model.Canais.Count)</button>
+            <button class="tab @(tab == "logs" ? "active" : "")" type="button" data-tab-btn="logs">Logs recentes</button>
+        </div>
+    </div>
+
+    <div class="tab-panel @(tab == "geral" ? "active" : "") card-pad" data-tab-panel="geral">
+        <form method="post" action="/maquinas/salvar" style="display:grid;gap:14px;max-width:680px">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="id" value="@Model.Id" />
+            <div class="form-grid">
+                <label class="field span-2"><span>Nome</span><input name="nome" value="@Model.Nome" required maxlength="120" disabled="@(!podeEditar)" /></label>
+                <label class="field"><span>Código</span><input name="codigo" value="@Model.Codigo" required maxlength="4" disabled="@(!podeEditar)" /></label>
+                <label class="field"><span>Versão do app</span><input name="versaoApp" value="@Model.VersaoApp" maxlength="30" disabled="@(!podeEditar)" /></label>
+                <label class="field">
+                    <span>Status</span>
+                    <select name="status" disabled="@(!podeEditar)">
+                        <option value="1" selected="@(Model.Status == StatusMaquina.Online ? "selected" : null)">Online</option>
+                        <option value="2" selected="@(Model.Status == StatusMaquina.Offline ? "selected" : null)">Offline</option>
+                    </select>
+                </label>
+                <label class="field"><span>Saúde (0 a 100)</span><input name="saude" type="number" min="0" max="100" value="@Model.Saude" disabled="@(!podeEditar)" /></label>
+            </div>
+            <dl class="kv">
+                <dt>Última sincronização</dt><dd>@Fmt.DataHora(Model.UltimaSincronizacaoEmUtc, Dt.TimeZone)</dd>
+                <dt>Último health check</dt><dd>@Fmt.DataHora(Model.UltimoHealthCheckEmUtc, Dt.TimeZone)</dd>
+                <dt>Envios pendentes</dt><dd>@Model.EnviosPendentes</dd>
+            </dl>
+            @if (podeEditar)
+            {
+                <div class="flex"><button class="btn primary" type="submit">Salvar alterações</button></div>
+            }
+        </form>
+    </div>
+
+    <div class="tab-panel @(tab == "canais" ? "active" : "") card-pad" data-tab-panel="canais">
+        <div class="table-wrap mb-2">
+            <table class="table">
+                <thead><tr><th>Canal</th><th>Produto</th><th>Tamanho</th><th class="right">Quantidade</th><th class="actions-col">Ações</th></tr></thead>
+                <tbody>
+                    @if (Model.Canais.Count == 0)
+                    {
+                        <tr><td colspan="5"><div class="empty"><strong>Nenhum canal configurado</strong><span>Configure os canais de entrega da máquina.</span></div></td></tr>
+                    }
+                    @foreach (var c in Model.Canais.OrderBy(x => x.NumeroCanal))
+                    {
+                        <tr>
+                            <td><span class="badge blue">@c.NumeroCanal</span></td>
+                            <td><span class="cell-main">@(c.Produto?.Nome ?? "—")</span></td>
+                            <td>@(c.Tamanho?.Nome ?? "—") <span class="muted small">(@c.Tamanho?.Codigo)</span></td>
+                            <td class="right">@Fmt.Qtd(c.Quantidade)</td>
+                            <td class="actions-col">
+                                @if (podeEditar)
+                                {
+                                    <form method="post" action="/maquinas/excluircanal" style="display:inline" data-confirm="Remover o canal @c.NumeroCanal?">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@Model.Id" />
+                                        <input type="hidden" name="canalId" value="@c.Id" />
+                                        <button class="icon-action danger" type="submit" title="Remover">@Html.Raw(Icons.Get("trash"))</button>
+                                    </form>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (podeEditar)
+        {
+            <form method="post" action="/maquinas/adicionarcanal" class="flex wrap" style="align-items:end" data-produto-scope>
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" value="@Model.Id" />
+                <label class="field" style="width:110px"><span>Canal</span><input name="numeroCanal" type="number" min="1" max="64" required /></label>
+                <label class="field" style="min-width:220px">
+                    <span>Produto</span>
+                    <select name="produtoId" required data-produto-select>
+                        <option value="">Selecione…</option>
+                    </select>
+                </label>
+                <label class="field" style="min-width:140px">
+                    <span>Tamanho</span>
+                    <select name="tamanhoId" required data-tamanho-select>
+                        <option value="">Selecione o produto…</option>
+                    </select>
+                </label>
+                <label class="field" style="min-width:140px">
+                    <span>Certificado</span>
+                    <select name="certificadoId" data-certificado-select>
+                        <option value="">Nenhum</option>
+                    </select>
+                </label>
+                <label class="field" style="width:120px"><span>Quantidade</span><input name="quantidade" type="number" step="0.0001" min="0.0001" value="1" required /></label>
+                <button class="btn primary" type="submit">@Html.Raw(Icons.Get("plus")) Adicionar canal</button>
+            </form>
+        }
+    </div>
+
+    <div class="tab-panel @(tab == "logs" ? "active" : "") card-pad" data-tab-panel="logs">
+        <div class="table-wrap">
+            <table class="table">
+                <thead><tr><th>Data</th><th>Origem</th><th>Categoria</th><th>Ação</th><th>Título</th><th>Descrição</th></tr></thead>
+                <tbody>
+                    @if (logs.Count == 0)
+                    {
+                        <tr><td colspan="6"><div class="empty"><strong>Nenhum log operacional</strong></div></td></tr>
+                    }
+                    @foreach (var l in logs)
+                    {
+                        <tr>
+                            <td>@Fmt.DataHora(l.CriadoEmUtc, Dt.TimeZone)</td>
+                            <td>@Fmt.Rotulo(l.Origem)</td>
+                            <td>@l.Categoria</td>
+                            <td><span class="badge neutral">@l.Acao</span></td>
+                            <td>@l.Titulo</td>
+                            <td class="muted small">@(l.Descricao ?? "—")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+<script type="application/json" id="produtos-data">@Html.Raw(produtosJson)</script>

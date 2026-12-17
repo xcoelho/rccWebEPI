@@ -1,0 +1,85 @@
+@model List<ModeloFicha>
+@{
+    bool podeEditar = ViewBag.PodeEditar;
+    var emitidas = ViewBag.Emitidas as Dictionary<Guid, int> ?? new();
+}
+<div class="toolbar">
+    <div class="legend-inline">
+        <span>Modelos de ficha de controle de EPI com editor visual, pré-visualização e geração em PDF.</span>
+    </div>
+    <div class="toolbar-actions">
+        <a class="btn ghost" href="/fichas/emitidas">@Html.Raw(Icons.Get("file")) Fichas emitidas</a>
+        <a class="btn ghost" href="/fichas/lote">Fichas em lote</a>
+        <a class="btn ghost" href="/fichas/emitir">@Html.Raw(Icons.Get("print")) Emitir ficha</a>
+        @if (podeEditar)
+        {
+            <button class="btn primary" type="button" data-open="#modal-modelo">@Html.Raw(Icons.Get("plus")) Novo modelo</button>
+        }
+    </div>
+</div>
+
+<div class="grid grid-2">
+    @if (Model.Count == 0)
+    {
+        <div class="card card-pad"><div class="empty">@Html.Raw(Icons.Get("file"))<strong>Nenhum modelo de ficha</strong><span>Crie um modelo para emitir fichas em PDF.</span></div></div>
+    }
+    @foreach (var m in Model)
+    {
+        <div class="card">
+            <div class="card-head">
+                <div class="flex">
+                    <h2>@m.Nome</h2>
+                    @if (m.Padrao) { <span class="badge green">Padrão</span> }
+                </div>
+                <span class="muted small">@m.Secoes.Count seção(ões)</span>
+            </div>
+            <div class="card-pad" style="display:grid;gap:12px">
+                <dl class="kv">
+                    <dt>Título</dt><dd>@m.Titulo</dd>
+                    <dt>Página</dt><dd>@m.Pagina · @(m.Orientacao == "Landscape" ? "Paisagem" : "Retrato")</dd>
+                    <dt>Cores</dt><dd><span class="swatch" style="background:@m.CorPrimaria"></span> @m.CorPrimaria · <span class="swatch" style="background:@m.CorSecundaria"></span> @m.CorSecundaria</dd>
+                    <dt>Fonte</dt><dd>@m.Fonte</dd>
+                    <dt>Fichas emitidas</dt><dd>@emitidas.GetValueOrDefault(m.Id, 0)</dd>
+                </dl>
+                <div class="flex wrap">
+                    <a class="btn primary xs" href="/fichas/@m.Id/editor">@Html.Raw(Icons.Get("edit")) Abrir editor</a>
+                    <a class="btn ghost xs" href="/fichas/@m.Id/teste-pdf" target="_blank" rel="noopener">@Html.Raw(Icons.Get("print")) Teste PDF</a>
+                    @if (podeEditar && !m.Padrao)
+                    {
+                        <form method="post" action="/fichas/@m.Id/definir-padrao">
+                            @Html.AntiForgeryToken()
+                            <button class="btn ghost xs" type="submit">Definir como padrão</button>
+                        </form>
+                    }
+                    @if (podeEditar && !m.Padrao && Model.Count > 1)
+                    {
+                        <form method="post" action="/fichas/@m.Id/excluir" data-confirm="Excluir o modelo &quot;@m.Nome&quot;?">
+                            @Html.AntiForgeryToken()
+                            <button class="btn danger xs" type="submit">@Html.Raw(Icons.Get("trash")) Excluir</button>
+                        </form>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@if (podeEditar)
+{
+    <div class="modal-backdrop" id="modal-modelo">
+        <div class="modal">
+            <div class="modal-head"><h2>Novo modelo de ficha</h2><button class="icon-btn" type="button" data-close aria-label="Fechar">✕</button></div>
+            <form method="post" action="/fichas/novo">
+                @Html.AntiForgeryToken()
+                <div class="modal-body">
+                    <label class="field"><span>Nome do modelo</span><input name="nome" required maxlength="120" placeholder="Ex.: Ficha padrão 2026" /></label>
+                    <p class="muted small">O novo modelo copia as seções e configurações do modelo padrão atual.</p>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn ghost" type="button" data-close>Cancelar</button>
+                    <button class="btn primary" type="submit">Criar e abrir editor</button>
+                </div>
+            </form>
+        </div>
+    </div>
+}

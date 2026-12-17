@@ -1,0 +1,65 @@
+@model ApplicationUser
+@inject IDateTimeProvider Dt
+@{
+    var login = (Model.UserName ?? "").Split(':').Last();
+    var empresa = (string)(ViewBag.EmpresaNome ?? "");
+}
+<div class="grid grid-2">
+    <div class="card">
+        <div class="card-head"><h2>Dados da conta</h2></div>
+        <div class="card-pad">
+            <dl class="kv">
+                <dt>Nome</dt><dd>@Model.NomeExibicao</dd>
+                <dt>E-mail</dt><dd>@Model.Email</dd>
+                <dt>Login</dt><dd class="mono">@login</dd>
+                @if (!string.IsNullOrEmpty(empresa)) { <dt>Empresa</dt><dd>@empresa</dd> }
+                <dt>Criado em</dt><dd>@Fmt.DataHora(Model.CriadoEmUtc, Dt.TimeZone)</dd>
+                <dt>Situação</dt><dd><span class="badge @(Model.Ativo ? "green" : "red")">@(Model.Ativo ? "Ativo" : "Inativo")</span></dd>
+            </dl>
+        </div>
+    </div>
+    <div class="card">
+        <div class="card-head"><h2>Segurança</h2></div>
+        <div class="card-pad" style="display:grid;gap:14px">
+            <div class="flex-between">
+                <div>
+                    <strong>Senha</strong>
+                    <div class="muted small">Recomendado trocar periodicamente.</div>
+                </div>
+                <a class="btn ghost xs" href="/conta/trocar-senha">Trocar senha</a>
+            </div>
+            <div class="divider"></div>
+            <div class="flex-between">
+                <div>
+                    <strong>Autenticação em dois fatores (2FA)</strong>
+                    <div class="muted small">
+                        @if (Model.TwoFactorEnabled)
+                        {
+                            <span class="badge green">Ativada</span>
+                        }
+                        else
+                        {
+                            <span class="badge amber">Desativada</span>
+                        }
+                        @if (Model.Requer2FA) { <span class="badge blue">Obrigatória</span> }
+                    </div>
+                </div>
+                @if (!Model.TwoFactorEnabled)
+                {
+                    <a class="btn primary xs" href="/conta/ativar-2fa">Ativar 2FA</a>
+                }
+                else if (!Model.Requer2FA)
+                {
+                    <form method="post" action="/conta/desativar-2fa" data-confirm="Desativar a autenticação em dois fatores?">
+                        @Html.AntiForgeryToken()
+                        <button class="btn danger xs" type="submit">Desativar 2FA</button>
+                    </form>
+                }
+            </div>
+            @if (Model.DeveTrocarSenha)
+            {
+                <div class="alert warn">Você precisa definir uma nova senha antes de continuar usando o sistema.</div>
+            }
+        </div>
+    </div>
+</div>

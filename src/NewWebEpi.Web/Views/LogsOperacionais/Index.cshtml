@@ -1,0 +1,84 @@
+@model LogsOperacionaisVm
+@inject IDateTimeProvider Dt
+@{
+    var origens = new[] { OrigemLog.Sistema, OrigemLog.Usuario, OrigemLog.Maquina };
+    var q = new Dictionary<string, string?>
+    {
+        ["inicio"] = Model.Inicio?.ToString("yyyy-MM-dd"),
+        ["fim"] = Model.Fim?.ToString("yyyy-MM-dd"),
+        ["origem"] = Model.Origem.HasValue ? ((int)Model.Origem.Value).ToString() : null,
+        ["maquinaId"] = Model.MaquinaId?.ToString(),
+        ["categoria"] = Model.Categoria,
+        ["acao"] = Model.Acao
+    };
+    var pager = new PagerVm { Pagina = Model.Pagina, TotalPaginas = Model.TotalPaginas, Total = Model.Total, BaseUrl = "/logs-operacionais", Query = q, Texto = "registros" };
+    var qsExport = $"formato=1&inicio={Model.Inicio?.ToString("yyyy-MM-dd")}&fim={Model.Fim?.ToString("yyyy-MM-dd")}&categoria={Uri.EscapeDataString(Model.Categoria ?? "")}&acao={Uri.EscapeDataString(Model.Acao ?? "")}";
+}
+<div class="toolbar">
+    <form method="get" action="/logs-operacionais" class="flex wrap" style="align-items:end">
+        <label class="field"><span>Início</span><input type="date" name="inicio" value="@Model.Inicio?.ToString("yyyy-MM-dd")" /></label>
+        <label class="field"><span>Fim</span><input type="date" name="fim" value="@Model.Fim?.ToString("yyyy-MM-dd")" /></label>
+        <select class="input" name="origem" data-auto-submit style="max-width:130px">
+            <option value="">Todas as origens</option>
+            @foreach (var o in origens)
+            {
+                <option value="@((int)o)" selected="@(Model.Origem == o ? "selected" : null)">@Fmt.Rotulo(o)</option>
+            }
+        </select>
+        <select class="input" name="maquinaId" data-auto-submit style="max-width:170px">
+            <option value="">Todas as máquinas</option>
+            @foreach (var m in Model.MaquinasOpcoes)
+            {
+                <option value="@m.Id" selected="@(Model.MaquinaId == m.Id ? "selected" : null)">@m.Nome</option>
+            }
+        </select>
+        <select class="input" name="categoria" data-auto-submit style="max-width:150px">
+            <option value="">Todas as categorias</option>
+            @foreach (var c in Model.Categorias)
+            {
+                <option value="@c" selected="@(Model.Categoria == c ? "selected" : null)">@c</option>
+            }
+        </select>
+        <select class="input" name="acao" data-auto-submit style="max-width:160px">
+            <option value="">Todas as ações</option>
+            @foreach (var a in Model.Acoes)
+            {
+                <option value="@a" selected="@(Model.Acao == a ? "selected" : null)">@a</option>
+            }
+        </select>
+        <button class="btn ghost" type="submit">@Html.Raw(Icons.Get("filter")) Filtrar</button>
+        <a class="btn link" href="/logs-operacionais">Limpar</a>
+    </form>
+    <div class="toolbar-actions">
+        <a class="btn ghost" href="/logs-operacionais/exportar?@qsExport">@Html.Raw(Icons.Get("download")) XLSX</a>
+        <a class="btn ghost" href="/logs-operacionais/exportar?@qsExport.Replace("formato=1", "formato=2")">CSV</a>
+    </div>
+</div>
+
+<div class="table-wrap">
+    <table class="table">
+        <thead><tr><th>Data/hora</th><th>Origem</th><th>Máquina</th><th>Categoria</th><th>Ação</th><th>Evento</th></tr></thead>
+        <tbody>
+            @if (Model.Itens.Count == 0)
+            {
+                <tr><td colspan="6"><div class="empty">@Html.Raw(Icons.Get("file"))<strong>Nenhum log operacional</strong><span>Ajuste os filtros para ampliar a busca.</span></div></td></tr>
+            }
+            @foreach (var l in Model.Itens)
+            {
+                var badge = l.Origem == OrigemLog.Maquina ? "blue" : l.Origem == OrigemLog.Sistema ? "neutral" : "green";
+                <tr>
+                    <td>@Fmt.DataHora(l.CriadoEmUtc, Dt.TimeZone)</td>
+                    <td><span class="badge @badge">@Fmt.Rotulo(l.Origem)</span></td>
+                    <td>@(l.MaquinaId.HasValue ? Model.Maquinas.GetValueOrDefault(l.MaquinaId.Value, "—") : "—")</td>
+                    <td>@l.Categoria</td>
+                    <td>@l.Acao</td>
+                    <td>
+                        <span class="cell-main">@l.Titulo</span>
+                        @if (!string.IsNullOrWhiteSpace(l.Descricao)) { <span class="cell-sub">@l.Descricao</span> }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+@await Html.PartialAsync("_Pager", pager)

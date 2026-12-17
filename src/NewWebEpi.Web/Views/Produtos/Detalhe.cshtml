@@ -1,0 +1,191 @@
+@model Produto
+@{
+    var tab = (string)(ViewBag.Tab ?? "basico");
+    bool podeEditar = ViewBag.PodeEditar;
+    bool temHistorico = ViewBag.TemHistorico;
+    decimal saldoTotal = ViewBag.SaldoTotal;
+}
+<div class="toolbar">
+    <div class="flex">
+        <a class="btn ghost" href="/produtos">@Html.Raw(Icons.Get("back")) Voltar</a>
+        <div>
+            <span class="badge @(Model.Ativo ? "green" : "neutral")">@(Model.Ativo ? "Ativo" : "Inativo")</span>
+            <span class="badge neutral">Saldo total: @Fmt.Qtd(saldoTotal)</span>
+        </div>
+    </div>
+    <div class="toolbar-actions">
+        @if (podeEditar)
+        {
+            <form method="post" action="/produtos/excluir" data-confirm="Excluir o produto &quot;@Model.Nome&quot;?">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" value="@Model.Id" />
+                <button class="btn danger xs" type="submit">@Html.Raw(Icons.Get("trash")) Excluir</button>
+            </form>
+        }
+    </div>
+</div>
+
+@if (temHistorico)
+{
+    <div class="alert mb-2">Este produto possui estoque ou histórico. Para preservar os registros (R16), desmarque "Ativo" em vez de excluir.</div>
+}
+
+<div class="card" data-tabs>
+    <div class="card-head">
+        <div class="tabs" style="border:0;margin:0">
+            <button class="tab @(tab == "basico" ? "active" : "")" type="button" data-tab-btn="basico">Dados básicos</button>
+            <button class="tab @(tab == "tamanhos" ? "active" : "")" type="button" data-tab-btn="tamanhos">Tamanhos (@Model.Tamanhos.Count)</button>
+            <button class="tab @(tab == "certificados" ? "active" : "")" type="button" data-tab-btn="certificados">Certificados (@Model.Certificados.Count)</button>
+        </div>
+    </div>
+
+    <div class="tab-panel @(tab == "basico" ? "active" : "") card-pad" data-tab-panel="basico">
+        <form method="post" action="/produtos/salvarbasico" enctype="multipart/form-data" style="display:grid;gap:16px">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="id" value="@Model.Id" />
+            <div class="form-grid">
+                <label class="field span-2">
+                    <span>Nome do produto</span>
+                    <input name="nome" value="@Model.Nome" required maxlength="150" disabled="@(!podeEditar)" />
+                </label>
+                <label class="field">
+                    <span>Tempo máximo de uso (dias)</span>
+                    <input name="tempoMaximoUsoDias" type="number" min="1" max="3650" value="@Model.TempoMaximoUsoDias" required disabled="@(!podeEditar)" />
+                </label>
+                <label class="field">
+                    <span>Retirada obrigatória</span>
+                    <select name="retiradaObrigatoria" disabled="@(!podeEditar)">
+                        <option value="0" selected="@(Model.RetiradaObrigatoria == 0 ? "selected" : null)">Herdar regra da empresa</option>
+                        <option value="1" selected="@(Model.RetiradaObrigatoria == 1 ? "selected" : null)">Habilitada</option>
+                        <option value="2" selected="@(Model.RetiradaObrigatoria == 2 ? "selected" : null)">Desabilitada</option>
+                    </select>
+                </label>
+                <label class="field">
+                    <span>Unidade de medida</span>
+                    <input name="unidadeMedida" value="@Model.UnidadeMedida" maxlength="20" disabled="@(!podeEditar)" />
+                </label>
+                <label class="field">
+                    <span>Unidades por embalagem</span>
+                    <input name="unidadesPorEmbalagem" type="number" step="0.0001" min="0.0001" value="@Fmt.Num(Model.UnidadesPorEmbalagem)" disabled="@(!podeEditar)" />
+                </label>
+                <label class="field">
+                    <span>Estoque mínimo (opcional)</span>
+                    <input name="estoqueMinimo" type="number" step="0.0001" min="0" value="@Fmt.Num(Model.EstoqueMinimo)" disabled="@(!podeEditar)" />
+                </label>
+                <div class="field">
+                    <span>Imagem do produto (PNG/JPG, até 2 MB)</span>
+                    @if (!string.IsNullOrWhiteSpace(Model.ImagemStorageKey))
+                    {
+                        <div class="flex">
+                            <img class="thumb" src="/produtos/imagem/@Model.Id" alt="Imagem do produto" style="width:64px;height:64px" />
+                            <span class="muted small">Imagem atual</span>
+                        </div>
+                    }
+                    <input type="file" name="imagem" accept=".png,.jpg,.jpeg" disabled="@(!podeEditar)" />
+                </div>
+                <div class="flex wrap" style="align-items:center">
+                    <label class="check-field"><input type="checkbox" name="permiteDevolucao" value="true" checked="@Model.PermiteDevolucao" disabled="@(!podeEditar)" /> Permite devolução</label>
+                    <label class="check-field"><input type="checkbox" name="ativo" value="true" checked="@Model.Ativo" disabled="@(!podeEditar)" /> Ativo</label>
+                </div>
+            </div>
+            @if (podeEditar)
+            {
+                <div class="flex"><button class="btn primary" type="submit">Salvar alterações</button></div>
+            }
+        </form>
+        @if (podeEditar && !string.IsNullOrWhiteSpace(Model.ImagemStorageKey))
+        {
+            <form method="post" action="/produtos/removerimagem" class="mt-2" data-confirm="Remover a imagem do produto?">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" value="@Model.Id" />
+                <button class="btn danger xs" type="submit">Remover imagem</button>
+            </form>
+        }
+    </div>
+
+    <div class="tab-panel @(tab == "tamanhos" ? "active" : "") card-pad" data-tab-panel="tamanhos">
+        <div class="table-wrap mb-2">
+            <table class="table">
+                <thead><tr><th>Nome</th><th>Código</th><th class="actions-col">Ações</th></tr></thead>
+                <tbody>
+                    @if (Model.Tamanhos.Count == 0)
+                    {
+                        <tr><td colspan="3"><div class="empty"><strong>Nenhum tamanho cadastrado</strong><span>Adicione ao menos um tamanho para usar o produto em retiradas e estoque.</span></div></td></tr>
+                    }
+                    @foreach (var t in Model.Tamanhos.OrderBy(x => x.Nome))
+                    {
+                        <tr>
+                            <td><span class="cell-main">@t.Nome</span></td>
+                            <td class="mono">@t.Codigo</td>
+                            <td class="actions-col">
+                                @if (podeEditar)
+                                {
+                                    <form method="post" action="/produtos/excluirtamanho" style="display:inline" data-confirm="Excluir o tamanho &quot;@t.Nome&quot;?">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@Model.Id" />
+                                        <input type="hidden" name="tamanhoId" value="@t.Id" />
+                                        <button class="icon-action danger" type="submit" title="Excluir">@Html.Raw(Icons.Get("trash"))</button>
+                                    </form>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (podeEditar)
+        {
+            <form method="post" action="/produtos/adicionartamanho" class="flex wrap" style="align-items:end">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" value="@Model.Id" />
+                <label class="field" style="min-width:180px"><span>Nome do tamanho</span><input name="nome" required maxlength="40" placeholder="Ex.: M" /></label>
+                <label class="field" style="min-width:180px"><span>Código</span><input name="codigo" required maxlength="40" placeholder="Ex.: T02" /></label>
+                <button class="btn primary" type="submit">@Html.Raw(Icons.Get("plus")) Adicionar tamanho</button>
+            </form>
+        }
+    </div>
+
+    <div class="tab-panel @(tab == "certificados" ? "active" : "") card-pad" data-tab-panel="certificados">
+        <div class="table-wrap mb-2">
+            <table class="table">
+                <thead><tr><th>Nome</th><th>Número (CA)</th><th>Validade</th><th class="actions-col">Ações</th></tr></thead>
+                <tbody>
+                    @if (Model.Certificados.Count == 0)
+                    {
+                        <tr><td colspan="4"><div class="empty"><strong>Nenhum certificado cadastrado</strong><span>Informe o Certificado de Aprovação (CA) do produto.</span></div></td></tr>
+                    }
+                    @foreach (var c in Model.Certificados.OrderBy(x => x.Numero))
+                    {
+                        <tr>
+                            <td><span class="cell-main">@c.Nome</span></td>
+                            <td class="mono">@c.Numero</td>
+                            <td>@Fmt.Data(c.DataValidade)</td>
+                            <td class="actions-col">
+                                @if (podeEditar)
+                                {
+                                    <form method="post" action="/produtos/excluircertificado" style="display:inline" data-confirm="Excluir o certificado &quot;@c.Numero&quot;?">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@Model.Id" />
+                                        <input type="hidden" name="certificadoId" value="@c.Id" />
+                                        <button class="icon-action danger" type="submit" title="Excluir">@Html.Raw(Icons.Get("trash"))</button>
+                                    </form>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (podeEditar)
+        {
+            <form method="post" action="/produtos/adicionarcertificado" class="flex wrap" style="align-items:end">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" value="@Model.Id" />
+                <label class="field" style="min-width:200px"><span>Nome</span><input name="nome" required maxlength="120" value="Certificado de Aprovação" /></label>
+                <label class="field" style="min-width:160px"><span>Número</span><input name="numero" required maxlength="60" placeholder="CA 31.470" /></label>
+                <label class="field" style="min-width:160px"><span>Validade (opcional)</span><input name="dataValidade" type="date" /></label>
+                <button class="btn primary" type="submit">@Html.Raw(Icons.Get("plus")) Adicionar certificado</button>
+            </form>
+        }
+    </div>
+</div>

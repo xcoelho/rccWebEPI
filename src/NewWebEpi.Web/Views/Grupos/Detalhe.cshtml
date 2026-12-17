@@ -1,0 +1,197 @@
+@model Grupo
+@{
+    var tab = (string)(ViewBag.Tab ?? "geral");
+    bool podeEditar = ViewBag.PodeEditar;
+    var produtosDisponiveis = ViewBag.ProdutosDisponiveis as List<Produto> ?? new();
+    var treinamentosDisponiveis = ViewBag.TreinamentosDisponiveis as List<Treinamento> ?? new();
+    var funcionarios = ViewBag.Funcionarios as List<Funcionario> ?? new();
+}
+<div class="toolbar">
+    <a class="btn ghost" href="/grupos">@Html.Raw(Icons.Get("back")) Voltar</a>
+    <div class="toolbar-actions">
+        @if (podeEditar)
+        {
+            <form method="post" action="/grupos/excluir" data-confirm="Excluir o grupo &quot;@Model.Nome&quot;?">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" value="@Model.Id" />
+                <button class="btn danger xs" type="submit">@Html.Raw(Icons.Get("trash")) Excluir grupo</button>
+            </form>
+        }
+    </div>
+</div>
+
+<div class="card" data-tabs>
+    <div class="card-head">
+        <div class="tabs" style="border:0;margin:0">
+            <button class="tab @(tab == "geral" ? "active" : "")" type="button" data-tab-btn="geral">Geral</button>
+            <button class="tab @(tab == "produtos" ? "active" : "")" type="button" data-tab-btn="produtos">Produtos (@Model.Produtos.Count)</button>
+            <button class="tab @(tab == "treinamentos" ? "active" : "")" type="button" data-tab-btn="treinamentos">Treinamentos (@Model.Treinamentos.Count)</button>
+            <button class="tab @(tab == "funcionarios" ? "active" : "")" type="button" data-tab-btn="funcionarios">Funcionários (@funcionarios.Count)</button>
+        </div>
+    </div>
+
+    <div class="tab-panel @(tab == "geral" ? "active" : "") card-pad" data-tab-panel="geral">
+        <form method="post" action="/grupos/salvar" style="display:grid;gap:14px;max-width:520px">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="id" value="@Model.Id" />
+            <label class="field">
+                <span>Nome do grupo</span>
+                <input name="nome" value="@Model.Nome" required maxlength="100" disabled="@(!podeEditar)" />
+            </label>
+            @if (podeEditar)
+            {
+                <div class="flex"><button class="btn primary" type="submit">Salvar nome</button></div>
+            }
+        </form>
+    </div>
+
+    <div class="tab-panel @(tab == "produtos" ? "active" : "") card-pad" data-tab-panel="produtos">
+        <div class="table-wrap mb-2">
+            <table class="table">
+                <thead><tr><th>Produto</th><th>Quantidade</th><th>Período (dias)</th><th class="actions-col">Ações</th></tr></thead>
+                <tbody>
+                    @if (Model.Produtos.Count == 0)
+                    {
+                        <tr><td colspan="4"><div class="empty"><strong>Nenhum produto vinculado</strong><span>Adicione os EPIs que compõem este grupo.</span></div></td></tr>
+                    }
+                    @foreach (var gp in Model.Produtos.OrderBy(x => x.Produto?.Nome))
+                    {
+                        <tr>
+                            <td><span class="cell-main">@(gp.Produto?.Nome ?? "Produto")</span></td>
+                            <td style="width:150px">
+                                @if (podeEditar)
+                                {
+                                    <input class="input" form="form-prod-@gp.ProdutoId" type="number" name="quantidade" step="0.0001" min="1" value="@Fmt.Num(gp.Quantidade)" />
+                                }
+                                else { @Fmt.Qtd(gp.Quantidade) }
+                            </td>
+                            <td style="width:150px">
+                                @if (podeEditar)
+                                {
+                                    <input class="input" form="form-prod-@gp.ProdutoId" type="number" name="periodoDias" min="1" max="3650" value="@gp.PeriodoDias" />
+                                }
+                                else { @gp.PeriodoDias }
+                            </td>
+                            <td class="actions-col">
+                                @if (podeEditar)
+                                {
+                                    <form id="form-prod-@gp.ProdutoId" method="post" action="/grupos/atualizarproduto" style="display:inline">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@Model.Id" />
+                                        <input type="hidden" name="produtoId" value="@gp.ProdutoId" />
+                                        <button class="icon-action" type="submit" title="Salvar quantidade e período">@Html.Raw(Icons.Get("check"))</button>
+                                    </form>
+                                    <form method="post" action="/grupos/removerproduto" style="display:inline" data-confirm="Remover &quot;@gp.Produto?.Nome&quot; do grupo?">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@Model.Id" />
+                                        <input type="hidden" name="produtoId" value="@gp.ProdutoId" />
+                                        <button class="icon-action danger" type="submit" title="Remover">@Html.Raw(Icons.Get("trash"))</button>
+                                    </form>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (podeEditar)
+        {
+            <form method="post" action="/grupos/adicionarproduto" class="flex wrap" style="align-items:end">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" value="@Model.Id" />
+                <label class="field" style="min-width:240px">
+                    <span>Produto</span>
+                    <select name="produtoId" required>
+                        <option value="">Selecione…</option>
+                        @foreach (var p in produtosDisponiveis)
+                        {
+                            <option value="@p.Id">@p.Nome</option>
+                        }
+                    </select>
+                </label>
+                <label class="field" style="width:130px"><span>Quantidade</span><input name="quantidade" type="number" step="0.0001" min="1" value="1" required /></label>
+                <label class="field" style="width:150px"><span>Período (dias)</span><input name="periodoDias" type="number" min="1" max="3650" value="30" required /></label>
+                <button class="btn primary" type="submit">@Html.Raw(Icons.Get("plus")) Adicionar produto</button>
+            </form>
+        }
+    </div>
+
+    <div class="tab-panel @(tab == "treinamentos" ? "active" : "") card-pad" data-tab-panel="treinamentos">
+        <div class="table-wrap mb-2">
+            <table class="table">
+                <thead><tr><th>Treinamento</th><th>Obrigatoriedade</th><th>Validade (dias)</th><th class="actions-col">Ações</th></tr></thead>
+                <tbody>
+                    @if (Model.Treinamentos.Count == 0)
+                    {
+                        <tr><td colspan="4"><div class="empty"><strong>Nenhum treinamento vinculado</strong><span>Vincule os treinamentos exigidos para este grupo.</span></div></td></tr>
+                    }
+                    @foreach (var gt in Model.Treinamentos.OrderBy(x => x.Treinamento?.Nome))
+                    {
+                        <tr>
+                            <td><span class="cell-main">@(gt.Treinamento?.Nome ?? "Treinamento")</span></td>
+                            <td><span class="badge @(gt.Obrigatorio ? "blue" : "neutral")">@(gt.Obrigatorio ? "Obrigatório" : "Opcional")</span></td>
+                            <td>@(gt.ValidadeDias.HasValue ? $"{gt.ValidadeDias} dias" : "—")</td>
+                            <td class="actions-col">
+                                @if (podeEditar)
+                                {
+                                    <form method="post" action="/grupos/removertreinamento" style="display:inline" data-confirm="Remover treinamento do grupo?">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@Model.Id" />
+                                        <input type="hidden" name="treinamentoId" value="@gt.TreinamentoId" />
+                                        <button class="icon-action danger" type="submit" title="Remover">@Html.Raw(Icons.Get("trash"))</button>
+                                    </form>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (podeEditar)
+        {
+            <form method="post" action="/grupos/adicionartreinamento" class="flex wrap" style="align-items:end">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" value="@Model.Id" />
+                <label class="field" style="min-width:240px">
+                    <span>Treinamento</span>
+                    <select name="treinamentoId" required>
+                        <option value="">Selecione…</option>
+                        @foreach (var t in treinamentosDisponiveis)
+                        {
+                            <option value="@t.Id">@t.Nome</option>
+                        }
+                    </select>
+                </label>
+                <label class="check-field"><input type="checkbox" name="obrigatorio" value="true" checked /> Obrigatório</label>
+                <label class="field" style="width:150px"><span>Validade (dias)</span><input name="validadeDias" type="number" min="1" max="3650" placeholder="Opcional" /></label>
+                <button class="btn primary" type="submit">@Html.Raw(Icons.Get("plus")) Vincular treinamento</button>
+            </form>
+        }
+    </div>
+
+    <div class="tab-panel @(tab == "funcionarios" ? "active" : "") card-pad" data-tab-panel="funcionarios">
+        @if (funcionarios.Count == 0)
+        {
+            <div class="empty">@Html.Raw(Icons.Get("users"))<strong>Nenhum funcionário neste grupo</strong><span>Vincule o grupo no cadastro do funcionário.</span></div>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="table">
+                    <thead><tr><th>Funcionário</th><th>Matrícula</th><th>Situação</th><th class="actions-col">Ações</th></tr></thead>
+                    <tbody>
+                        @foreach (var f in funcionarios)
+                        {
+                            <tr>
+                                <td><a class="cell-main" href="/funcionarios/editar/@f.Id">@f.Nome</a></td>
+                                <td class="mono">@f.Matricula</td>
+                                <td><span class="badge @Fmt.BadgeSituacao(f.Situacao)">@Fmt.Rotulo(f.Situacao)</span></td>
+                                <td class="actions-col"><a class="btn link" href="/funcionarios/editar/@f.Id">Abrir</a></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>

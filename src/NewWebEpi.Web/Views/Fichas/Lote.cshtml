@@ -1,0 +1,69 @@
+@{
+    var funcionarios = ViewBag.Funcionarios as List<Funcionario> ?? new();
+    var setores = ViewBag.Setores as List<Setor> ?? new();
+    var modelos = ViewBag.Modelos as List<ModeloFicha> ?? new();
+    var padrao = modelos.FirstOrDefault(m => m.Padrao) ?? modelos.FirstOrDefault();
+}
+<div class="toolbar">
+    <a class="btn ghost" href="/fichas">@Html.Raw(Icons.Get("back")) Voltar</a>
+    <div class="toolbar-actions">
+        <a class="btn ghost" href="/exportacoes">@Html.Raw(Icons.Get("download")) Exportações</a>
+    </div>
+</div>
+
+<div class="card" style="max-width:900px">
+    <div class="card-head">
+        <h2>Gerar fichas em lote (ZIP)</h2>
+        <span class="muted small">O lote é processado em segundo plano</span>
+    </div>
+    <div class="card-pad">
+        <form method="post" action="/fichas/lote" style="display:grid;gap:16px">
+            @Html.AntiForgeryToken()
+            <div class="form-grid">
+                <label class="field">
+                    <span>Modelo</span>
+                    <select name="modeloId">
+                        @foreach (var m in modelos)
+                        {
+                            <option value="@m.Id" selected="@(padrao != null && padrao.Id == m.Id ? "selected" : null)">@m.Nome@(m.Padrao ? " (padrão)" : "")</option>
+                        }
+                    </select>
+                </label>
+                <label class="field">
+                    <span>Setor (opcional)</span>
+                    <select name="setorId">
+                        <option value="">Todos os setores permitidos</option>
+                        @foreach (var s in setores)
+                        {
+                            <option value="@s.Id">@s.Nome</option>
+                        }
+                    </select>
+                </label>
+                <label class="field"><span>Período inicial (opcional)</span><input type="date" name="inicio" /></label>
+                <label class="field"><span>Período final (opcional)</span><input type="date" name="fim" /></label>
+            </div>
+
+            <div class="field">
+                <span>Funcionários específicos (opcional — deixe em branco para usar os filtros acima)</span>
+                <div class="form-grid-3" style="max-height:260px;overflow:auto;padding:2px">
+                    @foreach (var f in funcionarios)
+                    {
+                        <label class="check-field"><input type="checkbox" name="funcionarioIds" value="@f.Id" /> @f.Nome (@f.Matricula)</label>
+                    }
+                </div>
+            </div>
+
+            <div class="flex wrap">
+                <label class="check-field"><input type="checkbox" name="incluirInativos" value="true" /> Incluir funcionários inativos/desligados</label>
+                <label class="check-field"><input type="checkbox" name="gerarSemMovimentacoes" value="true" /> Gerar ficha mesmo sem movimentações</label>
+            </div>
+
+            <div class="alert">O ZIP contém um PDF por funcionário e um relatório com os motivos de eventuais fichas não geradas. Acompanhe e baixe em <a class="btn link" href="/exportacoes">Exportações</a>.</div>
+
+            <div class="flex">
+                <button class="btn primary" type="submit">@Html.Raw(Icons.Get("file")) Gerar lote de fichas</button>
+                <a class="btn ghost" href="/fichas">Cancelar</a>
+            </div>
+        </form>
+    </div>
+</div>

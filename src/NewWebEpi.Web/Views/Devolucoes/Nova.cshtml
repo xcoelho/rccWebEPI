@@ -1,0 +1,113 @@
+@model DevolucaoNovaVm
+<div class="toolbar">
+    <a class="btn ghost" href="/devolucoes">@Html.Raw(Icons.Get("back")) Voltar</a>
+</div>
+
+<div class="card mb-2">
+    <div class="card-head"><h2>1. Selecione o funcionário e o armazém</h2></div>
+    <div class="card-pad">
+        <form method="get" action="/devolucoes/nova" class="form-grid" style="align-items:end">
+            <label class="field">
+                <span>Funcionário</span>
+                <select name="funcionarioId" data-auto-submit required>
+                    <option value="">Selecione…</option>
+                    @foreach (var f in Model.Funcionarios)
+                    {
+                        <option value="@f.Id" selected="@(Model.FuncionarioId == f.Id ? "selected" : null)">@f.Nome (@f.Matricula)</option>
+                    }
+                </select>
+            </label>
+            <label class="field">
+                <span>Armazém de destino</span>
+                <select name="armazemId" data-auto-submit>
+                    @foreach (var a in Model.Armazens)
+                    {
+                        <option value="@a.Id" selected="@(Model.ArmazemId == a.Id ? "selected" : null)">@a.Nome (@Fmt.Rotulo(a.Tipo))</option>
+                    }
+                </select>
+            </label>
+        </form>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(Model.Erro))
+{
+    <div class="alert danger mb-2">@Html.Raw(Icons.Get("alert")) <span>@Model.Erro</span></div>
+}
+@if (!Model.FuncionarioId.HasValue)
+{
+    <div class="alert">Selecione um funcionário para listar os EPIs disponíveis para devolução.</div>
+}
+else if (Model.Funcionario != null)
+{
+    <div class="card card-pad mb-2">
+        <strong>@Model.Funcionario.Nome</strong>
+        <div class="muted small">Matrícula @Model.Funcionario.Matricula</div>
+    </div>
+    @if (Model.Itens.Count == 0)
+    {
+        <div class="alert warn">Nenhum item elegível para devolução. O funcionário não possui retiradas em aberto ou todos os itens já foram devolvidos/trocados.</div>
+    }
+    else
+    {
+        <form method="post" action="/devolucoes/registrar" style="display:grid;gap:16px">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="funcionarioId" value="@Model.FuncionarioId" />
+            <div class="card">
+                <div class="card-head">
+                    <h2>2. Itens elegíveis (R07)</h2>
+                    <span class="muted small">A quantidade devolvida não pode exceder o saldo retirado pelo funcionário.</span>
+                </div>
+                <div class="card-pad">
+                    <div class="form-grid mb-2">
+                        <label class="field">
+                            <span>Armazém de destino</span>
+                            <select name="armazemId" required>
+                                @foreach (var a in Model.Armazens)
+                                {
+                                    <option value="@a.Id" selected="@(Model.ArmazemId == a.Id ? "selected" : null)">@a.Nome (@Fmt.Rotulo(a.Tipo))</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field"><span>Observação (opcional)</span><input name="observacao" maxlength="500" /></label>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead><tr><th>Item</th><th>Retirada</th><th class="right">Disponível</th><th>Quantidade a devolver</th></tr></thead>
+                            <tbody>
+                                @for (var i = 0; i < Model.Itens.Count; i++)
+                                {
+                                    var item = Model.Itens[i];
+                                    <tr>
+                                        <td>
+                                            <label class="flex" style="align-items:flex-start">
+                                                <input type="checkbox" name="sel" value="@i" checked="@item.PermiteDevolucao" disabled="@(!item.PermiteDevolucao)" style="margin-top:3px" />
+                                                <span>
+                                                    <span class="cell-main">@item.Item.Produto?.Nome</span>
+                                                    <span class="cell-sub">Tamanho: @item.Item.Tamanho?.Nome (@item.Item.Tamanho?.Codigo)</span>
+                                                    @if (!item.PermiteDevolucao) { <span class="badge amber">Produto não permite devolução</span> }
+                                                </span>
+                                            </label>
+                                            <input type="hidden" name="produto_@i" value="@item.Item.ProdutoId" />
+                                            <input type="hidden" name="tamanho_@i" value="@item.Item.TamanhoId" />
+                                            <input type="hidden" name="certificado_@i" value="@item.Item.CertificadoId" />
+                                        </td>
+                                        <td class="muted small">@Fmt.Data(item.Retirada.DataEntrega)</td>
+                                        <td class="right"><strong>@Fmt.Qtd(item.Disponivel)</strong></td>
+                                        <td style="width:150px">
+                                            <input class="input" type="number" name="quantidade_@i" step="0.0001" min="0.0001" max="@Fmt.Num(item.Disponivel)" value="@Fmt.Num(item.Disponivel)" />
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="flex mt-2">
+                        <button class="btn primary" type="submit">@Html.Raw(Icons.Get("check")) Registrar devolução</button>
+                        <a class="btn ghost" href="/devolucoes">Cancelar</a>
+                    </div>
+                </div>
+            </div>
+        </form>
+    }
+}

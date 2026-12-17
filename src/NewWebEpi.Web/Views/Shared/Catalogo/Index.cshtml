@@ -1,0 +1,110 @@
+@model CatalogoVm
+@{
+    var rota = Model.Rota;
+    var podeEditar = Model.PodeEditar;
+    var q = new Dictionary<string, string?> { ["busca"] = Model.Busca };
+}
+<div class="toolbar">
+    <form class="search-box" method="get" action="@rota">
+        <input class="input" type="search" name="busca" value="@Model.Busca" placeholder="Buscar @Model.Titulo.ToLowerInvariant()…" />
+        <button class="btn ghost" type="submit">@Html.Raw(Icons.Get("search")) Buscar</button>
+        @if (!string.IsNullOrWhiteSpace(Model.Busca)) { <a class="btn link" href="@rota">Limpar</a> }
+    </form>
+    <div class="toolbar-actions">
+        <a class="btn ghost" href="@rota/exportar?formato=1@(string.IsNullOrWhiteSpace(Model.Busca) ? "" : "&busca=" + Uri.EscapeDataString(Model.Busca))">@Html.Raw(Icons.Get("download")) Exportar</a>
+        @if (podeEditar)
+        {
+            <a class="btn ghost" href="@rota/importar">@Html.Raw(Icons.Get("upload")) Importar</a>
+            <button class="btn primary" type="button" data-open="#modal-catalogo"
+                    data-editar='@Html.Raw(JsonSerializer.Serialize(new { id = "", nome = "", codigo = "", _title = "Novo " + Model.Singular.ToLowerInvariant() }))'>
+                @Html.Raw(Icons.Get("plus")) Novo @Model.Singular.ToLowerInvariant()
+            </button>
+        }
+    </div>
+</div>
+
+<div class="table-wrap">
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Nome</th>
+                @if (Model.TemCodigo) { <th>Código</th> }
+                <th class="actions-col">Ações</th>
+            </tr>
+        </thead>
+        <tbody>
+            @if (Model.Itens.Count == 0)
+            {
+                <tr>
+                    <td colspan="@(Model.TemCodigo ? 3 : 2)">
+                        <div class="empty">
+                            @Html.Raw(Icons.Get("org"))
+                            <strong>Nenhum registro encontrado</strong>
+                            <span>@(string.IsNullOrWhiteSpace(Model.Busca) ? "Cadastre o primeiro registro para começar." : "Tente outro termo de busca.")</span>
+                        </div>
+                    </td>
+                </tr>
+            }
+            @foreach (var item in Model.Itens)
+            {
+                <tr>
+                    <td><span class="cell-main">@item.Nome</span></td>
+                    @if (Model.TemCodigo) { <td>@(item.Codigo ?? "—")</td> }
+                    <td class="actions-col">
+                        @if (podeEditar)
+                        {
+                            <button class="icon-action" type="button" title="Editar" data-open="#modal-catalogo"
+                                    data-editar='@Html.Raw(JsonSerializer.Serialize(new { id = item.Id, nome = item.Nome, codigo = item.Codigo ?? "", _title = "Editar " + Model.Singular.ToLowerInvariant() }))'>
+                                @Html.Raw(Icons.Get("edit"))
+                            </button>
+                            <form method="post" action="@rota/excluir" style="display:inline" data-confirm="Excluir &quot;@item.Nome&quot;?">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="id" value="@item.Id" />
+                                <button class="icon-action danger" type="submit" title="Excluir">@Html.Raw(Icons.Get("trash"))</button>
+                            </form>
+                        }
+                        else
+                        {
+                            <span class="muted small">Somente leitura</span>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@await Html.PartialAsync("_Pager", new PagerVm { Pagina = Model.Pagina, TotalPaginas = Model.TotalPaginas, Total = Model.Total, BaseUrl = rota, Query = q, Texto = Model.Titulo.ToLowerInvariant() })
+
+@if (podeEditar)
+{
+    <div class="modal-backdrop" id="modal-catalogo">
+        <div class="modal">
+            <div class="modal-head">
+                <h2 data-modal-title>Novo @Model.Singular.ToLowerInvariant()</h2>
+                <button class="icon-btn" type="button" data-close aria-label="Fechar">✕</button>
+            </div>
+            <form method="post" action="@rota/salvar">
+                @Html.AntiForgeryToken()
+                <div class="modal-body">
+                    <input type="hidden" name="id" />
+                    <label class="field">
+                        <span>Nome</span>
+                        <input name="nome" required maxlength="120" placeholder="Nome do @Model.Singular.ToLowerInvariant()" />
+                    </label>
+                    @if (Model.TemCodigo)
+                    {
+                        <label class="field">
+                            <span>Código</span>
+                            <input name="codigo" maxlength="50" placeholder="Ex.: CC-100" />
+                        </label>
+                    }
+                </div>
+                <div class="modal-foot">
+                    <button class="btn ghost" type="button" data-close>Cancelar</button>
+                    <button class="btn primary" type="submit">Salvar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+}

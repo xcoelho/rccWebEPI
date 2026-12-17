@@ -1,0 +1,96 @@
+@model MovimentacoesVm
+@inject IDateTimeProvider Dt
+@{
+    var q = new Dictionary<string, string?>
+    {
+        ["armazemId"] = Model.ArmazemId?.ToString(),
+        ["produtoId"] = Model.ProdutoId?.ToString(),
+        ["inicio"] = Model.Inicio?.ToString("yyyy-MM-dd"),
+        ["fim"] = Model.Fim?.ToString("yyyy-MM-dd")
+    };
+    var pager = new PagerVm { Pagina = Model.Pagina, TotalPaginas = Model.TotalPaginas, Total = Model.Total, BaseUrl = "/movimentacoes", Query = q, Texto = "movimentações" };
+    var qs = string.Join("&", q.Where(x => !string.IsNullOrWhiteSpace(x.Value)).Select(x => $"{x.Key}={Uri.EscapeDataString(x.Value!)}"));
+    var qsExport = string.IsNullOrWhiteSpace(qs) ? "" : "&" + qs;
+}
+<div class="toolbar">
+    <form method="get" action="/movimentacoes" class="flex wrap" style="align-items:end">
+        <label class="field" style="min-width:170px">
+            <span>Armazém</span>
+            <select name="armazemId">
+                <option value="">Todos</option>
+                @foreach (var a in Model.OpcoesArmazens)
+                {
+                    <option value="@a.Id" selected="@(Model.ArmazemId == a.Id ? "selected" : null)">@a.Nome</option>
+                }
+            </select>
+        </label>
+        <label class="field" style="min-width:170px">
+            <span>Produto</span>
+            <select name="produtoId">
+                <option value="">Todos</option>
+                @foreach (var p in Model.OpcoesProdutos)
+                {
+                    <option value="@p.Id" selected="@(Model.ProdutoId == p.Id ? "selected" : null)">@p.Nome</option>
+                }
+            </select>
+        </label>
+        <label class="field"><span>Início</span><input type="date" name="inicio" value="@Model.Inicio?.ToString("yyyy-MM-dd")" /></label>
+        <label class="field"><span>Fim</span><input type="date" name="fim" value="@Model.Fim?.ToString("yyyy-MM-dd")" /></label>
+        <button class="btn ghost" type="submit">@Html.Raw(Icons.Get("filter")) Filtrar</button>
+        <a class="btn link" href="/movimentacoes">Limpar</a>
+    </form>
+    <div class="toolbar-actions">
+        <a class="btn ghost" href="/movimentacoes/exportar?formato=1@qsExport">@Html.Raw(Icons.Get("download")) Exportar</a>
+        @if (Model.PodeEditar)
+        {
+            <a class="btn primary" href="/movimentacoes/nova">@Html.Raw(Icons.Get("plus")) Nova movimentação</a>
+        }
+    </div>
+</div>
+
+<div class="table-wrap">
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Data</th>
+                <th>Tipo</th>
+                <th>Produto</th>
+                <th>Armazém</th>
+                <th class="right">Quantidade</th>
+                <th class="right">Saldo</th>
+                <th>Origem</th>
+                <th>Motivo</th>
+            </tr>
+        </thead>
+        <tbody>
+            @if (Model.Itens.Count == 0)
+            {
+                <tr><td colspan="8"><div class="empty">@Html.Raw(Icons.Get("swap"))<strong>Nenhuma movimentação encontrada</strong><span>Entradas, ajustes, transferências e transações aparecem aqui.</span></div></td></tr>
+            }
+            @foreach (var m in Model.Itens)
+            {
+                var badge = m.Tipo switch
+                {
+                    TipoMovimentacao.Entrada or TipoMovimentacao.TransferenciaEntrada or TipoMovimentacao.TrocaEntrada or TipoMovimentacao.Devolucao => "green",
+                    TipoMovimentacao.Ajuste => "amber",
+                    TipoMovimentacao.Estorno => "violet",
+                    _ => "red"
+                };
+                <tr>
+                    <td>@Fmt.DataHora(m.CriadoEmUtc, Dt.TimeZone)</td>
+                    <td><span class="badge @badge">@Fmt.Rotulo(m.Tipo)</span></td>
+                    <td>
+                        <span class="cell-main">@Model.Produtos.GetValueOrDefault(m.ProdutoId, "Produto")</span>
+                        <span class="cell-sub">@Model.Tamanhos.GetValueOrDefault(m.TamanhoId, "—")</span>
+                    </td>
+                    <td>@Model.Armazens.GetValueOrDefault(m.ArmazemId, "—")</td>
+                    <td class="right">@(m.Quantidade >= 0 ? "+" : "")@Fmt.Qtd(m.Quantidade)</td>
+                    <td class="right muted">@Fmt.Qtd(m.QuantidadeAnterior) → @Fmt.Qtd(m.QuantidadePosterior)</td>
+                    <td>@Fmt.Rotulo(m.Origem)</td>
+                    <td class="muted small">@(m.Motivo ?? "—")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+@await Html.PartialAsync("_Pager", pager)

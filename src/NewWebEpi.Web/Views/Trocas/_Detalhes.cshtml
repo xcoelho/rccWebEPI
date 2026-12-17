@@ -1,0 +1,36 @@
+@model Troca
+@inject IDateTimeProvider Dt
+@{
+    var tamanhos = ViewBag.Tamanhos as Dictionary<Guid, string> ?? new();
+}
+<dl class="kv">
+    <dt>Funcionário</dt><dd>@Model.Funcionario?.Nome</dd>
+    <dt>Matrícula</dt><dd class="mono">@Model.Funcionario?.Matricula</dd>
+    <dt>Armazém</dt><dd>@(Model.Armazem?.Nome ?? "—")</dd>
+    <dt>Data</dt><dd>@Fmt.DataHora(Model.DataHora, Dt.TimeZone)</dd>
+    <dt>Status</dt><dd><span class="badge @Fmt.BadgeStatus(Model.Status)">@Fmt.Rotulo(Model.Status)</span></dd>
+    @if (!string.IsNullOrWhiteSpace(Model.Observacao)) { <dt>Observação</dt><dd>@Model.Observacao</dd> }
+</dl>
+<div class="divider"></div>
+<div class="section-title">Itens trocados</div>
+<div class="table-wrap">
+    <table class="table">
+        <thead><tr><th>Devolvido</th><th>Novo</th><th class="right">Quantidade</th></tr></thead>
+        <tbody>
+            @foreach (var i in Model.Itens)
+            {
+                <tr>
+                    <td>
+                        <span class="cell-main">@(i.ProdutoDevolvido?.Nome ?? "—")</span>
+                        <span class="cell-sub">Tamanho: @tamanhos.GetValueOrDefault(i.TamanhoDevolvidoId, "—")</span>
+                    </td>
+                    <td>
+                        <span class="cell-main">@(i.ProdutoNovo?.Nome ?? "—")</span>
+                        <span class="cell-sub">Tamanho: @tamanhos.GetValueOrDefault(i.TamanhoNovoId, "—")</span>
+                    </td>
+                    <td class="right">@Fmt.Qtd(i.Quantidade)</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>

@@ -1,0 +1,115 @@
+@{
+    var armazens = ViewBag.Armazens as List<Armazem> ?? new();
+    var produtos = ViewBag.Produtos as List<Produto> ?? new();
+    var produtosJson = (string)(ViewBag.ProdutosJson ?? "[]");
+    var qtdArmazens = armazens.Count;
+}
+<div class="toolbar">
+    <a class="btn ghost" href="/movimentacoes">@Html.Raw(Icons.Get("back")) Voltar</a>
+</div>
+
+@if (qtdArmazens == 0 || produtos.Count == 0)
+{
+    <div class="alert warn">Cadastre ao menos um armazém e um produto ativo para registrar movimentações.</div>
+}
+else
+{
+    <div class="card" style="max-width:760px">
+        <div class="card-head"><h2>Registrar movimentação de estoque</h2></div>
+        <div class="card-pad">
+            <form method="post" action="/movimentacoes/executar" style="display:grid;gap:16px">
+                @Html.AntiForgeryToken()
+                <div class="form-grid">
+                    <label class="field span-2">
+                        <span>Tipo de movimentação</span>
+                        <select name="tipo" id="tipo-mov">
+                            <option value="entrada">Entrada (abastecimento)</option>
+                            <option value="ajuste">Ajuste de saldo</option>
+                            <option value="transferencia">Transferência entre armazéns</option>
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Armazém de origem / destino</span>
+                        <select name="armazemId" required>
+                            @foreach (var a in armazens)
+                            {
+                                <option value="@a.Id">@a.Nome (@Fmt.Rotulo(a.Tipo))</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field" id="campo-destino">
+                        <span>Armazém de destino</span>
+                        <select name="armazemDestinoId">
+                            <option value="">Selecione…</option>
+                            @foreach (var a in armazens)
+                            {
+                                <option value="@a.Id">@a.Nome (@Fmt.Rotulo(a.Tipo))</option>
+                            }
+                        </select>
+                    </label>
+                </div>
+                <div class="form-grid" data-produto-scope>
+                    <label class="field">
+                        <span>Produto</span>
+                        <select name="produtoId" required data-produto-select>
+                            <option value="">Selecione…</option>
+                            @foreach (var p in produtos)
+                            {
+                                <option value="@p.Id">@p.Nome</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Tamanho</span>
+                        <select name="tamanhoId" required data-tamanho-select>
+                            <option value="">Selecione o produto…</option>
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Certificado</span>
+                        <select name="certificadoId" data-certificado-select>
+                            <option value="">Nenhum</option>
+                        </select>
+                    </label>
+                    <label class="field" id="campo-qtd">
+                        <span>Quantidade</span>
+                        <input name="quantidade" type="number" step="0.0001" min="0.0001" value="1" />
+                    </label>
+                    <label class="field" id="campo-nova">
+                        <span>Nova quantidade (saldo final)</span>
+                        <input name="novaQuantidade" type="number" step="0.0001" min="0" placeholder="0" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Motivo / observação</span>
+                        <input name="motivo" maxlength="300" placeholder="Ex.: carga inicial, ajuste de inventário, reposição" />
+                    </label>
+                </div>
+                <div class="alert">
+                    <span><b>Entrada</b> soma ao saldo; <b>ajuste</b> define o saldo final (exige motivo); <b>transferência</b> move a quantidade entre armazéns. Todas geram movimentações imutáveis.</span>
+                </div>
+                <div class="flex"><button class="btn primary" type="submit">Registrar movimentação</button></div>
+            </form>
+        </div>
+    </div>
+    <script type="application/json" id="produtos-data">@Html.Raw(produtosJson)</script>
+}
+
+@section Scripts {
+    <script>
+        (function () {
+            const tipo = document.getElementById('tipo-mov');
+            if (!tipo) return;
+            function atualizar() {
+                const t = tipo.value;
+                const destino = document.getElementById('campo-destino');
+                const qtd = document.getElementById('campo-qtd');
+                const nova = document.getElementById('campo-nova');
+                if (destino) destino.style.display = t === 'transferencia' ? '' : 'none';
+                if (qtd) qtd.style.display = t === 'ajuste' ? 'none' : '';
+                if (nova) nova.style.display = t === 'ajuste' ? '' : 'none';
+            }
+            tipo.addEventListener('change', atualizar);
+            atualizar();
+        })();
+    </script>
+}

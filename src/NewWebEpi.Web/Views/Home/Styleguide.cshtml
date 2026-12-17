@@ -1,0 +1,75 @@
+@{
+    ViewBag.PageTitle = "Guia de estilos";
+    ViewBag.PageSub = "Componentes do design system (somente Development/Test)";
+    ViewBag.ActiveNav = "styleguide";
+}
+<div class="grid" style="gap:18px">
+    <div class="card card-pad">
+        <div class="section-title mb-1">Botões e badges</div>
+        <div class="flex wrap">
+            <button class="btn primary" type="button">Primário</button>
+            <button class="btn ghost" type="button">Secundário</button>
+            <button class="btn danger" type="button">Perigo</button>
+            <button class="btn link" type="button">Link</button>
+            <button class="btn ghost xs" type="button">Extra pequeno</button>
+            <span class="badge green">Ativo</span>
+            <span class="badge amber">Atenção</span>
+            <span class="badge red">Crítico</span>
+            <span class="badge blue">Info</span>
+            <span class="badge violet">Especial</span>
+            <span class="badge neutral">Neutro</span>
+        </div>
+    </div>
+    <div class="card card-pad">
+        <div class="section-title mb-1">Alertas</div>
+        <div class="grid" style="gap:10px">
+            <div class="alert">Mensagem informativa padrão.</div>
+            <div class="alert success">Operação concluída com sucesso.</div>
+            <div class="alert warn">Atenção: verifique os dados antes de continuar.</div>
+            <div class="alert danger">Erro: não foi possível concluir a operação.</div>
+        </div>
+    </div>
+    <div class="card card-pad">
+        <div class="section-title mb-1">Formulário</div>
+        <div class="form-grid">
+            <label class="field"><span>Campo de texto</span><input placeholder="Digite algo…" /></label>
+            <label class="field"><span>Seleção</span><select><option>Opção A</option><option>Opção B</option></select></label>
+            <label class="field span-2"><span>Área de texto</span><textarea placeholder="Observações…"></textarea></label>
+        </div>
+        <div class="flex wrap mt-2">
+            <label class="check-field"><input type="checkbox" checked /> Checkbox</label>
+            <label class="switch"><input type="checkbox" checked /><span class="track"></span> Switch</label>
+        </div>
+    </div>
+    <div class="card">
+        <div class="card-head"><h2>Tabela</h2><span class="badge neutral">Exemplo</span></div>
+        <div class="table-wrap" style="border:0;border-radius:0">
+            <table class="table">
+                <thead><tr><th>Nome</th><th>Status</th><th class="right">Quantidade</th></tr></thead>
+                <tbody>
+                    <tr><td><span class="cell-main">Capacete de Segurança</span><span class="cell-sub">CA 31.470</span></td><td><span class="badge green">Normal</span></td><td class="right">40</td></tr>
+                    <tr><td><span class="cell-main">Luva de Vaqueta</span><span class="cell-sub">CA 27.894</span></td><td><span class="badge amber">Estoque baixo</span></td><td class="right">5</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+    <div class="card card-pad">
+        <div class="section-title mb-1">Modais, drawers e toasts</div>
+        <div class="flex wrap">
+            <button class="btn ghost" type="button" data-open="#modal-demo">Abrir modal</button>
+            <button class="btn ghost" type="button" data-open="#drawer-demo">Abrir drawer</button>
+        </div>
+    </div>
+</div>
+
+<div class="modal-backdrop" id="modal-demo">
+    <div class="modal">
+        <div class="modal-head"><h2>Modal de exemplo</h2><button class="icon-btn" type="button" data-close aria-label="Fechar">✕</button></div>
+        <div class="modal-body"><p class="muted">Conteúdo do modal com fechamento por botão, clique no fundo ou tecla Esc.</p></div>
+        <div class="modal-foot"><button class="btn ghost" type="button" data-close>Fechar</button></div>
+    </div>
+</div>
+<div class="drawer" id="drawer-demo">
+    <div class="drawer-head"><h2>Drawer de exemplo</h2><button class="icon-btn" type="button" data-close aria-label="Fechar">✕</button></div>
+    <div class="drawer-body"><p class="muted">Painel lateral para detalhes e filtros.</p></div>
+</div>

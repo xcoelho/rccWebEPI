@@ -1,0 +1,138 @@
+@model FichaEditorVm
+@inject ITenantContext Tenant
+@{
+    var m = Model.Modelo;
+    bool podeEditar = ViewBag.PodeEditar;
+    var secoesEl = JsonSerializer.Deserialize<JsonElement>(Model.SecoesJson);
+    var configJson = JsonSerializer.Serialize(new
+    {
+        secoes = secoesEl,
+        empresa = Tenant.NomeEmpresa ?? "Empresa",
+        logoUrl = Tenant.LogoStorageKey != null ? "/arquivos/logo" : null,
+        titulo = m.Titulo,
+        podeEditar,
+        funcionario = new
+        {
+            nome = "João Pedro Silva",
+            matricula = "1001",
+            funcao = "Operador de Máquina",
+            setor = "Produção",
+            centroCusto = "Produção",
+            centroCusto2 = "",
+            dataAdmissao = "10/03/2022",
+            grupo = "Operacionais"
+        }
+    });
+}
+<div class="toolbar">
+    <a class="btn ghost" href="/fichas">@Html.Raw(Icons.Get("back")) Voltar aos modelos</a>
+    <div class="toolbar-actions">
+        <a class="btn ghost" href="/fichas/@m.Id/teste-pdf" target="_blank" rel="noopener">@Html.Raw(Icons.Get("print")) Teste PDF</a>
+    </div>
+</div>
+
+<form id="ficha-form" method="post" action="/fichas/@m.Id/editor" enctype="multipart/form-data">
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="secoesJson" id="secoes-json" value="@Model.SecoesJson" />
+    <div class="ficha-editor">
+        <div class="ficha-left">
+            <div class="ficha-topbar">
+                <strong>@m.Nome</strong>
+                <span class="spacer"></span>
+                @if (podeEditar)
+                {
+                    <button class="btn primary xs" type="submit">@Html.Raw(Icons.Get("check")) Salvar modelo</button>
+                }
+                else
+                {
+                    <span class="badge neutral">Somente leitura</span>
+                }
+            </div>
+
+            <div class="card">
+                <div class="card-head"><h2>Configurações do modelo</h2></div>
+                <div class="card-pad">
+                    <div class="form-grid">
+                        <label class="field span-2">
+                            <span>Nome do modelo</span>
+                            <input name="nome" value="@m.Nome" required maxlength="120" disabled="@(!podeEditar)" />
+                        </label>
+                        <label class="field span-2">
+                            <span>Título exibido no cabeçalho</span>
+                            <input name="titulo" value="@m.Titulo" required maxlength="150" disabled="@(!podeEditar)" />
+                        </label>
+                        <label class="field">
+                            <span>Papel</span>
+                            <select name="pagina" disabled="@(!podeEditar)">
+                                <option value="A4" selected="@(m.Pagina == "A4" ? "selected" : null)">A4</option>
+                                <option value="Letter" selected="@(m.Pagina == "Letter" ? "selected" : null)">Letter</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Orientação</span>
+                            <select name="orientacao" disabled="@(!podeEditar)">
+                                <option value="Portrait" selected="@(m.Orientacao == "Portrait" ? "selected" : null)">Retrato</option>
+                                <option value="Landscape" selected="@(m.Orientacao == "Landscape" ? "selected" : null)">Paisagem</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Fonte</span>
+                            <select name="fonte" disabled="@(!podeEditar)">
+                                @foreach (var fonte in new[] { "Arial", "Helvetica", "Times New Roman", "Courier New", "Georgia", "Verdana", "Tahoma" })
+                                {
+                                    <option value="@fonte" selected="@(m.Fonte == fonte ? "selected" : null)">@fonte</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Logotipo (PNG/JPG, opcional)</span>
+                            <input type="file" name="logo" accept=".png,.jpg,.jpeg" disabled="@(!podeEditar)" />
+                        </label>
+                        <label class="field">
+                            <span>Cor primária</span>
+                            <input type="color" name="corPrimaria" value="@m.CorPrimaria" style="height:40px;padding:3px" disabled="@(!podeEditar)" />
+                        </label>
+                        <label class="field">
+                            <span>Cor secundária</span>
+                            <input type="color" name="corSecundaria" value="@m.CorSecundaria" style="height:40px;padding:3px" disabled="@(!podeEditar)" />
+                        </label>
+                        <label class="field"><span>Margem superior</span><input name="margemSuperior" type="number" min="0" max="150" value="@m.MargemSuperior" disabled="@(!podeEditar)" /></label>
+                        <label class="field"><span>Margem inferior</span><input name="margemInferior" type="number" min="0" max="150" value="@m.MargemInferior" disabled="@(!podeEditar)" /></label>
+                        <label class="field"><span>Margem lateral</span><input name="margemLateral" type="number" min="0" max="150" value="@m.MargemLateral" disabled="@(!podeEditar)" /></label>
+                    </div>
+                </div>
+            </div>
+
+            <div class="ficha-topbar">
+                <strong>Seções do modelo</strong>
+                <span class="spacer"></span>
+                @if (podeEditar)
+                {
+                    <select class="input" id="add-tipo" style="width:auto" aria-label="Tipo de seção">
+                        <option value="1">Cabeçalho</option>
+                        <option value="2">Dados do funcionário</option>
+                        <option value="3">Quebra de página</option>
+                        <option value="4">Texto livre</option>
+                        <option value="5">Tabela de transações</option>
+                        <option value="6">Assinatura</option>
+                    </select>
+                    <button class="btn ghost xs" type="button" id="add-secao">@Html.Raw(Icons.Get("plus")) Adicionar seção</button>
+                }
+            </div>
+            <div id="secoes-container" class="ficha-left"></div>
+        </div>
+
+        <div class="preview-pane">
+            <div class="preview-wrap">
+                <div id="ficha-preview" class="preview-sheet"></div>
+            </div>
+            <div class="muted small">Pré-visualização aproximada dos dados de exemplo. O PDF final é gerado pelo servidor com os dados reais do funcionário.</div>
+        </div>
+    </div>
+</form>
+
+<script type="application/json" id="ficha-config">@Html.Raw(configJson)</script>
+
+@section Scripts {
+    <script src="/js/ficha-editor.js"></script>
+}

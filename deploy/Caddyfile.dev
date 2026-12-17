@@ -1,0 +1,11 @@
+# Dev: HTTP puro (sem ACME). Tenants: empresa-a.localhost / empresa-b.localhost.
+http://localhost, http://*.localhost {
+	encode zstd gzip
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options SAMEORIGIN
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+	reverse_proxy web:8080
+}

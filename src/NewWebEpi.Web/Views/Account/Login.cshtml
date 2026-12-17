@@ -1,0 +1,39 @@
+@model LoginVm
+@inject IWebHostEnvironment Env
+@inject ITenantContext Tenant
+@{
+    Layout = "_AuthLayout";
+    ViewBag.PageTitle = "Entrar";
+}
+<div class="login-form-head">
+    <div class="eyebrow">@(Tenant.NomeEmpresa ?? "Gestão de EPI")</div>
+    <h2>Acessar o sistema</h2>
+    <p>Informe seu usuário e senha para continuar.</p>
+</div>
+@if (!string.IsNullOrEmpty(Model.Erro))
+{
+    <div class="alert danger">@Html.Raw(Icons.Get("alert")) <span>@Model.Erro</span></div>
+}
+<form class="auth-form" method="post" action="/entrar">
+    @Html.AntiForgeryToken()
+    <input type="hidden" asp-for="ReturnUrl" />
+    <label class="field">
+        <span>Usuário ou e-mail</span>
+        <input asp-for="Usuario" autocomplete="username" autofocus placeholder="admin" />
+    </label>
+    <label class="field">
+        <span>Senha</span>
+        <input asp-for="Senha" type="password" autocomplete="current-password" placeholder="••••••••" />
+    </label>
+    <label class="check-field">
+        <input asp-for="Lembrar" type="checkbox" /> Manter conectado neste dispositivo
+    </label>
+    <button class="btn primary block" type="submit">Entrar</button>
+</form>
+<div class="flex-between">
+    <a class="login-help" href="/esqueci-senha">Esqueci minha senha</a>
+</div>
+@if (Env.IsDevelopment())
+{
+    <div class="demo-hint login-help"><b>Demonstração:</b> admin / Admin@2026! · supervisora / Super@2026!</div>
+}

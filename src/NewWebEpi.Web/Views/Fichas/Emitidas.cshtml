@@ -1,0 +1,75 @@
+@model FichasEmitidasVm
+@inject IDateTimeProvider Dt
+@{
+    var funcionarios = ViewBag.Funcionarios as List<Funcionario> ?? new();
+    var filtro = ViewBag.Filtro;
+    Guid? funcionarioId = filtro?.funcionarioId;
+    Guid? modeloId = filtro?.modeloId;
+    DateOnly? inicio = filtro?.inicio;
+    DateOnly? fim = filtro?.fim;
+    var q = new Dictionary<string, string?>
+    {
+        ["funcionarioId"] = funcionarioId?.ToString(),
+        ["modeloId"] = modeloId?.ToString(),
+        ["inicio"] = inicio?.ToString("yyyy-MM-dd"),
+        ["fim"] = fim?.ToString("yyyy-MM-dd")
+    };
+    var pager = new PagerVm { Pagina = Model.Pagina, TotalPaginas = Model.TotalPaginas, Total = Model.Total, BaseUrl = "/fichas/emitidas", Query = q, Texto = "fichas" };
+}
+<div class="toolbar">
+    <a class="btn ghost" href="/fichas">@Html.Raw(Icons.Get("back")) Voltar</a>
+    <div class="toolbar-actions">
+        <a class="btn ghost" href="/fichas/emitir">@Html.Raw(Icons.Get("print")) Emitir ficha</a>
+        <a class="btn ghost" href="/fichas/lote">Fichas em lote</a>
+    </div>
+</div>
+
+<div class="toolbar">
+    <form method="get" action="/fichas/emitidas" class="flex wrap" style="align-items:end">
+        <select class="input" name="funcionarioId" data-auto-submit style="max-width:230px">
+            <option value="">Todos os funcionários</option>
+            @foreach (var f in funcionarios)
+            {
+                <option value="@f.Id" selected="@(funcionarioId == f.Id ? "selected" : null)">@f.Nome (@f.Matricula)</option>
+            }
+        </select>
+        <select class="input" name="modeloId" data-auto-submit style="max-width:200px">
+            <option value="">Todos os modelos</option>
+            @foreach (var kv in Model.Modelos)
+            {
+                <option value="@kv.Key" selected="@(modeloId == kv.Key ? "selected" : null)">@kv.Value</option>
+            }
+        </select>
+        <label class="field"><span>Início</span><input type="date" name="inicio" value="@inicio?.ToString("yyyy-MM-dd")" /></label>
+        <label class="field"><span>Fim</span><input type="date" name="fim" value="@fim?.ToString("yyyy-MM-dd")" /></label>
+        <button class="btn ghost" type="submit">@Html.Raw(Icons.Get("filter")) Filtrar</button>
+        <a class="btn link" href="/fichas/emitidas">Limpar</a>
+    </form>
+</div>
+
+<div class="table-wrap">
+    <table class="table">
+        <thead><tr><th>Emitida em</th><th>Funcionário</th><th>Modelo</th><th>Código de verificação</th><th>Hash</th><th class="actions-col">Ações</th></tr></thead>
+        <tbody>
+            @if (Model.Itens.Count == 0)
+            {
+                <tr><td colspan="6"><div class="empty">@Html.Raw(Icons.Get("file"))<strong>Nenhuma ficha emitida</strong><span>Emita uma ficha individual ou em lote.</span></div></td></tr>
+            }
+            @foreach (var e in Model.Itens)
+            {
+                <tr>
+                    <td>@Fmt.DataHora(e.EmitidoEmUtc, Dt.TimeZone)</td>
+                    <td><span class="cell-main">@(e.Funcionario?.Nome ?? "—")</span><span class="cell-sub mono">@(e.Funcionario?.Matricula)</span></td>
+                    <td>@Model.Modelos.GetValueOrDefault(e.ModeloId, "—")</td>
+                    <td class="mono">@e.CodigoVerificacao</td>
+                    <td class="mono muted" title="@e.HashSha256">@(e.HashSha256.Length > 12 ? e.HashSha256[..12] + "…" : e.HashSha256)</td>
+                    <td class="actions-col">
+                        <a class="btn ghost xs" href="/fichas/download/@e.Id">@Html.Raw(Icons.Get("download")) Baixar PDF</a>
+                        <a class="btn link xs" href="/fichas/verificar/@e.CodigoVerificacao" target="_blank" rel="noopener">Verificar</a>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+@await Html.PartialAsync("_Pager", pager)

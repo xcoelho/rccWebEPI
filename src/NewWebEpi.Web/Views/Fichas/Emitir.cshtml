@@ -1,0 +1,84 @@
+@inject IDateTimeProvider Dt
+@{
+    var funcionarios = ViewBag.Funcionarios as List<Funcionario> ?? new();
+    var modelos = ViewBag.Modelos as List<ModeloFicha> ?? new();
+    var emitidas = ViewBag.Emitidas as List<FichaEmitida> ?? new();
+    var padrao = modelos.FirstOrDefault(m => m.Padrao) ?? modelos.FirstOrDefault();
+}
+<div class="toolbar">
+    <a class="btn ghost" href="/fichas">@Html.Raw(Icons.Get("back")) Voltar</a>
+    <div class="toolbar-actions">
+        <a class="btn ghost" href="/fichas/lote">Fichas em lote</a>
+        <a class="btn ghost" href="/fichas/emitidas">Fichas emitidas</a>
+    </div>
+</div>
+
+<div class="grid grid-2-1">
+    <div class="card">
+        <div class="card-head"><h2>Emitir ficha de controle de EPI</h2></div>
+        <div class="card-pad">
+            @if (funcionarios.Count == 0 || modelos.Count == 0)
+            {
+                <div class="alert warn">Cadastre ao menos um funcionário ativo e um modelo de ficha para emitir.</div>
+            }
+            else
+            {
+                <form method="post" action="/fichas/emitir" style="display:grid;gap:14px">
+                    @Html.AntiForgeryToken()
+                    <div class="form-grid">
+                        <label class="field span-2">
+                            <span>Funcionário</span>
+                            <select name="funcionarioId" required>
+                                <option value="">Selecione…</option>
+                                @foreach (var f in funcionarios)
+                                {
+                                    <option value="@f.Id">@f.Nome (@f.Matricula)</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field span-2">
+                            <span>Modelo</span>
+                            <select name="modeloId">
+                                @foreach (var m in modelos)
+                                {
+                                    <option value="@m.Id" selected="@(padrao != null && padrao.Id == m.Id ? "selected" : null)">@m.Nome@(m.Padrao ? " (padrão)" : "")</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field"><span>Período inicial (opcional)</span><input type="date" name="inicio" /></label>
+                        <label class="field"><span>Período final (opcional)</span><input type="date" name="fim" /></label>
+                    </div>
+                    <label class="check-field"><input type="checkbox" name="baixar" value="true" /> Baixar como arquivo (nome com matrícula)</label>
+                    <div class="flex">
+                        <button class="btn primary" type="submit">@Html.Raw(Icons.Get("print")) Gerar PDF da ficha</button>
+                    </div>
+                    <p class="muted small">A ficha gera um código de verificação e QR Code que aponta para a página pública de verificação. Toda emissão fica registrada em Fichas Emitidas.</p>
+                </form>
+            }
+        </div>
+    </div>
+    <div class="card">
+        <div class="card-head"><h2>Últimas fichas emitidas</h2></div>
+        <div class="card-pad">
+            @if (emitidas.Count == 0)
+            {
+                <p class="muted small">Nenhuma ficha emitida ainda.</p>
+            }
+            else
+            {
+                <div style="display:grid;gap:8px">
+                    @foreach (var e in emitidas)
+                    {
+                        <div class="list-row">
+                            <div>
+                                <strong>@(e.Funcionario?.Nome ?? "—")</strong>
+                                <div class="muted small">@Fmt.DataHora(e.EmitidoEmUtc, Dt.TimeZone) · <span class="mono">@e.CodigoVerificacao</span></div>
+                            </div>
+                            <a class="btn ghost xs" href="/fichas/download/@e.Id">PDF</a>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+</div>

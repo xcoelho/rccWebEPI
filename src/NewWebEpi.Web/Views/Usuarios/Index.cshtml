@@ -1,0 +1,167 @@
+@model UsuariosVm
+@{
+    bool podeEditar = Model.PodeEditar;
+    string LoginDe(ApplicationUser u) => string.IsNullOrEmpty(u.UserName) ? "" : u.UserName.Split(':').Last();
+}
+<div class="toolbar">
+    <div class="legend-inline">
+        <span>Usuários web da empresa. Novos usuários recebem convite por e-mail para definir a senha.</span>
+    </div>
+    <div class="toolbar-actions">
+        @if (podeEditar)
+        {
+            <button class="btn primary" type="button" data-open="#modal-usuario">@Html.Raw(Icons.Get("plus")) Novo usuário</button>
+        }
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(Model.LinkDev))
+{
+    <div class="alert success mb-3" style="align-items:center;flex-wrap:wrap">
+        <span><strong>Link de desenvolvimento (E-mail:ExposeDevLinks):</strong></span>
+        <code id="link-dev" class="mono" style="word-break:break-all">@Model.LinkDev</code>
+        <button class="btn ghost xs" type="button" data-copy="#link-dev">@Html.Raw(Icons.Get("copy")) Copiar</button>
+    </div>
+}
+
+<div class="table-wrap">
+    <table class="table">
+        <thead>
+            <tr><th>Usuário</th><th>Login</th><th>Nível de acesso</th><th>Funcionário vinculado</th><th>2FA</th><th>Status</th><th class="actions-col">Ações</th></tr>
+        </thead>
+        <tbody>
+            @if (Model.Usuarios.Count == 0)
+            {
+                <tr><td colspan="7"><div class="empty">@Html.Raw(Icons.Get("users"))<strong>Nenhum usuário web</strong><span>Crie o primeiro usuário para acessar o sistema.</span></div></td></tr>
+            }
+            @foreach (var u in Model.Usuarios)
+            {
+                var editavel = new
+                {
+                    _action = "/usuarios/atualizar",
+                    _title = "Editar usuário",
+                    id = u.Id.ToString(),
+                    nome = u.NomeExibicao,
+                    nivelId = u.NivelAcessoId?.ToString() ?? "",
+                    funcionarioId = u.FuncionarioId?.ToString() ?? "",
+                    requer2fa = u.Requer2FA
+                };
+                <tr>
+                    <td>
+                        <span class="cell-main">@u.NomeExibicao</span>
+                        <span class="cell-sub">@u.Email</span>
+                    </td>
+                    <td class="mono">@LoginDe(u)</td>
+                    <td>@(u.NivelAcessoId.HasValue ? Model.Niveis.GetValueOrDefault(u.NivelAcessoId.Value, "—") : "—")</td>
+                    <td>@(u.FuncionarioId.HasValue ? Model.Funcionarios.FirstOrDefault(f => f.Id == u.FuncionarioId)?.Nome ?? "—" : "—")</td>
+                    <td>@(u.Requer2FA ? "Ativo" : "—")</td>
+                    <td><span class="badge @(u.Ativo ? "green" : "neutral")">@(u.Ativo ? "Ativo" : "Inativo")</span></td>
+                    <td class="actions-col">
+                        @if (podeEditar)
+                        {
+                            <div class="flex wrap gap-sm">
+                                <button class="btn ghost xs" type="button" data-editar="@JsonSerializer.Serialize(editavel)" data-open="#modal-usuario">@Html.Raw(Icons.Get("edit")) Editar</button>
+                                <form method="post" action="/usuarios/alternarativo" data-confirm="@(u.Ativo ? "Desativar" : "Ativar") o usuário @u.NomeExibicao?">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="id" value="@u.Id" />
+                                    <button class="btn ghost xs" type="submit">@(u.Ativo ? "Desativar" : "Ativar")</button>
+                                </form>
+                                <form method="post" action="/usuarios/redefinirsenha">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="id" value="@u.Id" />
+                                    <button class="btn ghost xs" type="submit" title="Gera link de redefinição e envia por e-mail">Redefinir senha</button>
+                                </form>
+                                <form method="post" action="/usuarios/reenviarconvite">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="id" value="@u.Id" />
+                                    <button class="btn ghost xs" type="submit">Reenviar convite</button>
+                                </form>
+                            </div>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@if (podeEditar)
+{
+    <div class="modal-backdrop" id="modal-usuario">
+        <div class="modal" style="max-width:720px">
+            <div class="modal-head">
+                <h2 data-modal-title>Novo usuário</h2>
+                <button class="icon-btn" type="button" data-close aria-label="Fechar">✕</button>
+            </div>
+            <form id="form-usuario" method="post" action="/usuarios/criar">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" value="" />
+                <div class="modal-body" style="display:grid;gap:12px">
+                    <div class="form-grid">
+                        <label class="field span-2">
+                            <span>Nome *</span>
+                            <input name="nome" required maxlength="150" />
+                        </label>
+                        <label class="field">
+                            <span>E-mail *</span>
+                            <input name="email" type="email" maxlength="150" />
+                        </label>
+                        <label class="field">
+                            <span>Login *</span>
+                            <input name="login" maxlength="30" placeholder="letras, números, . _ -" autocomplete="off" />
+                        </label>
+                        <label class="field">
+                            <span>Nível de acesso *</span>
+                            <select name="nivelId" required>
+                                <option value="">Selecione…</option>
+                                @foreach (var n in Model.NiveisLista)
+                                {
+                                    <option value="@n.Id">@n.Nome</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Funcionário vinculado (opcional)</span>
+                            <select name="funcionarioId">
+                                <option value="">Nenhum</option>
+                                @foreach (var f in Model.Funcionarios)
+                                {
+                                    <option value="@f.Id">@f.Nome (@f.Matricula)</option>
+                                }
+                            </select>
+                        </label>
+                    </div>
+                    <input type="hidden" name="enviarConvite" value="false" />
+                    <div class="flex wrap">
+                        <label class="check-field"><input type="checkbox" name="requer2fa" value="true" /> Exigir autenticação em dois fatores (2FA)</label>
+                        <label class="check-field"><input type="checkbox" name="enviarConvite" value="true" checked /> Enviar convite por e-mail</label>
+                    </div>
+                    <p class="muted small">Ao editar, e-mail e login não são alterados. Use "Redefinir senha" ou "Reenviar convite" para gerar novos links de acesso.</p>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn ghost" type="button" data-close>Cancelar</button>
+                    <button class="btn primary" type="submit">Salvar usuário</button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+
+@section Scripts {
+    <script>
+        (function () {
+            var modal = document.getElementById('modal-usuario');
+            var form = document.getElementById('form-usuario');
+            if (!modal || !form) return;
+            document.addEventListener('click', function (e) {
+                var abrir = e.target.closest('[data-open="#modal-usuario"]');
+                if (!abrir || abrir.hasAttribute('data-editar')) return;
+                form.reset();
+                form.setAttribute('action', '/usuarios/criar');
+                form.querySelector('[name="id"]').value = '';
+                var t = modal.querySelector('[data-modal-title]');
+                if (t) t.textContent = 'Novo usuário';
+            });
+        })();
+    </script>
+}

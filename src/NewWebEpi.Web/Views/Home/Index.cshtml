@@ -1,0 +1,116 @@
+@model DashboardVm
+@inject PermissionService Perm
+@{
+    var podeRetirada = await Perm.PodeEditarAsync("retiradas");
+    var podeDevolucao = await Perm.PodeEditarAsync("devolucoes");
+    var podeTroca = await Perm.PodeEditarAsync("trocas");
+    var podeFicha = await Perm.PodeVerAsync("modelos_ficha") || await Perm.PodeVerAsync("funcionarios");
+    var diasJson = JsonSerializer.Serialize(Model.Dias);
+    var retJson = JsonSerializer.Serialize(Model.RetiradasPorDia);
+    var topNomes = JsonSerializer.Serialize(Model.TopProdutos);
+    var topQtds = JsonSerializer.Serialize(Model.TopQuantidades);
+}
+<div class="toolbar">
+    <div class="legend-inline">
+        <span><span class="badge green">Entregues</span> @Model.Sucesso</span>
+        <span><span class="badge red">Canceladas</span> @Model.Falha</span>
+    </div>
+    <div class="toolbar-actions">
+        @if (podeRetirada) { <a class="btn primary" href="/retiradas/nova">@Html.Raw(Icons.Get("plus")) Nova retirada</a> }
+        @if (podeDevolucao) { <a class="btn ghost" href="/devolucoes/nova">Nova devolução</a> }
+        @if (podeTroca) { <a class="btn ghost" href="/trocas/nova">Nova troca</a> }
+        @if (podeFicha) { <a class="btn ghost" href="/fichas/emitir">@Html.Raw(Icons.Get("file")) Emitir ficha</a> }
+    </div>
+</div>
+
+<div class="kpis kpis-6">
+    <div class="card kpi kpi-ok"><span class="kpi-label">Retiradas hoje</span><span class="kpi-valor">@Model.RetiradasHoje</span><span class="kpi-sub">entregas registradas hoje</span></div>
+    <div class="card kpi"><span class="kpi-label">Retiradas na semana</span><span class="kpi-valor">@Model.RetiradasSemana</span><span class="kpi-sub">desde segunda-feira</span></div>
+    <div class="card kpi"><span class="kpi-label">Retiradas no mês</span><span class="kpi-valor">@Model.RetiradasMes</span><span class="kpi-sub">mês corrente</span></div>
+    <div class="card kpi"><span class="kpi-label">Funcionários ativos</span><span class="kpi-valor">@Model.Funcionarios</span><span class="kpi-sub">disponíveis para retirada</span></div>
+    <div class="card kpi"><span class="kpi-label">Produtos</span><span class="kpi-valor">@Model.Produtos</span><span class="kpi-sub">no catálogo de EPI</span></div>
+    <div class="card kpi"><span class="kpi-label">Máquinas</span><span class="kpi-valor">@Model.Maquinas</span><span class="kpi-sub">dispositivos cadastrados</span></div>
+</div>
+
+<div class="grid grid-2-1">
+    <div class="card">
+        <div class="card-head">
+            <h2>Retiradas nos últimos 10 dias</h2>
+            <span class="muted small">entregas por dia</span>
+        </div>
+        <div class="chart-box"><canvas id="chart-retiradas" height="220"></canvas></div>
+    </div>
+    <div class="card">
+        <div class="card-head">
+            <h2>Produtos mais retirados</h2>
+            <span class="muted small">top 5</span>
+        </div>
+        <div class="card-pad">
+            @if (Model.TopProdutos.Count == 0)
+            {
+                <div class="empty">@Html.Raw(Icons.Get("box"))<strong>Sem retiradas ainda</strong><span>Os produtos mais retirados aparecerão aqui.</span></div>
+            }
+            else
+            {
+                <div class="chart-box" style="height:240px"><canvas id="chart-produtos"></canvas></div>
+            }
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script src="/lib/chart.umd.min.js"></script>
+    <script>
+        (function () {
+            if (!window.Chart) return;
+            const css = getComputedStyle(document.documentElement);
+            const verde = css.getPropertyValue('--green').trim() || '#8dff4d';
+            const azul = css.getPropertyValue('--blue').trim() || '#38bdf8';
+            const grade = css.getPropertyValue('--chart-grid').trim() || 'rgba(148,180,214,.09)';
+            const texto = css.getPropertyValue('--muted').trim() || '#8ba3bd';
+            const dias = @Html.Raw(diasJson);
+            const retiradas = @Html.Raw(retJson);
+            const ctx1 = document.getElementById('chart-retiradas');
+            if (ctx1) {
+                new Chart(ctx1, {
+                    type: 'line',
+                    data: {
+                        labels: dias,
+                        datasets: [{
+                            label: 'Retiradas', data: retiradas, borderColor: verde, backgroundColor: 'rgba(95,217,31,.14)',
+                            fill: true, tension: .35, pointRadius: 3, pointBackgroundColor: verde, borderWidth: 2
+                        }]
+                    },
+                    options: {
+                        responsive: true, maintainAspectRatio: false,
+                        plugins: { legend: { display: false } },
+                        scales: {
+                            x: { grid: { color: grade }, ticks: { color: texto } },
+                            y: { beginAtZero: true, ticks: { precision: 0, color: texto }, grid: { color: grade } }
+                        }
+                    }
+                });
+            }
+            const topNomes = @Html.Raw(topNomes);
+            const topQtds = @Html.Raw(topQtds);
+            const ctx2 = document.getElementById('chart-produtos');
+            if (ctx2 && topNomes.length) {
+                new Chart(ctx2, {
+                    type: 'bar',
+                    data: {
+                        labels: topNomes,
+                        datasets: [{ label: 'Quantidade', data: topQtds, backgroundColor: azul, borderRadius: 6, barThickness: 18 }]
+                    },
+                    options: {
+                        indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+                        plugins: { legend: { display: false } },
+                        scales: {
+                            x: { beginAtZero: true, ticks: { precision: 0, color: texto }, grid: { color: grade } },
+                            y: { ticks: { color: texto }, grid: { display: false } }
+                        }
+                    }
+                });
+            }
+        })();
+    </script>
+}

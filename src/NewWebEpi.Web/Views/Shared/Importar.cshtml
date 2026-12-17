@@ -1,0 +1,89 @@
+@model ImportarVm
+@{
+    ViewBag.PageTitle = Model.Titulo;
+    ViewBag.PageSub = "Importe registros via CSV ou XLSX com validação antes de gravar";
+    ViewBag.ActiveNav = "";
+}
+<div class="toolbar">
+    <a class="btn ghost" href="@Model.VoltarUrl">@Html.Raw(Icons.Get("back")) Voltar</a>
+    <div class="toolbar-actions">
+        <a class="btn ghost" href="@Model.ModeloUrl">@Html.Raw(Icons.Get("download")) Baixar modelo XLSX</a>
+    </div>
+</div>
+
+<div class="grid grid-2-1">
+    <div class="card">
+        <div class="card-head"><h2>Enviar arquivo</h2></div>
+        <div class="card-pad">
+            @if (!string.IsNullOrEmpty(Model.Erro))
+            {
+                <div class="alert danger mb-2">@Html.Raw(Icons.Get("alert")) <span>@Model.Erro</span></div>
+            }
+            <form method="post" action="@Model.AcaoUrl" enctype="multipart/form-data" style="display:grid;gap:14px">
+                @Html.AntiForgeryToken()
+                <div class="field">
+                    <span>Arquivo (.csv ou .xlsx, até 10 MB)</span>
+                    <input type="file" name="arquivo" accept=".csv,.xlsx" required />
+                    @if (!string.IsNullOrEmpty(Model.NomeArquivo)) { <span class="field-hint">Arquivo enviado: @Model.NomeArquivo</span> }
+                </div>
+                <div class="field">
+                    <span>Modo de importação</span>
+                    <select name="modo">
+                        <option value="criar" selected="@(Model.Modo == "criar" ? "selected" : null)">Criar apenas novos registros</option>
+                        <option value="atualizar" selected="@(Model.Modo == "atualizar" ? "selected" : null)">Atualizar registros existentes</option>
+                        <option value="criar_atualizar" selected="@(Model.Modo == "criar_atualizar" ? "selected" : null)">Criar e atualizar</option>
+                    </select>
+                </div>
+                <label class="check-field"><input type="checkbox" name="simular" value="true" /> Simular (valida sem gravar)</label>
+                <div class="flex">
+                    <button class="btn primary" type="submit">@Html.Raw(Icons.Get("upload")) Importar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    <div class="card">
+        <div class="card-head"><h2>Como funciona</h2></div>
+        <div class="card-pad" style="display:grid;gap:10px">
+            <p class="muted small">1. Baixe o modelo XLSX e preencha uma linha por registro.</p>
+            <p class="muted small">2. Envie o arquivo. Todas as linhas são validadas em uma transação.</p>
+            <p class="muted small">3. Se houver qualquer erro, nada é gravado e os erros são listados por linha.</p>
+            <p class="muted small">4. Use a simulação para conferir o resultado antes de gravar.</p>
+        </div>
+    </div>
+</div>
+
+@if (Model.Resultado != null)
+{
+    var r = Model.Resultado;
+    <div class="card mt-2">
+        <div class="card-head">
+            <h2>Resultado @(r.Simulado ? "da simulação" : "da importação")</h2>
+            <span class="badge @(r.Ok ? "green" : "red")">@(r.Ok ? "Sem erros" : $"{r.Erros.Count} erro(s)")</span>
+        </div>
+        <div class="card-pad">
+            <div class="stat-inline mb-2">
+                <div class="stat-mini"><span class="muted small">Linhas lidas</span><strong>@r.TotalLinhas</strong></div>
+                <div class="stat-mini"><span class="muted small">Criados</span><strong>@r.Criados</strong></div>
+                <div class="stat-mini"><span class="muted small">Atualizados</span><strong>@r.Atualizados</strong></div>
+            </div>
+            @if (r.Simulado)
+            {
+                <div class="alert mb-2">Simulação concluída: nenhum registro foi gravado.</div>
+            }
+            @if (r.Erros.Count > 0)
+            {
+                <div class="table-wrap">
+                    <table class="table">
+                        <thead><tr><th>Linha</th><th>Erro</th></tr></thead>
+                        <tbody>
+                            @foreach (var e in r.Erros)
+                            {
+                                <tr><td>@e.Linha</td><td>@e.Mensagem</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+}

@@ -1,0 +1,80 @@
+@model List<Treinamento>
+@{
+    int pagina = ViewBag.Pagina;
+    int totalPaginas = ViewBag.TotalPaginas;
+    int total = ViewBag.Total;
+    string? busca = ViewBag.Busca;
+    bool podeEditar = ViewBag.PodeEditar;
+    var regs = ViewBag.RegistrosPorTreinamento as Dictionary<Guid, int> ?? new();
+    var pager = new PagerVm { Pagina = pagina, TotalPaginas = totalPaginas, Total = total, BaseUrl = "/treinamentos", Query = new Dictionary<string, string?> { ["busca"] = busca }, Texto = "treinamentos" };
+}
+<div class="toolbar">
+    <form class="search-box" method="get" action="/treinamentos">
+        <input class="input" type="search" name="busca" value="@busca" placeholder="Buscar treinamentos…" />
+        <button class="btn ghost" type="submit">@Html.Raw(Icons.Get("search")) Buscar</button>
+        @if (!string.IsNullOrWhiteSpace(busca)) { <a class="btn link" href="/treinamentos">Limpar</a> }
+    </form>
+    <div class="toolbar-actions">
+        <a class="btn ghost" href="/relatorios/registros-treinamento">@Html.Raw(Icons.Get("chart")) Registros</a>
+        @if (podeEditar)
+        {
+            <button class="btn primary" type="button" data-open="#modal-treinamento">@Html.Raw(Icons.Get("plus")) Novo treinamento</button>
+        }
+    </div>
+</div>
+
+<div class="table-wrap">
+    <table class="table">
+        <thead><tr><th>Treinamento</th><th>PDFs</th><th>Vídeos</th><th class="right">Registros</th><th class="actions-col">Ações</th></tr></thead>
+        <tbody>
+            @if (Model.Count == 0)
+            {
+                <tr><td colspan="5"><div class="empty">@Html.Raw(Icons.Get("file"))<strong>Nenhum treinamento cadastrado</strong><span>Cadastre materiais de treinamento e acompanhe os registros.</span></div></td></tr>
+            }
+            @foreach (var t in Model)
+            {
+                <tr>
+                    <td>
+                        <a class="cell-main" href="/treinamentos/detalhe/@t.Id">@t.Nome</a>
+                        @if (!string.IsNullOrWhiteSpace(t.Descricao)) { <span class="cell-sub">@t.Descricao</span> }
+                    </td>
+                    <td>@t.Arquivos.Count</td>
+                    <td>@t.Videos.Count</td>
+                    <td class="right">@regs.GetValueOrDefault(t.Id, 0)</td>
+                    <td class="actions-col">
+                        <a class="icon-action" href="/treinamentos/detalhe/@t.Id" title="Abrir">@Html.Raw(Icons.Get("eye"))</a>
+                        @if (podeEditar)
+                        {
+                            <form method="post" action="/treinamentos/excluir" style="display:inline" data-confirm="Excluir o treinamento &quot;@t.Nome&quot;?">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="id" value="@t.Id" />
+                                <button class="icon-action danger" type="submit" title="Excluir">@Html.Raw(Icons.Get("trash"))</button>
+                            </form>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+@await Html.PartialAsync("_Pager", pager)
+
+@if (podeEditar)
+{
+    <div class="modal-backdrop" id="modal-treinamento">
+        <div class="modal">
+            <div class="modal-head"><h2>Novo treinamento</h2><button class="icon-btn" type="button" data-close aria-label="Fechar">✕</button></div>
+            <form method="post" action="/treinamentos/criar">
+                @Html.AntiForgeryToken()
+                <div class="modal-body">
+                    <label class="field"><span>Nome</span><input name="nome" required maxlength="150" placeholder="Ex.: Uso Correto de EPI" /></label>
+                    <label class="field"><span>Descrição (opcional)</span><textarea name="descricao" maxlength="1000" placeholder="Objetivo e conteúdo do treinamento"></textarea></label>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn ghost" type="button" data-close>Cancelar</button>
+                    <button class="btn primary" type="submit">Criar treinamento</button>
+                </div>
+            </form>
+        </div>
+    </div>
+}

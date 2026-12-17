@@ -1,0 +1,123 @@
+@model List<Empresa>
+@inject IDateTimeProvider Dt
+@{
+    Layout = "_AdminLayout";
+    ViewBag.PageTitle = "Empresas";
+    ViewBag.PageSub = "Onboarding e gestão das empresas (tenants)";
+    ViewBag.ActiveNav = "admin";
+    var funcs = ViewBag.Funcionarios as Dictionary<Guid, int> ?? new();
+    var users = ViewBag.Usuarios as Dictionary<Guid, int> ?? new();
+    var senha = ViewBag.SenhaProvisoria as string;
+    var host = Context.Request.Host.Value;
+    var baseHost = host.StartsWith("admin.", StringComparison.OrdinalIgnoreCase) ? host[6..] : host;
+}
+@if (!string.IsNullOrEmpty(senha))
+{
+    <div class="alert success mb-2" style="display:grid;gap:8px">
+        <div class="flex-between">
+            <strong>Empresa criada: @ViewBag.SenhaEmpresa</strong>
+            <span class="badge green">Onboarding concluído</span>
+        </div>
+        <div>Administrador: <b>@ViewBag.SenhaLogin</b> · Senha provisória: <code class="mono" id="senha-provisoria">@senha</code></div>
+        <div class="flex">
+            <button class="btn ghost xs" type="button" data-copy="#senha-provisoria">Copiar senha</button>
+            <span class="muted small">No primeiro acesso o administrador deverá trocar a senha e ativar o 2FA.</span>
+        </div>
+    </div>
+}
+
+<div class="kpis">
+    <div class="card kpi"><span class="kpi-label">Empresas</span><span class="kpi-valor">@Model.Count</span><span class="kpi-sub">@Model.Count(e => e.Ativo) ativa(s)</span></div>
+    <div class="card kpi kpi-ok"><span class="kpi-label">Funcionários</span><span class="kpi-valor">@funcs.Values.Sum()</span><span class="kpi-sub">em todas as empresas</span></div>
+    <div class="card kpi"><span class="kpi-label">Usuários web</span><span class="kpi-valor">@users.Values.Sum()</span><span class="kpi-sub">contas de acesso</span></div>
+    <div class="card kpi"><span class="kpi-label">Jobs</span><span class="kpi-valor" style="font-size:18px">Hangfire</span><span class="kpi-sub"><a class="btn link" href="/hangfire" target="_blank" rel="noopener">Abrir painel</a></span></div>
+</div>
+
+<div class="toolbar">
+    <div class="muted small">Cada empresa acessa o sistema pelo próprio subdomínio: <span class="mono">{slug}.@baseHost</span></div>
+    <div class="toolbar-actions">
+        <button class="btn primary" type="button" data-open="#modal-nova-empresa">@Html.Raw(Icons.Get("plus")) Nova empresa</button>
+    </div>
+</div>
+
+<div class="table-wrap">
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Empresa</th>
+                <th>Endereço</th>
+                <th>CNPJ</th>
+                <th>Cidade/UF</th>
+                <th class="right">Funcionários</th>
+                <th class="right">Usuários</th>
+                <th>Status</th>
+                <th class="actions-col">Ações</th>
+            </tr>
+        </thead>
+        <tbody>
+            @if (Model.Count == 0)
+            {
+                <tr><td colspan="8"><div class="empty">@Html.Raw(Icons.Get("org"))<strong>Nenhuma empresa cadastrada</strong><span>Use "Nova empresa" para fazer o onboarding.</span></div></td></tr>
+            }
+            @foreach (var e in Model)
+            {
+                <tr>
+                    <td>
+                        <span class="cell-main">@e.NomeFantasia</span>
+                        <span class="cell-sub">@e.RazaoSocial</span>
+                    </td>
+                    <td><a class="btn link mono" href="http://@(e.Slug).@baseHost" target="_blank" rel="noopener">@e.Slug.@baseHost</a></td>
+                    <td class="mono">@e.Cnpj</td>
+                    <td>@(string.IsNullOrWhiteSpace(e.Cidade) ? "—" : $"{e.Cidade}/{e.Estado}")</td>
+                    <td class="right">@funcs.GetValueOrDefault(e.Id, 0)</td>
+                    <td class="right">@users.GetValueOrDefault(e.Id, 0)</td>
+                    <td><span class="badge @(e.Ativo ? "green" : "red")">@(e.Ativo ? "Ativa" : "Desativada")</span></td>
+                    <td class="actions-col">
+                        <form method="post" action="/admin/empresas/@e.Id/alternar" style="display:inline" data-confirm="@(e.Ativo ? "Desativar o acesso desta empresa?" : "Reativar o acesso desta empresa?")">
+                            @Html.AntiForgeryToken()
+                            <button class="btn ghost xs" type="submit">@(e.Ativo ? "Desativar" : "Ativar")</button>
+                        </form>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+<div class="modal-backdrop" id="modal-nova-empresa">
+    <div class="modal lg">
+        <div class="modal-head">
+            <h2>Nova empresa (onboarding)</h2>
+            <button class="icon-btn" type="button" data-close aria-label="Fechar">✕</button>
+        </div>
+        <form method="post" action="/admin/empresas/criar">
+            @Html.AntiForgeryToken()
+            <div class="modal-body">
+                <div class="section-title">Dados da empresa</div>
+                <div class="form-grid">
+                    <label class="field"><span>Nome fantasia</span><input name="nomeFantasia" required maxlength="150" /></label>
+                    <label class="field"><span>Razão social</span><input name="razaoSocial" required maxlength="150" /></label>
+                    <label class="field"><span>CNPJ</span><input name="cnpj" required placeholder="00.000.000/0000-00" /></label>
+                    <label class="field"><span>Slug (subdomínio)</span><input name="slug" required pattern="[a-z0-9][a-z0-9\-]{1,30}" placeholder="minha-empresa" /></label>
+                    <label class="field"><span>Cidade</span><input name="cidade" maxlength="100" /></label>
+                    <label class="field"><span>UF</span><input name="estado" maxlength="2" placeholder="SP" /></label>
+                </div>
+                <div class="section-title mt-1">Administrador inicial</div>
+                <div class="form-grid">
+                    <label class="field"><span>Nome do administrador</span><input name="adminNome" required maxlength="150" /></label>
+                    <label class="field"><span>E-mail do administrador</span><input name="adminEmail" type="email" required maxlength="150" /></label>
+                    <label class="field span-2">
+                        <span>Senha provisória (opcional)</span>
+                        <input name="senhaProvisoria" type="text" placeholder="Deixe em branco para gerar automaticamente" />
+                        <span class="field-hint">Mínimo de 10 caracteres, com maiúscula, minúscula, número e símbolo. O administrador deverá trocá-la no primeiro acesso.</span>
+                    </label>
+                </div>
+                <div class="alert">Ao criar a empresa, o sistema provisiona as regras de negócio, o nível Administrador, o modelo de ficha padrão e o usuário administrador.</div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn ghost" type="button" data-close>Cancelar</button>
+                <button class="btn primary" type="submit">Criar empresa</button>
+            </div>
+        </form>
+    </div>
+</div>

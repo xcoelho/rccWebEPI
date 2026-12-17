@@ -1,0 +1,92 @@
+# Dev local: mssql (host 14330) + migrate one-shot + web (host 5080) + caddy (http).
+# Uso (da raiz): cp .env.example .env && docker compose -f deploy/docker-compose.dev.yml up -d --build
+name: newwebepi-dev
+
+x-web-env: &web-env
+  ASPNETCORE_ENVIRONMENT: Development
+  ASPNETCORE_URLS: http://+:8080
+  ConnectionStrings__Default: "Server=mssql,1433;Database=${DB_NAME:-NewWebEpi};User Id=sa;Password=${MSSQL_SA_PASSWORD:-NewWebEpi!Pass2026};TrustServerCertificate=True;Encrypt=False;MultipleActiveResultSets=True"
+  Tenant__BaseDomain: ${BASE_DOMAIN:-localhost}
+  Storage__Root: /var/lib/webepi/storage
+  DataProtection__KeysPath: /var/lib/webepi/keys
+  MigrarNoStartup: "false"
+  Seed__Enabled: "${SEED_ENABLED:-true}"
+  Email__Host: ${EMAIL_HOST:-}
+  Email__Port: "${EMAIL_PORT:-1025}"
+  AllowedHosts: "*"
+
+services:
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Express
+      MSSQL_MEMORY_LIMIT_MB: "1800"
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:-NewWebEpi!Pass2026}
+    ports:
+      - "${MSSQL_HOST_PORT:-14330}:1433"
+    volumes:
+      - mssql-data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' -b -o /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  migrate:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    command: ["dotnet", "NewWebEpi.Web.dll", "--migrate"]
+    environment: *web-env
+    volumes:
+      - storage-data:/var/lib/webepi/storage
+      - keys-data:/var/lib/webepi/keys
+    depends_on:
+      mssql:
+        condition: service_healthy
+    restart: "no"
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    environment: *web-env
+    ports:
+      - "${WEB_HOST_PORT:-5080}:8080"
+    volumes:
+      - storage-data:/var/lib/webepi/storage
+      - keys-data:/var/lib/webepi/keys
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    environment:
+      BASE_DOMAIN: ${BASE_DOMAIN:-localhost}
+    ports:
+      - "${CADDY_HTTP_PORT:-8081}:80"
+    volumes:
+      - ./Caddyfile.dev:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - web
+    restart: unless-stopped
+
+  # Perfil de teste (Etapa 13): Mailpit p/ fluxos de e-mail em dev.
+  mailpit:
+    image: axllent/mailpit:latest
+    profiles: ["test"]
+    ports:
+      - "8025:8025"
+
+volumes:
+  mssql-data:
+  storage-data:
+  keys-data:
+  caddy-data:
+  caddy-config:

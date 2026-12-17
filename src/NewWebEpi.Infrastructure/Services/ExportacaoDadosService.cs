@@ -1,0 +1,450 @@
+using System.Globalization;
+using System.IO.Compression;
+using System.Text;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using NewWebEpi.Application;
+using NewWebEpi.Domain;
+using NewWebEpi.Infrastructure.Persistence;
+
+namespace NewWebEpi.Infrastructure.Services;
+
+public sealed record ArquivoExportado(byte[] Bytes, string ContentType, string NomeArquivo);
+
+public sealed class ExportacaoDadosService
+{
+    private readonly AppDbContext _db;
+    private readonly IExportService _export;
+    private readonly IFileStorageService _storage;
+    private readonly IDateTimeProvider _dt;
+    private readonly FichaService _fichas;
+    private readonly ITenantContext _tenant;
+    private readonly ICurrentUser _user;
+
+    public ExportacaoDadosService(AppDbContext db, IExportService export, IFileStorageService storage, IDateTimeProvider dt, FichaService fichas, ITenantContext tenant, ICurrentUser user)
+    { _db = db; _export = export; _storage = storage; _dt = dt; _fichas = fichas; _tenant = tenant; _user = user; }
+
+    private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
+
+    private string DataLocal(DateTimeOffset utc) => TimeZoneInfo.ConvertTime(utc, _dt.TimeZone).ToString("dd/MM/yyyy HH:mm", PtBr);
+
+    private static bool NoPeriodo(DateOnly d, RelatorioFiltro f) => (!f.Inicio.HasValue || d >= f.Inicio.Value) && (!f.Fim.HasValue || d <= f.Fim.Value);
+
+    private DateOnly DataDe(DateTimeOffset utc) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(utc, _dt.TimeZone).DateTime);
+
+    private IQueryable<Funcionario> QueryFuncionarios(Guid empresaId, RelatorioFiltro f)
+    {
+        var q = _db.Funcionarios.IgnoreQueryFilters().Where(x => x.EmpresaId == empresaId && x.ExcluidoEmUtc == null);
+        if (f.FuncionarioId.HasValue) q = q.Where(x => x.Id == f.FuncionarioId.Value);
+        if (f.FuncionarioIds is { Count: > 0 }) q = q.Where(x => f.FuncionarioIds.Contains(x.Id));
+        if (f.SetorId.HasValue) q = q.Where(x => x.SetorId == f.SetorId.Value);
+        if (f.SetoresPermitidos is { Count: > 0 }) { var ids = f.SetoresPermitidos; q = q.Where(x => x.SetorId != null && ids.Contains(x.SetorId.Value)); }
+        if (f.GrupoId.HasValue) q = q.Where(x => x.GrupoId == f.GrupoId.Value);
+        if (!string.IsNullOrWhiteSpace(f.Texto))
+        {
+            var t = f.Texto.Trim();
+            q = q.Where(x => x.Nome.Contains(t) || x.Matricula.Contains(t));
+        }
+        return q;
+    }
+
+    public async Task<ArquivoExportado> ExportarAsync(Guid empresaId, string tipo, RelatorioFiltro f, CancellationToken ct = default)
+    {
+        var formato = (TipoExportacao)f.Formato;
+        ExportTable tabela = tipo switch
+        {
+            "setores" => await TabelaSetores(empresaId, f, ct),
+            "funcoes" => await TabelaFuncoes(empresaId, f, ct),
+            "centros_custo" => await TabelaCentrosCusto(empresaId, f, ct),
+            "funcionarios" => await TabelaFuncionarios(empresaId, f, ct),
+            "produtos" => await TabelaProdutos(empresaId, f, ct),
+            "armazens" => await TabelaArmazens(empresaId, f, ct),
+            "estoque" => await TabelaEstoque(empresaId, f, ct),
+            "movimentacoes" => await TabelaMovimentacoes(empresaId, f, ct),
+            "grupos" => await TabelaGrupos(empresaId, f, ct),
+            "maquinas" => await TabelaMaquinas(empresaId, f, ct),
+            "retiradas" => await TabelaRetiradas(empresaId, f, ct),
+            "devolucoes" => await TabelaDevolucoes(empresaId, f, ct),
+            "trocas" => await TabelaTrocas(empresaId, f, ct),
+            "treinamentos" => await TabelaTreinamentos(empresaId, f, ct),
+            "tempo_uso" => await TabelaTempoUso(empresaId, f, ct),
+            "logs_auditoria" => await TabelaLogsAuditoria(empresaId, f, ct),
+            "logs_operacionais" => await TabelaLogsOperacionais(empresaId, f, ct),
+            _ => throw new InvalidOperationException($"Tipo de exportação desconhecido: {tipo}")
+        };
+        var bytes = _export.Gerar(tabela, formato);
+        var ext = _export.Extensao(formato);
+        var sufixo = formato == TipoExportacao.CsvLegado ? "-legado" : "";
+        return new ArquivoExportado(bytes, _export.ContentType(formato), $"{tipo}{sufixo}-{_dt.Hoje:yyyyMMdd}.{ext.TrimStart('.')}");
+    }
+
+    private async Task<ExportTable> TabelaSetores(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
+    {
+        var q = _db.Setores.Where(x => x.EmpresaId == empresaId);
+        if (!string.IsNullOrWhiteSpace(f.Texto)) q = q.Where(x => x.Nome.Contains(f.Texto.Trim()));
+        var dados = await q.OrderBy(x => x.Nome).ToListAsync(ct);
+        return new ExportTable(new[] { "Nome", "Ativo" }, dados.Select(x => new object?[] { x.Nome, x.Ativo ? "Sim" : "Não" }).ToList());
+    }
+
+    private async Task<ExportTable> TabelaFuncoes(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
+    {
+        var q = _db.Funcoes.Where(x => x.EmpresaId == empresaId);
+        if (!string.IsNullOrWhiteSpace(f.Texto)) q = q.Where(x => x.Nome.Contains(f.Texto.Trim()));
+        var dados = await q.OrderBy(x => x.Nome).ToListAsync(ct);
+        return new ExportTable(new[] { "Nome" }, dados.Select(x => new object?[] { x.Nome }).ToList());
+    }
+
+    private async Task<ExportTable> TabelaCentrosCusto(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
+    {
+        var q = _db.CentrosCusto.Where(x => x.EmpresaId == empresaId);
+        if (!string.IsNullOrWhiteSpace(f.Texto)) q = q.Where(x => x.Nome.Contains(f.Texto.Trim()) || (x.Codigo != null && x.Codigo.Contains(f.Texto.Trim())));
+        var dados = await q.OrderBy(x => x.Nome).ToListAsync(ct);
+        return new ExportTable(new[] { "Nome", "Código" }, dados.Select(x => new object?[] { x.Nome, x.Codigo }).ToList());
+    }
+
+    private async Task<ExportTable> TabelaFuncionarios(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
+    {
+        IQueryable<Funcionario> q = QueryFuncionarios(empresaId, f)
+            .Include(x => x.Setor).Include(x => x.Funcao).Include(x => x.CentroCusto).Include(x => x.CentroCusto2).Include(x => x.Grupo);
+        if (f.Status.HasValue) q = q.Where(x => (int)x.Situacao == f.Status.Value);
+        var dados = await q.OrderBy(x => x.Nome).ToListAsync(ct);
+        return new ExportTable(
+            new[] { "Nome", "Matrícula", "E-mail", "Situação", "Setor", "Função", "Centro de Custo", "Centro de Custo 2", "Grupo", "Tipo de Acesso", "Acesso Web", "Admissão" },
+            dados.Select(x => new object?[]
+            {
+                x.Nome, x.Matricula, x.Email, x.Situacao.ToString(), x.Setor?.Nome, x.Funcao?.Nome,
+                x.CentroCusto?.Nome, x.CentroCusto2?.Nome, x.Grupo?.Nome, x.TipoAcesso.ToString(), x.AcessoWeb ? "Sim" : "Não",
+                x.DataAdmissao
+            }).ToList());
+    }
+
+    private async Task<ExportTable> TabelaProdutos(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
+    {
+        IQueryable<Produto> q = _db.Produtos.IgnoreQueryFilters().Where(x => x.EmpresaId == empresaId && x.ExcluidoEmUtc == null)
+            .Include(x => x.Tamanhos).Include(x => x.Certificados);
+        if (!string.IsNullOrWhiteSpace(f.Texto)) q = q.Where(x => x.Nome.Contains(f.Texto.Trim()));
+        var dados = await q.OrderBy(x => x.Nome).ToListAsync(ct);
+        return new ExportTable(
+            new[] { "Nome", "Tempo máximo de uso (dias)", "Retirada obrigatória", "Unidades por embalagem", "Unidade de medida", "Permite devolução", "Estoque mínimo", "Tamanhos", "Certificados", "Ativo" },
+            dados.Where(x => x.ExcluidoEmUtc == null).Select(x => new object?[]
+            {
+                x.Nome, x.TempoMaximoUsoDias, x.RetiradaObrigatoria == 0 ? "Herdar" : x.RetiradaObrigatoria == 1 ? "Habilitada" : "Desabilitada",
+                x.UnidadesPorEmbalagem, x.UnidadeMedida, x.PermiteDevolucao ? "Sim" : "Não", x.EstoqueMinimo,
+                string.Join(", ", x.Tamanhos.Where(t => t.ExcluidoEmUtc == null).Select(t => t.Nome)),
+                string.Join(", ", x.Certificados.Where(c => c.ExcluidoEmUtc == null).Select(c => c.Numero)),
+                x.Ativo ? "Sim" : "Não"
+            }).ToList());
+    }
+
+    private async Task<ExportTable> TabelaArmazens(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
+    {
+        var dados = await _db.Armazens.Where(x => x.EmpresaId == empresaId).OrderBy(x => x.Nome).ToListAsync(ct);
+        return new ExportTable(new[] { "Nome", "Tipo", "Ativo" },
+            dados.Select(x => new object?[] { x.Nome, x.Tipo == TipoArmazem.PontoEntrega ? "Ponto de Entrega" : "Estoque", x.Ativo ? "Sim" : "Não" }).ToList());
+    }
+
+    private async Task<ExportTable> TabelaEstoque(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
+    {
+        var regras = await _db.RegrasNegocio.AsNoTracking().FirstOrDefaultAsync(r => r.EmpresaId == empresaId, ct) ?? new RegraNegocio();
+        var q = _db.SaldosEstoque.AsNoTracking().Include(s => s.Armazem).Include(s => s.Produto).Include(s => s.Tamanho).Include(s => s.Certificado)
+            .Where(s => s.EmpresaId == empresaId);
+        if (f.ArmazemId.HasValue) q = q.Where(s => s.ArmazemId == f.ArmazemId.Value);
+        if (f.ProdutoId.HasValue) q = q.Where(s => s.ProdutoId == f.ProdutoId.Value);
+        if (!string.IsNullOrWhiteSpace(f.Texto)) q = q.Where(s => s.Produto!.Nome.Contains(f.Texto.Trim()));
+        var dados = await q.OrderBy(s => s.Produto!.Nome).ThenBy(s => s.Tamanho!.Nome).ToListAsync(ct);
+        return new ExportTable(
+            new[] { "Armazém", "Produto", "Tamanho", "Certificado", "Quantidade", "Estoque mínimo", "Situação" },
+            dados.Select(s =>
+            {
+                var min = s.Produto!.EstoqueMinimo ?? regras.EstoqueBaixoPadrao;
+                var sit = s.Quantidade <= 0 ? "Sem estoque" : s.Quantidade <= min ? "Estoque baixo" : "Normal";
+                return new object?[] { s.Armazem?.Nome, s.Produto?.Nome, s.Tamanho?.Nome, s.Certificado?.Numero, s.Quantidade, s.Produto?.EstoqueMinimo, sit };
+            }).ToList());
+    }
+
+    private async Task<ExportTable> TabelaMovimentacoes(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
+    {
+        var q = _db.MovimentacoesEstoque.AsNoTracking().Where(m => m.EmpresaId == empresaId);
+        if (f.ArmazemId.HasValue) q = q.Where(m => m.ArmazemId == f.ArmazemId.Value);
+        if (f.ProdutoId.HasValue) q = q.Where(m => m.ProdutoId == f.ProdutoId.Value);
+        var dados = await q.OrderByDescending(m => m.CriadoEmUtc).Take(50000).ToListAsync(ct);
+        var armazens = await _db.Armazens.IgnoreQueryFilters().Where(a => a.EmpresaId == empresaId).ToDictionaryAsync(a => a.Id, a => a.Nome, ct);
+        var produtos = await _db.Produtos.IgnoreQueryFilters().Where(p => p.EmpresaId == empresaId).ToDictionaryAsync(p => p.Id, p => p.Nome, ct);
+        var tamanhos = await _db.ProdutoTamanhos.IgnoreQueryFilters().Where(t => t.EmpresaId == empresaId).ToDictionaryAsync(t => t.Id, t => t.Nome, ct);
+        var filtradas = dados.Where(m => !f.Inicio.HasValue || DataDe(m.CriadoEmUtc) >= f.Inicio.Value)
+                             .Where(m => !f.Fim.HasValue || DataDe(m.CriadoEmUtc) <= f.Fim.Value).ToList();
+        return new ExportTable(
+            new[] { "Data/Hora", "Tipo", "Armazém", "Produto", "Tamanho", "Quantidade", "Anterior", "Posterior", "Origem", "Motivo" },
+            filtradas.Select(m => new object?[]
+            {
+                DataLocal(m.CriadoEmUtc), m.Tipo.ToString(), armazens.GetValueOrDefault(m.ArmazemId), produtos.GetValueOrDefault(m.ProdutoId),
+                tamanhos.GetValueOrDefault(m.TamanhoId), m.Quantidade, m.QuantidadeAnterior, m.QuantidadePosterior, m.Origem.ToString(), m.Motivo
+            }).ToList());
+    }
+
+    private async Task<ExportTable> TabelaGrupos(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
+    {
+        var grupos = await _db.Grupos.Include(g => g.Produtos).ThenInclude(p => p.Produto).Include(g => g.Treinamentos)
+            .Where(g => g.EmpresaId == empresaId).OrderBy(g => g.Nome).ToListAsync(ct);
+        var linhas = new List<object?[]>();
+        foreach (var g in grupos)
+        {
+            if (g.Produtos.Count == 0)
+                linhas.Add(new object?[] { g.Nome, "", "", "", "" });
+            foreach (var p in g.Produtos)
+                linhas.Add(new object?[] { g.Nome, p.Produto?.Nome, p.Quantidade, p.PeriodoDias, "" });
+        }
+        return new ExportTable(new[] { "Grupo", "Produto", "Quantidade", "Período (dias)", "Observação" }, linhas);
+    }
+
+    private async Task<ExportTable> TabelaMaquinas(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
+    {
+        var dados = await _db.Maquinas.Include(m => m.Canais).Where(m => m.EmpresaId == empresaId).OrderBy(m => m.Nome).ToListAsync(ct);
+        return new ExportTable(new[] { "Código", "Nome", "Versão", "Status", "Última sincronização", "Envios pendentes", "Saúde", "Canais" },
+            dados.Select(m => new object?[] { m.Codigo, m.Nome, m.VersaoApp, m.Status.ToString(), m.UltimaSincronizacaoEmUtc.HasValue ? DataLocal(m.UltimaSincronizacaoEmUtc.Value) : "", m.EnviosPendentes, m.Saude, m.Canais.Count }).ToList());
+    }
+
+    private async Task<List<Retirada>> QueryRetiradas(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
+    {
+        var q = _db.Retiradas.AsNoTracking().Include(r => r.Funcionario).ThenInclude(x => x!.Setor)
+            .Include(r => r.Funcionario).ThenInclude(x => x!.CentroCusto).Include(r => r.Funcionario).ThenInclude(x => x!.CentroCusto2)
+            .Include(r => r.Armazem).Include(r => r.Itens).ThenInclude(i => i.Produto).Include(r => r.Itens).ThenInclude(i => i.Tamanho)
+            .Include(r => r.Itens).ThenInclude(i => i.Certificado)
+            .Where(r => r.EmpresaId == empresaId);
+        if (f.FuncionarioId.HasValue) q = q.Where(r => r.FuncionarioId == f.FuncionarioId.Value);
+        if (f.SetorId.HasValue) q = q.Where(r => r.Funcionario!.SetorId == f.SetorId.Value);
+        if (f.CentroCustoId.HasValue) q = q.Where(r => r.Funcionario!.CentroCustoId == f.CentroCustoId.Value);
+        if (f.CentroCusto2Id.HasValue) q = q.Where(r => r.Funcionario!.CentroCusto2Id == f.CentroCusto2Id.Value);
+        if (f.ArmazemId.HasValue) q = q.Where(r => r.ArmazemId == f.ArmazemId.Value);
+        if (f.ProdutoId.HasValue) q = q.Where(r => r.Itens.Any(i => i.ProdutoId == f.ProdutoId.Value));
+        if (f.Status.HasValue) q = q.Where(r => (int)r.Status == f.Status.Value);
+        if (!string.IsNullOrWhiteSpace(f.StatusAprovacao)) q = q.Where(r => r.StatusAprovacao == f.StatusAprovacao);
+        if (!string.IsNullOrWhiteSpace(f.TipoEntrega)) q = q.Where(r => r.TipoEntrega == f.TipoEntrega);
+        if (f.SetoresPermitidos is { Count: > 0 }) { var ids = f.SetoresPermitidos; q = q.Where(r => r.Funcionario!.SetorId != null && ids.Contains(r.Funcionario.SetorId.Value)); }
+        if (!string.IsNullOrWhiteSpace(f.Texto)) { var t = f.Texto.Trim(); q = q.Where(r => r.Funcionario!.Nome.Contains(t) || r.Funcionario.Matricula.Contains(t)); }
+        var dados = await q.OrderByDescending(r => r.DataEntrega).Take(50000).ToListAsync(ct);
+        return dados.Where(r => NoPeriodo(DataDe(r.DataEntrega), f)).ToList();
+    }
+
+    private async Task<ExportTable> TabelaRetiradas(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
+    {
+        var dados = await QueryRetiradas(empresaId, f, ct);
+        if ((TipoExportacao)f.Formato == TipoExportacao.CsvLegado)
+        {
+            var linhasLegado = new List<object?[]>();
+            foreach (var r in dados)
+                foreach (var i in r.Itens)
+                    linhasLegado.Add(new object?[]
+                    {
+                        r.Funcionario?.Nome, r.Funcionario?.Matricula, i.Produto?.Nome, i.Tamanho?.Nome, i.CodigoTamanho,
+                        i.CaNumero ?? i.Certificado?.Numero, r.Armazem?.Nome, i.Quantidade, i.TotalUnidades, r.Status.ToString(),
+                        DataLocal(r.DataEntrega), r.TipoEntrega, r.Observacao
+                    });
+            return new ExportTable(new[] { "Funcionario", "Matricula", "Produto", "Tamanho", "Codigo", "Certificado", "Ponto de Entrega", "Quantidade", "Total de Unidades", "Status", "Data Entrega", "Tipo Entrega", "Observacao" }, linhasLegado);
+        }
+        var linhas = new List<object?[]>();
+        foreach (var r in dados)
+        {
+            if (r.Itens.Count == 0)
+            {
+                linhas.Add(new object?[] { r.Funcionario?.Nome, r.Funcionario?.Matricula, "", "", "", r.Armazem?.Nome, 0, 0, r.Status.ToString(), r.TipoEntrega, DataLocal(r.DataEntrega), r.Observacao });
+                continue;
+            }
+            foreach (var i in r.Itens)
+                linhas.Add(new object?[]
+                {
+                    r.Funcionario?.Nome, r.Funcionario?.Matricula, i.Produto?.Nome, $"{i.Tamanho?.Nome} ({i.CodigoTamanho ?? i.Tamanho?.Codigo})",
+                    i.CaNumero ?? i.Certificado?.Numero ?? "", r.Armazem?.Nome, i.Quantidade, i.TotalUnidades, r.Status.ToString(),
+                    r.TipoEntrega, DataLocal(r.DataEntrega), r.Observacao
+                });
+        }
+        return new ExportTable(new[] { "Funcionário", "Matrícula", "Produto", "Tamanho", "Certificado", "Ponto de Entrega", "Qtd", "Total de Unidades", "Status", "Tipo de Entrega", "Data/Hora", "Observação" }, linhas);
+    }
+
+    private async Task<ExportTable> TabelaDevolucoes(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
+    {
+        var q = _db.Devolucoes.AsNoTracking().Include(d => d.Funcionario).Include(d => d.Armazem).Include(d => d.Itens).ThenInclude(i => i.Produto)
+            .Include(d => d.Itens).ThenInclude(i => i.Tamanho).Where(d => d.EmpresaId == empresaId);
+        if (f.FuncionarioId.HasValue) q = q.Where(d => d.FuncionarioId == f.FuncionarioId.Value);
+        if (f.SetorId.HasValue) q = q.Where(d => d.Funcionario!.SetorId == f.SetorId.Value);
+        if (f.ArmazemId.HasValue) q = q.Where(d => d.ArmazemId == f.ArmazemId.Value);
+        if (f.ProdutoId.HasValue) q = q.Where(d => d.Itens.Any(i => i.ProdutoId == f.ProdutoId.Value));
+        if (f.Status.HasValue) q = q.Where(d => (int)d.Status == f.Status.Value);
+        if (f.SetoresPermitidos is { Count: > 0 }) { var ids = f.SetoresPermitidos; q = q.Where(d => d.Funcionario!.SetorId != null && ids.Contains(d.Funcionario.SetorId.Value)); }
+        var dados = (await q.OrderByDescending(d => d.DataHora).Take(50000).ToListAsync(ct)).Where(d => NoPeriodo(DataDe(d.DataHora), f)).ToList();
+        var linhas = new List<object?[]>();
+        foreach (var d in dados)
+            foreach (var i in d.Itens)
+                linhas.Add(new object?[] { d.Funcionario?.Nome, d.Funcionario?.Matricula, i.Produto?.Nome, i.Tamanho?.Nome, d.Armazem?.Nome, i.Quantidade, i.TotalUnidades, d.Status.ToString(), DataLocal(d.DataHora), d.Observacao });
+        return new ExportTable(new[] { "Funcionário", "Matrícula", "Produto", "Tamanho", "Ponto de Devolução", "Qtd", "Total de Unidades", "Status", "Data/Hora", "Observação" }, linhas);
+    }
+
+    private async Task<ExportTable> TabelaTrocas(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
+    {
+        var q = _db.Trocas.AsNoTracking().Include(t => t.Funcionario).Include(t => t.Armazem).Include(t => t.Itens).ThenInclude(i => i.ProdutoDevolvido)
+            .Include(t => t.Itens).ThenInclude(i => i.ProdutoNovo)
+            .Where(t => t.EmpresaId == empresaId);
+        if (f.FuncionarioId.HasValue) q = q.Where(t => t.FuncionarioId == f.FuncionarioId.Value);
+        if (f.SetorId.HasValue) q = q.Where(t => t.Funcionario!.SetorId == f.SetorId.Value);
+        if (f.ArmazemId.HasValue) q = q.Where(t => t.ArmazemId == f.ArmazemId.Value);
+        if (f.ProdutoId.HasValue) q = q.Where(t => t.Itens.Any(i => i.ProdutoDevolvidoId == f.ProdutoId.Value));
+        if (f.SetoresPermitidos is { Count: > 0 }) { var ids = f.SetoresPermitidos; q = q.Where(t => t.Funcionario!.SetorId != null && ids.Contains(t.Funcionario.SetorId.Value)); }
+        var dados = (await q.OrderByDescending(t => t.DataHora).Take(50000).ToListAsync(ct)).Where(t => NoPeriodo(DataDe(t.DataHora), f)).ToList();
+        var tamanhos = await _db.ProdutoTamanhos.IgnoreQueryFilters().Where(x => x.EmpresaId == empresaId).ToDictionaryAsync(t => t.Id, t => t.Nome, ct);
+        var linhas = new List<object?[]>();
+        foreach (var t in dados)
+            foreach (var i in t.Itens)
+                linhas.Add(new object?[] { t.Funcionario?.Nome, t.Funcionario?.Matricula, i.ProdutoDevolvido?.Nome, tamanhos.GetValueOrDefault(i.TamanhoDevolvidoId), i.ProdutoNovo?.Nome, tamanhos.GetValueOrDefault(i.TamanhoNovoId), i.Quantidade, i.TotalUnidades, t.Armazem?.Nome, t.Status.ToString(), DataLocal(t.DataHora), t.Observacao });
+        return new ExportTable(new[] { "Funcionário", "Matrícula", "Produto Devolvido", "Tamanho Devolvido", "Novo Produto", "Tamanho Novo", "Qtd", "Total de Unidades", "Ponto de Troca", "Status", "Data/Hora", "Observação" }, linhas);
+    }
+
+    private async Task<ExportTable> TabelaTreinamentos(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
+    {
+        var q = _db.TreinamentoRegistros.AsNoTracking().Include(r => r.Treinamento).Include(r => r.Funcionario).Where(r => r.EmpresaId == empresaId);
+        if (f.TreinamentoId.HasValue) q = q.Where(r => r.TreinamentoId == f.TreinamentoId.Value);
+        if (f.FuncionarioId.HasValue) q = q.Where(r => r.FuncionarioId == f.FuncionarioId.Value);
+        if (f.GrupoId.HasValue) q = q.Where(r => r.Funcionario!.GrupoId == f.GrupoId.Value);
+        if (f.Status.HasValue) q = q.Where(r => (int)r.Status == f.Status.Value);
+        if (f.SetoresPermitidos is { Count: > 0 }) { var ids = f.SetoresPermitidos; q = q.Where(r => r.Funcionario!.SetorId != null && ids.Contains(r.Funcionario.SetorId.Value)); }
+        var dados = (await q.OrderByDescending(r => r.DataHora).Take(50000).ToListAsync(ct)).Where(r => NoPeriodo(DataDe(r.DataHora), f)).ToList();
+        return new ExportTable(new[] { "Treinamento", "Funcionário", "Matrícula", "Status", "Origem", "Data/Hora", "Duração (s)" },
+            dados.Select(r => new object?[] { r.Treinamento?.Nome, r.Funcionario?.Nome, r.Funcionario?.Matricula, r.Status.ToString(), r.Origem.ToString(), DataLocal(r.DataHora), r.DuracaoSegundos }).ToList());
+    }
+
+    private async Task<ExportTable> TabelaTempoUso(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
+    {
+        var q = _db.TempoUsoEpiSnapshots.AsNoTracking().Include(s => s.Funcionario).ThenInclude(x => x!.Setor).Include(s => s.Produto)
+            .Where(s => s.EmpresaId == empresaId);
+        if (f.FuncionarioId.HasValue) q = q.Where(s => s.FuncionarioId == f.FuncionarioId.Value);
+        if (f.Status.HasValue) q = q.Where(s => (int)s.Status == f.Status.Value);
+        if (f.SetorId.HasValue) q = q.Where(s => s.Funcionario!.SetorId == f.SetorId.Value);
+        if (f.ProdutoId.HasValue) q = q.Where(s => s.ProdutoId == f.ProdutoId.Value);
+        if (f.SetoresPermitidos is { Count: > 0 }) { var ids = f.SetoresPermitidos; q = q.Where(s => s.Funcionario!.SetorId != null && ids.Contains(s.Funcionario.SetorId.Value)); }
+        var dados = await q.OrderBy(s => s.DiasRestantes).ToListAsync(ct);
+        return new ExportTable(
+            new[] { "Funcionário", "Matrícula", "Setor", "Produto", "Status", "Dias restantes", "Vencimento", "Última retirada deste EPI", "Última retirada (qualquer EPI)" },
+            dados.Select(s => new object?[]
+            {
+                s.Funcionario?.Nome, s.Funcionario?.Matricula, s.Funcionario?.Setor?.Nome, s.Produto?.Nome,
+                Regras.DescreverStatusUso(s.Status, s.DiasRestantes), s.DiasRestantes, s.DataVencimento,
+                s.UltimaRetiradaProdutoEmUtc.HasValue ? DataLocal(s.UltimaRetiradaProdutoEmUtc.Value) : "",
+                s.UltimaRetiradaEmUtc.HasValue ? DataLocal(s.UltimaRetiradaEmUtc.Value) : ""
+            }).ToList());
+    }
+
+    private async Task<ExportTable> TabelaLogsAuditoria(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
+    {
+        var q = _db.AuditLogs.AsNoTracking().Where(a => a.EmpresaId == empresaId);
+        if (!string.IsNullOrWhiteSpace(f.Texto)) q = q.Where(a => a.Entidade.Contains(f.Texto.Trim()) || (a.Descricao != null && a.Descricao.Contains(f.Texto.Trim())) || (a.UsuarioNome != null && a.UsuarioNome.Contains(f.Texto.Trim())));
+        var dados = (await q.OrderByDescending(a => a.CriadoEmUtc).Take(10000).ToListAsync(ct)).Where(a => NoPeriodo(DataDe(a.CriadoEmUtc), f)).ToList();
+        return new ExportTable(new[] { "Data/Hora", "Ação", "Entidade", "EntidadeId", "Usuário", "E-mail", "Origem", "Descrição", "IP" },
+            dados.Select(a => new object?[] { DataLocal(a.CriadoEmUtc), a.Acao, a.Entidade, a.EntidadeId, a.UsuarioNome, a.UsuarioEmail, a.Origem, a.Descricao, a.Ip }).ToList());
+    }
+
+    private async Task<ExportTable> TabelaLogsOperacionais(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
+    {
+        var q = _db.LogsOperacionais.AsNoTracking().Where(l => l.EmpresaId == empresaId);
+        if (!string.IsNullOrWhiteSpace(f.Categoria)) q = q.Where(l => l.Categoria == f.Categoria);
+        if (!string.IsNullOrWhiteSpace(f.Acao)) q = q.Where(l => l.Acao == f.Acao);
+        var dados = (await q.OrderByDescending(l => l.CriadoEmUtc).Take(10000).ToListAsync(ct)).Where(l => NoPeriodo(DataDe(l.CriadoEmUtc), f)).ToList();
+        return new ExportTable(new[] { "Data/Hora", "Categoria", "Ação", "Título", "Descrição", "Origem" },
+            dados.Select(l => new object?[] { DataLocal(l.CriadoEmUtc), l.Categoria, l.Acao, l.Titulo, l.Descricao, l.Origem.ToString() }).ToList());
+    }
+
+    public async Task ExecutarExportacaoJobAsync(Guid exportacaoId, CancellationToken ct = default)
+    {
+        var exp = await _db.Exportacoes.FirstOrDefaultAsync(e => e.Id == exportacaoId, ct);
+        if (exp == null) return;
+        exp.Status = StatusExportacao.Processando;
+        exp.IniciadoEmUtc = _dt.UtcNow;
+        await _db.SaveChangesAsync(ct);
+        try
+        {
+            if (exp.Tipo == "fichas_zip")
+            {
+                await ExecutarLoteFichasAsync(exp, ct);
+                return;
+            }
+            var filtro = JsonSerializer.Deserialize<RelatorioFiltro>(exp.ParametrosJson) ?? new();
+            var arquivo = await ExportarAsync(exp.EmpresaId, exp.Tipo, filtro, ct);
+            exp.Total = arquivo.Bytes.Length;
+            exp.StorageKey = await _storage.SalvarAsync(exp.EmpresaId, "exportacoes", new MemoryStream(arquivo.Bytes), Path.GetExtension(arquivo.NomeArquivo), ct);
+            exp.NomeArquivo = arquivo.NomeArquivo;
+            exp.Status = StatusExportacao.Concluida;
+            exp.Progresso = 100;
+            exp.ConcluidoEmUtc = _dt.UtcNow;
+        }
+        catch (Exception ex)
+        {
+            exp.Status = StatusExportacao.Falha;
+            exp.MensagemErro = ex.Message.Length > 1000 ? ex.Message[..1000] : ex.Message;
+            exp.ConcluidoEmUtc = _dt.UtcNow;
+        }
+        await _db.SaveChangesAsync(ct);
+    }
+
+    private async Task ExecutarLoteFichasAsync(Exportacao exp, CancellationToken ct)
+    {
+        var f = JsonSerializer.Deserialize<RelatorioFiltro>(exp.ParametrosJson) ?? new();
+        var q = _db.Funcionarios.IgnoreQueryFilters().Where(x => x.EmpresaId == exp.EmpresaId && x.ExcluidoEmUtc == null);
+        if (f.FuncionarioIds is { Count: > 0 }) q = q.Where(x => f.FuncionarioIds.Contains(x.Id));
+        else if (!f.IncluirInativos) q = q.Where(x => x.Situacao == SituacaoFuncionario.Ativo);
+        if (f.SetorId.HasValue) q = q.Where(x => x.SetorId == f.SetorId.Value);
+        if (f.SetoresPermitidos is { Count: > 0 }) { var ids = f.SetoresPermitidos; q = q.Where(x => x.SetorId != null && ids.Contains(x.SetorId.Value)); }
+        var funcs = await q.OrderBy(x => x.Nome).ToListAsync(ct);
+        exp.Total = funcs.Count;
+        exp.Status = StatusExportacao.Processando;
+        await _db.SaveChangesAsync(ct);
+
+        var motivos = new List<string>();
+        var pdfs = 0;
+        var processados = 0;
+        using var ms = new MemoryStream();
+        using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var fn in funcs)
+            {
+                try
+                {
+                    var temMov = await _db.Retiradas.AnyAsync(r => r.EmpresaId == exp.EmpresaId && r.FuncionarioId == fn.Id, ct)
+                        || await _db.Devolucoes.AnyAsync(r => r.EmpresaId == exp.EmpresaId && r.FuncionarioId == fn.Id, ct)
+                        || await _db.Trocas.AnyAsync(r => r.EmpresaId == exp.EmpresaId && r.FuncionarioId == fn.Id, ct);
+                    if (!temMov && !f.GerarSemMovimentacoes)
+                    {
+                        motivos.Add($"{fn.Matricula} - {fn.Nome}: sem movimentações registradas.");
+                    }
+                    else
+                    {
+                        var gerada = await _fichas.GerarAsync(exp.EmpresaId, fn.Id, f.ModeloId, f.Inicio, f.Fim, exp.UsuarioId, null, true, ct);
+                        var entry = zip.CreateEntry($"{FichaService.Sanitizar(fn.Matricula)}-{FichaService.Sanitizar(fn.Nome)}.pdf");
+                        using var es = entry.Open();
+                        await es.WriteAsync(gerada.Pdf, ct);
+                        pdfs++;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    motivos.Add($"{fn.Matricula} - {fn.Nome}: {ex.Message}");
+                }
+                processados++;
+                exp.Progresso = (int)(processados * 100.0 / Math.Max(1, funcs.Count));
+                if (processados % 5 == 0 || processados == funcs.Count) await _db.SaveChangesAsync(ct);
+            }
+            if (motivos.Count > 0)
+            {
+                var entry = zip.CreateEntry("relatorio-motivos.txt");
+                await using var sw = new StreamWriter(entry.Open(), new UTF8Encoding(true));
+                await sw.WriteLineAsync("Relatório de motivos — Fichas de EPI em lote");
+                await sw.WriteLineAsync($"Gerado em {_dt.ParaLocal(_dt.UtcNow):dd/MM/yyyy HH:mm} · PDFs gerados: {pdfs} · Sem ficha: {motivos.Count}");
+                await sw.WriteLineAsync(new string('-', 60));
+                foreach (var m in motivos) await sw.WriteLineAsync(m);
+            }
+        }
+        exp.StorageKey = await _storage.SalvarAsync(exp.EmpresaId, "exportacoes", new MemoryStream(ms.ToArray()), ".zip", ct);
+        exp.NomeArquivo = $"fichas-epi-{_dt.ParaLocal(_dt.UtcNow):yyyyMMdd-HHmm}.zip";
+        exp.Status = StatusExportacao.Concluida;
+        exp.Progresso = 100;
+        exp.ConcluidoEmUtc = _dt.UtcNow;
+        exp.MensagemErro = motivos.Count > 0 ? $"{pdfs} PDF(s) gerado(s); {motivos.Count} funcionário(s) sem ficha." : $"{pdfs} PDF(s) gerado(s).";
+    }
+}

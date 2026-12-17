@@ -1,0 +1,29 @@
+@model Devolucao
+@inject IDateTimeProvider Dt
+<dl class="kv">
+    <dt>Funcionário</dt><dd>@Model.Funcionario?.Nome</dd>
+    <dt>Matrícula</dt><dd class="mono">@Model.Funcionario?.Matricula</dd>
+    <dt>Armazém</dt><dd>@(Model.Armazem?.Nome ?? "—")</dd>
+    <dt>Data</dt><dd>@Fmt.DataHora(Model.DataHora, Dt.TimeZone)</dd>
+    <dt>Status</dt><dd><span class="badge @Fmt.BadgeStatus(Model.Status)">@Fmt.Rotulo(Model.Status)</span></dd>
+    <dt>Origem</dt><dd>@Fmt.Rotulo(Model.Origem)</dd>
+    @if (!string.IsNullOrWhiteSpace(Model.Observacao)) { <dt>Observação</dt><dd>@Model.Observacao</dd> }
+</dl>
+<div class="divider"></div>
+<div class="section-title">Itens devolvidos</div>
+<div class="table-wrap">
+    <table class="table">
+        <thead><tr><th>Produto</th><th>Tamanho</th><th class="right">Quantidade</th><th class="right">Total em unidades</th></tr></thead>
+        <tbody>
+            @foreach (var i in Model.Itens)
+            {
+                <tr>
+                    <td><span class="cell-main">@(i.Produto?.Nome ?? "—")</span></td>
+                    <td>@(i.Tamanho?.Nome ?? "—") <span class="muted small">(@i.Tamanho?.Codigo)</span></td>
+                    <td class="right">@Fmt.Qtd(i.Quantidade)</td>
+                    <td class="right muted">@Fmt.Qtd(i.TotalUnidades)</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>

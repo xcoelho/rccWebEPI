@@ -1,0 +1,37 @@
+@model Retirada
+@inject IDateTimeProvider Dt
+<dl class="kv">
+    <dt>Funcionário</dt><dd>@Model.Funcionario?.Nome</dd>
+    <dt>Matrícula</dt><dd class="mono">@Model.Funcionario?.Matricula</dd>
+    <dt>Setor</dt><dd>@(Model.Funcionario?.Setor?.Nome ?? "—")</dd>
+    <dt>Centro de custo</dt><dd>@(Model.Funcionario?.CentroCusto?.Nome ?? "—")</dd>
+    <dt>Armazém</dt><dd>@(Model.Armazem?.Nome ?? "—")</dd>
+    <dt>Data da entrega</dt><dd>@Fmt.DataHora(Model.DataEntrega, Dt.TimeZone)</dd>
+    <dt>Status</dt><dd><span class="badge @Fmt.BadgeStatus(Model.Status)">@Fmt.Rotulo(Model.Status)</span></dd>
+    <dt>Tipo de entrega</dt><dd>@Model.TipoEntrega</dd>
+    <dt>Origem</dt><dd>@Fmt.Rotulo(Model.Origem)</dd>
+    @if (!string.IsNullOrWhiteSpace(Model.Observacao)) { <dt>Observação</dt><dd>@Model.Observacao</dd> }
+</dl>
+<div class="divider"></div>
+<div class="section-title">Itens</div>
+<div class="table-wrap">
+    <table class="table">
+        <thead><tr><th>Produto</th><th>Tamanho</th><th>Certificado</th><th class="right">Qtd</th><th>Tempo máx.</th><th>Autorização</th></tr></thead>
+        <tbody>
+            @foreach (var i in Model.Itens)
+            {
+                <tr>
+                    <td><span class="cell-main">@(i.Produto?.Nome ?? "—")</span></td>
+                    <td>@(i.Tamanho?.Nome ?? "—")@if (!string.IsNullOrWhiteSpace(i.CodigoTamanho)) { <span class="cell-sub mono">@i.CodigoTamanho</span> }</td>
+                    <td>@(i.CaNumero ?? i.Certificado?.Numero ?? "—")</td>
+                    <td class="right">@Fmt.Qtd(i.Quantidade)</td>
+                    <td>@i.TempoMaxUsoDias dias</td>
+                    <td class="muted small">
+                        @if (i.TamanhoAutorizado) { <span>@i.AutorizadoPor — @i.MotivoAutorizacao</span> }
+                        else { <span>—</span> }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>

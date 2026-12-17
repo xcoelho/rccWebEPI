@@ -1,0 +1,10 @@
+**/bin
+**/obj
+.git
+.env
+storage
+App_Data
+tests/evidence
+docs
+exemplos
+*.user

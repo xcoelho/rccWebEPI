@@ -1,0 +1,135 @@
+@model TrocaNovaVm
+@{
+    var produtosJson = JsonSerializer.Serialize(Model.Produtos.Select(p => new
+    {
+        id = p.Id, nome = p.Nome,
+        tamanhos = p.Tamanhos.Select(t => new { id = t.Id, nome = t.Nome, codigo = t.Codigo }),
+        certificados = p.Certificados.Select(c => new { id = c.Id, numero = c.Numero })
+    }));
+}
+<div class="toolbar">
+    <a class="btn ghost" href="/trocas">@Html.Raw(Icons.Get("back")) Voltar</a>
+</div>
+
+<div class="card mb-2">
+    <div class="card-head"><h2>1. Selecione o funcionário e o armazém</h2></div>
+    <div class="card-pad">
+        <form method="get" action="/trocas/nova" class="form-grid" style="align-items:end">
+            <label class="field">
+                <span>Funcionário</span>
+                <select name="funcionarioId" data-auto-submit required>
+                    <option value="">Selecione…</option>
+                    @foreach (var f in Model.Funcionarios)
+                    {
+                        <option value="@f.Id" selected="@(Model.FuncionarioId == f.Id ? "selected" : null)">@f.Nome (@f.Matricula)</option>
+                    }
+                </select>
+            </label>
+            <label class="field">
+                <span>Armazém</span>
+                <select name="armazemId" data-auto-submit>
+                    @foreach (var a in Model.Armazens)
+                    {
+                        <option value="@a.Id" selected="@(Model.ArmazemId == a.Id ? "selected" : null)">@a.Nome (@Fmt.Rotulo(a.Tipo))</option>
+                    }
+                </select>
+            </label>
+        </form>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(Model.Erro))
+{
+    <div class="alert danger mb-2">@Html.Raw(Icons.Get("alert")) <span>@Model.Erro</span></div>
+}
+@if (!Model.FuncionarioId.HasValue)
+{
+    <div class="alert">Selecione um funcionário para listar os EPIs elegíveis para troca.</div>
+}
+else if (Model.Funcionario != null)
+{
+    <div class="card card-pad mb-2">
+        <strong>@Model.Funcionario.Nome</strong>
+        <div class="muted small">Matrícula @Model.Funcionario.Matricula</div>
+    </div>
+    @if (Model.ItensElegiveis.Count == 0)
+    {
+        <div class="alert warn">Nenhum item elegível para troca. O funcionário não possui retiradas em aberto ou todos os itens já foram devolvidos/trocados.</div>
+    }
+    else
+    {
+        <form method="post" action="/trocas/registrar" style="display:grid;gap:16px">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="funcionarioId" value="@Model.FuncionarioId" />
+            <div class="card">
+                <div class="card-head">
+                    <h2>2. Itens da troca</h2>
+                    <span class="muted small">Selecione o item devolvido e o produto/tamanho novo que será entregue.</span>
+                </div>
+                <div class="card-pad">
+                    <div class="form-grid mb-2">
+                        <label class="field">
+                            <span>Armazém</span>
+                            <select name="armazemId" required>
+                                @foreach (var a in Model.Armazens)
+                                {
+                                    <option value="@a.Id" selected="@(Model.ArmazemId == a.Id ? "selected" : null)">@a.Nome (@Fmt.Rotulo(a.Tipo))</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field"><span>Observação (opcional)</span><input name="observacao" maxlength="500" /></label>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead><tr><th>Item devolvido</th><th class="right">Disponível</th><th>Quantidade</th><th>Novo produto / tamanho / certificado</th></tr></thead>
+                            <tbody>
+                                @for (var i = 0; i < Model.ItensElegiveis.Count; i++)
+                                {
+                                    var item = Model.ItensElegiveis[i];
+                                    <tr>
+                                        <td>
+                                            <label class="flex" style="align-items:flex-start">
+                                                <input type="checkbox" name="sel" value="@i" checked="@item.PermiteDevolucao" disabled="@(!item.PermiteDevolucao)" style="margin-top:3px" />
+                                                <span>
+                                                    <span class="cell-main">@item.Item.Produto?.Nome</span>
+                                                    <span class="cell-sub">Tamanho: @item.Item.Tamanho?.Nome (@item.Item.Tamanho?.Codigo) · Retirada em @Fmt.Data(item.Retirada.DataEntrega)</span>
+                                                    @if (!item.PermiteDevolucao) { <span class="badge amber">Produto não permite troca</span> }
+                                                </span>
+                                            </label>
+                                            <input type="hidden" name="devProduto_@i" value="@item.Item.ProdutoId" />
+                                            <input type="hidden" name="devTamanho_@i" value="@item.Item.TamanhoId" />
+                                        </td>
+                                        <td class="right"><strong>@Fmt.Qtd(item.Disponivel)</strong></td>
+                                        <td style="width:120px">
+                                            <input class="input" type="number" name="quantidade_@i" step="0.0001" min="0.0001" max="@Fmt.Num(item.Disponivel)" value="@Fmt.Num(item.Disponivel)" />
+                                        </td>
+                                        <td style="min-width:320px" data-produto-scope>
+                                            <select class="input" name="novoProduto_@i" data-produto-select required style="margin-bottom:6px">
+                                                <option value="">Selecione o produto…</option>
+                                                @foreach (var p in Model.Produtos)
+                                                {
+                                                    <option value="@p.Id">@p.Nome</option>
+                                                }
+                                            </select>
+                                            <select class="input" name="novoTamanho_@i" data-tamanho-select required style="margin-bottom:6px">
+                                                <option value="">Selecione o tamanho…</option>
+                                            </select>
+                                            <select class="input" name="novoCertificado_@i" data-certificado-select>
+                                                <option value="">Nenhum certificado</option>
+                                            </select>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="flex mt-2">
+                        <button class="btn primary" type="submit">@Html.Raw(Icons.Get("check")) Registrar troca</button>
+                        <a class="btn ghost" href="/trocas">Cancelar</a>
+                    </div>
+                </div>
+            </div>
+        </form>
+        <script type="application/json" id="produtos-data">@Html.Raw(produtosJson)</script>
+    }
+}

@@ -1,0 +1,59 @@
+@model RegraNegocio
+@{
+    bool podeEditar = ViewBag.PodeEditar;
+}
+<div class="card" style="max-width:820px">
+    <div class="card-head">
+        <h2>Parâmetros de negócio</h2>
+        <span class="muted small">Atualizado em @Fmt.DataHora(Model.AtualizadoEmUtc, TimeZoneInfo.Utc) UTC</span>
+    </div>
+    <form method="post" action="/regras-negocio/salvar">
+        @Html.AntiForgeryToken()
+        <div class="card-pad" style="display:grid;gap:18px">
+            <div style="display:grid;gap:10px">
+                <label class="check-field" style="align-items:flex-start">
+                    <input type="checkbox" name="retiradaObrigatoria" value="true" checked="@Model.RetiradaObrigatoria" disabled="@(!podeEditar)" />
+                    <span>
+                        <strong>Retirada obrigatória para EPI de uso obrigatório</strong>
+                        <span class="cell-sub">Bloqueia a entrega quando o EPI exige retirada registrada conforme as regras cadastradas.</span>
+                    </span>
+                </label>
+                <label class="check-field" style="align-items:flex-start">
+                    <input type="checkbox" name="bloqueioTamanhoPorFuncionario" value="true" checked="@Model.BloqueioTamanhoPorFuncionario" disabled="@(!podeEditar)" />
+                    <span>
+                        <strong>Bloqueio de tamanho por funcionário</strong>
+                        <span class="cell-sub">Impede a retirada de tamanho diferente do cadastrado para o funcionário, salvo autorização de supervisor.</span>
+                    </span>
+                </label>
+                <label class="check-field" style="align-items:flex-start">
+                    <input type="checkbox" name="capturaAutomaticaTamanhos" value="true" checked="@Model.CapturaAutomaticaTamanhos" disabled="@(!podeEditar)" />
+                    <span>
+                        <strong>Captura automática de tamanhos</strong>
+                        <span class="cell-sub">Registra automaticamente os tamanhos usados pelo funcionário nas retiradas para agilizar próximas entregas.</span>
+                    </span>
+                </label>
+            </div>
+
+            <div class="form-grid">
+                <label class="field">
+                    <span>Janela de aviso de vencimento (dias)</span>
+                    <input type="number" name="janelaAvisoVencimentoDias" min="1" max="365" value="@Model.JanelaAvisoVencimentoDias" required disabled="@(!podeEditar)" />
+                    <span class="muted small">Antecedência para classificar um EPI como "A vencer" no relatório de tempo de uso.</span>
+                </label>
+                <label class="field">
+                    <span>Estoque baixo padrão</span>
+                    <input type="number" name="estoqueBaixoPadrao" min="0" step="0.0001" value="@Fmt.Num(Model.EstoqueBaixoPadrao)" required disabled="@(!podeEditar)" />
+                    <span class="muted small">Quantidade mínima usada quando o produto não define seu próprio estoque mínimo.</span>
+                </label>
+            </div>
+
+            <div class="alert">Estas regras valem para a empresa atual e são aplicadas nas retiradas web, na API e nos dispositivos.</div>
+        </div>
+        @if (podeEditar)
+        {
+            <div class="card-pad" style="border-top:1px solid var(--line)">
+                <button class="btn primary" type="submit">@Html.Raw(Icons.Get("check")) Salvar regras</button>
+            </div>
+        }
+    </form>
+</div>

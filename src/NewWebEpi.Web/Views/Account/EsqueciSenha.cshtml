@@ -1,0 +1,36 @@
+@{
+    Layout = "_AuthLayout";
+    ViewBag.PageTitle = "Esqueci minha senha";
+}
+<div class="login-form-head">
+    <div class="eyebrow">Recuperação de acesso</div>
+    <h2>Esqueci minha senha</h2>
+    <p>Informe o e-mail cadastrado. Enviaremos um link para redefinir sua senha.</p>
+</div>
+@if (ViewBag.Erro is string erro && !string.IsNullOrEmpty(erro))
+{
+    <div class="alert danger">@Html.Raw(Icons.Get("alert")) <span>@erro</span></div>
+}
+@if (ViewBag.Mensagem is string mensagem && !string.IsNullOrEmpty(mensagem))
+{
+    <div class="alert success">@Html.Raw(Icons.Get("check")) <span>@mensagem</span></div>
+}
+@if (ViewBag.LinkDev is string linkDev && !string.IsNullOrEmpty(linkDev))
+{
+    <div class="alert warn" style="display:grid;gap:6px">
+        <span><b>Ambiente de desenvolvimento:</b> link gerado (não enviado por e-mail).</span>
+        <span class="mono" style="word-break:break-all">@linkDev</span>
+        <button class="btn ghost xs" type="button" data-copy="@linkDev">Copiar link</button>
+    </div>
+}
+<form class="auth-form" method="post" action="/esqueci-senha">
+    @Html.AntiForgeryToken()
+    <label class="field">
+        <span>E-mail</span>
+        <input type="email" name="email" autocomplete="email" autofocus placeholder="voce@empresa.com.br" required />
+    </label>
+    <button class="btn primary block" type="submit">Enviar link de redefinição</button>
+</form>
+<div class="flex-between">
+    <a class="login-help" href="/entrar">Voltar ao login</a>
+</div>

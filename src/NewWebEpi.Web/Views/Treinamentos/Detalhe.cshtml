@@ -1,0 +1,224 @@
+@model Treinamento
+@inject IDateTimeProvider Dt
+@{
+    var tab = (string)(ViewBag.Tab ?? "geral");
+    bool podeEditar = ViewBag.PodeEditar;
+    var grupos = ViewBag.Grupos as IEnumerable<dynamic> ?? Enumerable.Empty<dynamic>();
+    var registros = ViewBag.Registros as List<TreinamentoRegistro> ?? new();
+    var funcionarios = ViewBag.Funcionarios as List<Funcionario> ?? new();
+}
+<div class="toolbar">
+    <a class="btn ghost" href="/treinamentos">@Html.Raw(Icons.Get("back")) Voltar</a>
+    <div class="toolbar-actions">
+        @if (podeEditar)
+        {
+            <form method="post" action="/treinamentos/excluir" data-confirm="Excluir o treinamento &quot;@Model.Nome&quot;?">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" value="@Model.Id" />
+                <button class="btn danger xs" type="submit">@Html.Raw(Icons.Get("trash")) Excluir</button>
+            </form>
+        }
+    </div>
+</div>
+
+<div class="card" data-tabs>
+    <div class="card-head">
+        <div class="tabs" style="border:0;margin:0">
+            <button class="tab @(tab == "geral" ? "active" : "")" type="button" data-tab-btn="geral">Geral</button>
+            <button class="tab @(tab == "materiais" ? "active" : "")" type="button" data-tab-btn="materiais">Materiais (@(Model.Arquivos.Count + Model.Videos.Count))</button>
+            <button class="tab @(tab == "registros" ? "active" : "")" type="button" data-tab-btn="registros">Registros</button>
+        </div>
+    </div>
+
+    <div class="tab-panel @(tab == "geral" ? "active" : "") card-pad" data-tab-panel="geral">
+        <form method="post" action="/treinamentos/salvar" style="display:grid;gap:14px;max-width:640px">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="id" value="@Model.Id" />
+            <label class="field">
+                <span>Nome</span>
+                <input name="nome" value="@Model.Nome" required maxlength="150" disabled="@(!podeEditar)" />
+            </label>
+            <label class="field">
+                <span>Descrição</span>
+                <textarea name="descricao" maxlength="1000" disabled="@(!podeEditar)">@Model.Descricao</textarea>
+            </label>
+            @if (podeEditar)
+            {
+                <div class="flex"><button class="btn primary" type="submit">Salvar alterações</button></div>
+            }
+        </form>
+        <div class="section-title mt-3">Grupos vinculados</div>
+        @if (!grupos.Any())
+        {
+            <p class="muted small">Nenhum grupo vinculado. Vincule o treinamento na tela do grupo de EPI.</p>
+        }
+        else
+        {
+            <div class="chips mt-1">
+                @foreach (var g in grupos)
+                {
+                    <span class="chip">
+                        @g.Nome
+                        @if ((bool)g.Obrigatorio) { <span class="badge blue">Obrigatório</span> }
+                        @if (g.ValidadeDias != null) { <span class="muted small">validade @g.ValidadeDias dias</span> }
+                    </span>
+                }
+            </div>
+        }
+    </div>
+
+    <div class="tab-panel @(tab == "materiais" ? "active" : "") card-pad" data-tab-panel="materiais">
+        <div class="grid grid-2">
+            <div>
+                <div class="section-title mb-1">Materiais em PDF</div>
+                <div class="table-wrap mb-2">
+                    <table class="table">
+                        <thead><tr><th>Arquivo</th><th class="right">Tamanho</th><th class="actions-col">Ações</th></tr></thead>
+                        <tbody>
+                            @if (Model.Arquivos.Count == 0)
+                            {
+                                <tr><td colspan="3"><div class="empty"><strong>Nenhum PDF enviado</strong></div></td></tr>
+                            }
+                            @foreach (var a in Model.Arquivos.OrderBy(x => x.NomeOriginal))
+                            {
+                                <tr>
+                                    <td><a class="cell-main" href="/treinamentos/arquivo/@Model.Id?arquivoId=@a.Id" target="_blank" rel="noopener">@a.NomeOriginal</a></td>
+                                    <td class="right muted">@((a.TamanhoBytes / 1024.0).ToString("0.0", CultureInfo.GetCultureInfo("pt-BR"))) KB</td>
+                                    <td class="actions-col">
+                                        @if (podeEditar)
+                                        {
+                                            <form method="post" action="/treinamentos/excluirarquivo" style="display:inline" data-confirm="Remover o PDF &quot;@a.NomeOriginal&quot;?">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="id" value="@Model.Id" />
+                                                <input type="hidden" name="arquivoId" value="@a.Id" />
+                                                <button class="icon-action danger" type="submit" title="Remover">@Html.Raw(Icons.Get("trash"))</button>
+                                            </form>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                @if (podeEditar)
+                {
+                    <form method="post" action="/treinamentos/uploadarquivo" enctype="multipart/form-data" class="dropzone">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="id" value="@Model.Id" />
+                        <input type="file" name="arquivo" accept=".pdf,application/pdf" required />
+                        <span>PDF de até 20 MB</span>
+                        <button class="btn ghost xs" type="submit">@Html.Raw(Icons.Get("upload")) Enviar PDF</button>
+                    </form>
+                }
+            </div>
+            <div>
+                <div class="section-title mb-1">Vídeos</div>
+                <div class="table-wrap mb-2">
+                    <table class="table">
+                        <thead><tr><th>Vídeo</th><th class="right">Tamanho</th><th class="actions-col">Ações</th></tr></thead>
+                        <tbody>
+                            @if (Model.Videos.Count == 0)
+                            {
+                                <tr><td colspan="3"><div class="empty"><strong>Nenhum vídeo enviado</strong></div></td></tr>
+                            }
+                            @foreach (var v in Model.Videos.OrderBy(x => x.NomeOriginal))
+                            {
+                                <tr>
+                                    <td>
+                                        <a class="cell-main" href="/treinamentos/video/@Model.Id?videoId=@v.Id" target="_blank" rel="noopener">@v.NomeOriginal</a>
+                                        <span class="cell-sub">@(v.TamanhoBytes / 1024.0 / 1024.0).ToString("0.0") MB</span>
+                                    </td>
+                                    <td class="right muted">@v.ContentType</td>
+                                    <td class="actions-col">
+                                        @if (podeEditar)
+                                        {
+                                            <form method="post" action="/treinamentos/excluirvideo" style="display:inline" data-confirm="Remover o vídeo &quot;@v.NomeOriginal&quot;?">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="id" value="@Model.Id" />
+                                                <input type="hidden" name="videoId" value="@v.Id" />
+                                                <button class="icon-action danger" type="submit" title="Remover">@Html.Raw(Icons.Get("trash"))</button>
+                                            </form>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                @if (podeEditar)
+                {
+                    <form method="post" action="/treinamentos/uploadvideo" enctype="multipart/form-data" class="dropzone">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="id" value="@Model.Id" />
+                        <input type="file" name="arquivo" accept=".mp4,.webm,video/mp4,video/webm" required />
+                        <span>Vídeo MP4 ou WebM de até 100 MB</span>
+                        <button class="btn ghost xs" type="submit">@Html.Raw(Icons.Get("upload")) Enviar vídeo</button>
+                    </form>
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="tab-panel @(tab == "registros" ? "active" : "") card-pad" data-tab-panel="registros">
+        <div class="table-wrap mb-2">
+            <table class="table">
+                <thead><tr><th>Data</th><th>Funcionário</th><th>Status</th><th>Origem</th><th>Duração</th><th class="actions-col">Ações</th></tr></thead>
+                <tbody>
+                    @if (registros.Count == 0)
+                    {
+                        <tr><td colspan="6"><div class="empty"><strong>Nenhum registro</strong><span>Registre a conclusão de treinamentos dos funcionários.</span></div></td></tr>
+                    }
+                    @foreach (var r in registros)
+                    {
+                        var badge = r.Status == StatusRegistroTreinamento.Concluido ? "green" : r.Status == StatusRegistroTreinamento.Vencido ? "red" : "amber";
+                        <tr>
+                            <td>@Fmt.DataHora(r.DataHora, Dt.TimeZone)</td>
+                            <td><span class="cell-main">@(r.Funcionario?.Nome ?? "—")</span><span class="cell-sub">@(r.Funcionario?.Matricula)</span></td>
+                            <td><span class="badge @badge">@Fmt.Rotulo(r.Status)</span></td>
+                            <td>@Fmt.Rotulo(r.Origem)</td>
+                            <td>@Fmt.Duracao(r.DuracaoSegundos)</td>
+                            <td class="actions-col">
+                                @if (podeEditar)
+                                {
+                                    <form method="post" action="/treinamentos/excluirregistro" style="display:inline" data-confirm="Remover este registro de treinamento?">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@Model.Id" />
+                                        <input type="hidden" name="registroId" value="@r.Id" />
+                                        <button class="icon-action danger" type="submit" title="Remover">@Html.Raw(Icons.Get("trash"))</button>
+                                    </form>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (podeEditar)
+        {
+            <form method="post" action="/treinamentos/registrar" class="flex wrap" style="align-items:end">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" value="@Model.Id" />
+                <label class="field" style="min-width:240px">
+                    <span>Funcionário</span>
+                    <select name="funcionarioId" required>
+                        <option value="">Selecione…</option>
+                        @foreach (var f in funcionarios)
+                        {
+                            <option value="@f.Id">@f.Nome (@f.Matricula)</option>
+                        }
+                    </select>
+                </label>
+                <label class="field" style="min-width:150px">
+                    <span>Status</span>
+                    <select name="status">
+                        <option value="2">Concluído</option>
+                        <option value="1">Pendente</option>
+                        <option value="3">Vencido</option>
+                    </select>
+                </label>
+                <label class="field" style="width:150px"><span>Duração (segundos)</span><input name="duracaoSegundos" type="number" min="0" value="0" /></label>
+                <button class="btn primary" type="submit">@Html.Raw(Icons.Get("plus")) Adicionar registro</button>
+            </form>
+        }
+    </div>
+</div>

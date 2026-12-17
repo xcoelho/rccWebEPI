@@ -1,0 +1,180 @@
+@model FuncionarioListaVm
+@{
+    var q = new Dictionary<string, string?>
+    {
+        ["busca"] = Model.Busca,
+        ["situacao"] = Model.Situacao.HasValue ? ((int)Model.Situacao.Value).ToString() : null,
+        ["setorId"] = Model.SetorId?.ToString(),
+        ["funcaoId"] = Model.FuncaoId?.ToString(),
+        ["centroCustoId"] = Model.CentroCustoId?.ToString(),
+        ["grupoId"] = Model.GrupoId?.ToString()
+    };
+    var pager = new PagerVm { Pagina = Model.Pagina, TotalPaginas = Model.TotalPaginas, Total = Model.Total, BaseUrl = "/funcionarios", Query = q, Texto = "funcionários" };
+    var qs = string.Join("&", q.Where(x => !string.IsNullOrWhiteSpace(x.Value)).Select(x => $"{x.Key}={Uri.EscapeDataString(x.Value!)}"));
+    var qsExport = string.IsNullOrWhiteSpace(qs) ? "" : "&" + qs;
+}
+<div class="toolbar">
+    <form method="get" action="/funcionarios" class="flex wrap" style="align-items:end">
+        <input class="input" type="search" name="busca" value="@Model.Busca" placeholder="Nome, matrícula ou e-mail…" style="max-width:240px" />
+        <select class="input" name="situacao" data-auto-submit style="max-width:150px">
+            <option value="">Todas as situações</option>
+            <option value="1" selected="@(Model.Situacao == SituacaoFuncionario.Ativo ? "selected" : null)">Ativo</option>
+            <option value="2" selected="@(Model.Situacao == SituacaoFuncionario.Inativo ? "selected" : null)">Inativo</option>
+            <option value="3" selected="@(Model.Situacao == SituacaoFuncionario.Desligado ? "selected" : null)">Desligado</option>
+        </select>
+        <select class="input" name="setorId" data-auto-submit style="max-width:170px">
+            <option value="">Todos os setores</option>
+            @foreach (var s in Model.Setores)
+            {
+                <option value="@s.Id" selected="@(Model.SetorId == s.Id ? "selected" : null)">@s.Nome</option>
+            }
+        </select>
+        <select class="input" name="funcaoId" data-auto-submit style="max-width:170px">
+            <option value="">Todas as funções</option>
+            @foreach (var f in Model.Funcoes)
+            {
+                <option value="@f.Id" selected="@(Model.FuncaoId == f.Id ? "selected" : null)">@f.Nome</option>
+            }
+        </select>
+        <select class="input" name="centroCustoId" data-auto-submit style="max-width:170px">
+            <option value="">Todos os centros de custo</option>
+            @foreach (var c in Model.CentrosCusto)
+            {
+                <option value="@c.Id" selected="@(Model.CentroCustoId == c.Id ? "selected" : null)">@c.Nome</option>
+            }
+        </select>
+        <select class="input" name="grupoId" data-auto-submit style="max-width:160px">
+            <option value="">Todos os grupos</option>
+            @foreach (var g in Model.Grupos)
+            {
+                <option value="@g.Id" selected="@(Model.GrupoId == g.Id ? "selected" : null)">@g.Nome</option>
+            }
+        </select>
+        <button class="btn ghost" type="submit">@Html.Raw(Icons.Get("filter")) Filtrar</button>
+        @if (Model.FilterCount > 0) { <a class="btn link" href="/funcionarios">Limpar filtros</a> }
+    </form>
+    <div class="toolbar-actions">
+        <a class="btn ghost" href="/funcionarios/exportar?formato=1@qsExport">@Html.Raw(Icons.Get("download")) Exportar</a>
+        @if (Model.PodeEditar)
+        {
+            <a class="btn ghost" href="/funcionarios/importar">@Html.Raw(Icons.Get("upload")) Importar</a>
+            <button class="btn primary" type="button" data-open="#modal-funcionario">@Html.Raw(Icons.Get("plus")) Novo funcionário</button>
+        }
+    </div>
+</div>
+
+<div class="table-wrap">
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Funcionário</th>
+                <th>Matrícula</th>
+                <th>Setor / Função</th>
+                <th>Grupo</th>
+                <th>Situação</th>
+                <th class="actions-col">Ações</th>
+            </tr>
+        </thead>
+        <tbody>
+            @if (Model.Itens.Count == 0)
+            {
+                <tr><td colspan="6"><div class="empty">@Html.Raw(Icons.Get("users"))<strong>Nenhum funcionário encontrado</strong><span>Ajuste os filtros ou cadastre um novo funcionário.</span></div></td></tr>
+            }
+            @foreach (var f in Model.Itens)
+            {
+                <tr>
+                    <td>
+                        <span class="cell-main">@f.Nome</span>
+                        @if (!string.IsNullOrWhiteSpace(f.Email)) { <span class="cell-sub">@f.Email</span> }
+                    </td>
+                    <td class="mono">@f.Matricula</td>
+                    <td>
+                        <span class="cell-main" style="font-weight:500">@(f.Setor?.Nome ?? "—")</span>
+                        <span class="cell-sub">@(f.Funcao?.Nome ?? "—")</span>
+                    </td>
+                    <td>@(f.Grupo?.Nome ?? "—")</td>
+                    <td><span class="badge @Fmt.BadgeSituacao(f.Situacao)">@Fmt.Rotulo(f.Situacao)</span></td>
+                    <td class="actions-col">
+                        <button class="icon-action" type="button" title="Detalhes" data-drawer-url="/funcionarios/detalhes/@f.Id" data-drawer-title="@f.Nome">@Html.Raw(Icons.Get("eye"))</button>
+                        @if (Model.PodeEditar)
+                        {
+                            <a class="icon-action" href="/funcionarios/editar/@f.Id" title="Editar">@Html.Raw(Icons.Get("edit"))</a>
+                            <form method="post" action="/funcionarios/excluir" style="display:inline" data-confirm="Excluir o funcionário &quot;@f.Nome&quot;?">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="id" value="@f.Id" />
+                                <button class="icon-action danger" type="submit" title="Excluir">@Html.Raw(Icons.Get("trash"))</button>
+                            </form>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+@await Html.PartialAsync("_Pager", pager)
+
+@if (Model.PodeEditar)
+{
+    <div class="modal-backdrop" id="modal-funcionario">
+        <div class="modal lg">
+            <div class="modal-head"><h2>Novo funcionário</h2><button class="icon-btn" type="button" data-close aria-label="Fechar">✕</button></div>
+            <form method="post" action="/funcionarios/criar">
+                @Html.AntiForgeryToken()
+                <div class="modal-body">
+                    <div class="form-grid">
+                        <label class="field"><span>Nome completo</span><input name="nome" required maxlength="150" /></label>
+                        <label class="field"><span>Matrícula</span><input name="matricula" required maxlength="40" placeholder="Ex.: 1009" /></label>
+                        <label class="field"><span>E-mail (opcional)</span><input name="email" type="email" maxlength="150" /></label>
+                        <label class="field"><span>Data de admissão (opcional)</span><input name="dataAdmissao" type="date" /></label>
+                        <label class="field">
+                            <span>Setor</span>
+                            <select name="setorId">
+                                <option value="">Selecione…</option>
+                                @foreach (var s in Model.Setores) { <option value="@s.Id">@s.Nome</option> }
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Função</span>
+                            <select name="funcaoId">
+                                <option value="">Selecione…</option>
+                                @foreach (var f in Model.Funcoes) { <option value="@f.Id">@f.Nome</option> }
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Centro de custo</span>
+                            <select name="centroCustoId">
+                                <option value="">Selecione…</option>
+                                @foreach (var c in Model.CentrosCusto) { <option value="@c.Id">@c.Nome</option> }
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Segundo centro de custo (opcional)</span>
+                            <select name="centroCusto2Id">
+                                <option value="">Nenhum</option>
+                                @foreach (var c in Model.CentrosCusto) { <option value="@c.Id">@c.Nome</option> }
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Grupo de EPI</span>
+                            <select name="grupoId">
+                                <option value="">Selecione…</option>
+                                @foreach (var g in Model.Grupos) { <option value="@g.Id">@g.Nome</option> }
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Tipo de acesso</span>
+                            <select name="tipoAcesso">
+                                <option value="1">Funcionário</option>
+                                <option value="2">Administrador local</option>
+                            </select>
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn ghost" type="button" data-close>Cancelar</button>
+                    <button class="btn primary" type="submit">Cadastrar funcionário</button>
+                </div>
+            </form>
+        </div>
+    </div>
+}

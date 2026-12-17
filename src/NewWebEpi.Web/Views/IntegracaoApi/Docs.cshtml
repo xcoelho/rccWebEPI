@@ -1,0 +1,108 @@
+@{
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Documentação da API · Gestão de EPI</title>
+    <link rel="stylesheet" href="/css/app.css" />
+    <style>
+        .docs-page { max-width: 980px; margin: 0 auto; padding: 28px 20px 60px; display: grid; gap: 18px; }
+        .docs-page h1 { font-size: 24px; margin: 0; }
+        .docs-page h2 { font-size: 15px; margin: 0; }
+        .docs-page pre { margin: 0; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); background: rgba(0,0,0,.28); overflow: auto; font-size: 12px; line-height: 1.55; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--text); }
+        html[data-theme="light"] .docs-page pre { background: #f4f7fb; color: #10273d; }
+        .docs-page code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; }
+        .docs-page .endpoint { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--line); }
+        .docs-page .endpoint:last-child { border-bottom: 0; }
+        .docs-page .method { font-size: 10.5px; font-weight: 800; padding: 3px 8px; border-radius: 6px; background: rgba(141,255,77,.12); color: var(--green); border: 1px solid rgba(141,255,77,.3); }
+        .docs-page .path { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12.5px; font-weight: 700; }
+        .docs-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    </style>
+</head>
+<body>
+    <main class="docs-page">
+        <div class="docs-top">
+            <div>
+                <div class="eyebrow">Gestão de EPI</div>
+                <h1>Documentação da API pública v1</h1>
+            </div>
+            <a class="btn ghost xs" href="/integracao-api">← Voltar para Integração de API</a>
+        </div>
+
+        <div class="card card-pad" style="display:grid;gap:12px">
+            <h2>Autenticação</h2>
+            <p class="small">A API é isolada por empresa: acesse pelo subdomínio da empresa (ex.: <code>https://empresa.exemplo.com/api/v1/...</code>). Envie a chave criada em <a class="btn link" href="/integracao-api">Integração de API</a> em um dos cabeçalhos:</p>
+            <pre>Authorization: Bearer epi_xxxxxxxx_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+# ou
+X-Api-Key: epi_xxxxxxxx_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</pre>
+            <p class="small muted">Chaves revogadas, inativas ou expiradas retornam <code>401</code>. Se a chave possuir allowlist de IPs, origens fora da lista retornam <code>403</code>. A API é somente leitura (GET) e possui rate limiting.</p>
+        </div>
+
+        <div class="card card-pad" style="display:grid;gap:12px">
+            <h2>Paginação</h2>
+            <p class="small">Todos os endpoints de listagem aceitam <code>page</code> (padrão 1) e <code>pageSize</code> (padrão 50, máximo 100). A resposta segue o formato:</p>
+            <pre>{
+  "page": 1,
+  "pageSize": 50,
+  "total": 123,
+  "items": [ ... ]
+}</pre>
+        </div>
+
+        <div class="card card-pad">
+            <h2 style="margin-bottom:8px">Endpoints</h2>
+            <div class="endpoint"><span class="method">GET</span><span class="path">/api/v1/funcionarios</span><span class="muted small">Parâmetros: <code>page</code>, <code>pageSize</code>, <code>q</code> (nome ou matrícula). Retorna funcionários com setor, função, grupo, situação e admissão.</span></div>
+            <div class="endpoint"><span class="method">GET</span><span class="path">/api/v1/produtos</span><span class="muted small">Parâmetros: <code>page</code>, <code>pageSize</code>, <code>q</code> (nome). Inclui tamanhos, certificados, tempo máximo de uso e estoque mínimo.</span></div>
+            <div class="endpoint"><span class="method">GET</span><span class="path">/api/v1/estoque</span><span class="muted small">Parâmetros: <code>page</code>, <code>pageSize</code>, <code>armazemId</code>, <code>produtoId</code>. Retorna saldos por armazém, produto, tamanho e certificado.</span></div>
+            <div class="endpoint"><span class="method">GET</span><span class="path">/api/v1/retiradas</span><span class="muted small">Parâmetros: <code>page</code>, <code>pageSize</code>, <code>inicio</code>, <code>fim</code> (ISO 8601, filtram a data de entrega). Inclui itens e total de unidades.</span></div>
+            <div class="endpoint"><span class="method">GET</span><span class="path">/api/v1/devolucoes</span><span class="muted small">Parâmetros: <code>page</code>, <code>pageSize</code>. Inclui itens devolvidos.</span></div>
+            <div class="endpoint"><span class="method">GET</span><span class="path">/api/v1/trocas</span><span class="muted small">Parâmetros: <code>page</code>, <code>pageSize</code>. Inclui produto devolvido e produto novo de cada item.</span></div>
+            <div class="endpoint"><span class="method">GET</span><span class="path">/api/v1/treinamentos/registros</span><span class="muted small">Parâmetros: <code>page</code>, <code>pageSize</code>. Retorna registros de treinamento com status, origem, data/hora e duração.</span></div>
+        </div>
+
+        <div class="card card-pad" style="display:grid;gap:12px">
+            <h2>Exemplo de requisição</h2>
+            <pre>curl -s "https://empresa.exemplo.com/api/v1/estoque?page=1&amp;pageSize=20" ^
+  -H "Authorization: Bearer epi_xxxxxxxx_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"</pre>
+            <pre>{
+  "page": 1,
+  "pageSize": 20,
+  "total": 2,
+  "items": [
+    {
+      "id": "0197c1d2-...",
+      "armazemId": "0197c1d2-...",
+      "armazem": "Almoxarifado Central",
+      "produtoId": "0197c1d2-...",
+      "produto": "Luva de Vaqueta",
+      "tamanhoId": "0197c1d2-...",
+      "tamanho": "M",
+      "certificadoId": null,
+      "quantidade": 24.0000
+    }
+  ]
+}</pre>
+            <p class="small muted">Erros retornam JSON no formato <code>{ "error": "mensagem" }</code> com o código HTTP correspondente (400, 401, 403, 429 ou 500).</p>
+        </div>
+
+        <div class="card card-pad" style="display:grid;gap:12px">
+            <h2>Webhooks</h2>
+            <p class="small">Os webhooks cadastrados recebem um <code>POST</code> com JSON contendo o evento e os dados. Os eventos disponíveis são <code>retirada.criada</code>, <code>estoque.baixo</code>, <code>ficha.emitida</code> ou <code>*</code> (todos).</p>
+            <p class="small">Cada entrega inclui o cabeçalho <code>X-Webhook-Signature</code> com o HMAC-SHA256 do corpo da requisição usando o segredo do webhook. Valide a assinatura antes de processar o evento:</p>
+            <pre>// Node.js
+const crypto = require('crypto');
+const esperado = crypto.createHmac('sha256', SEGREDO).update(corpoBruto).digest('hex');
+const recebido = req.headers['x-webhook-signature'];
+const valido = crypto.timingSafeEqual(Buffer.from(esperado), Buffer.from(recebido || ''));</pre>
+            <pre># Python
+import hmac, hashlib
+esperado = hmac.new(SEGREDO.encode(), corpo_bruto, hashlib.sha256).hexdigest()
+valido = hmac.compare_digest(esperado, request.headers.get("X-Webhook-Signature", ""))</pre>
+            <p class="small muted">Entregas com falha podem ser reenviadas automaticamente; responda com HTTP 2xx para confirmar o recebimento.</p>
+        </div>
+    </main>
+</body>
+</html>

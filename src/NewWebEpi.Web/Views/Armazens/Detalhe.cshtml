@@ -1,0 +1,63 @@
+@model ArmazemDetalheVm
+@{
+    var a = Model.Armazem;
+    var pager = new PagerVm { Pagina = Model.Pagina, TotalPaginas = Model.TotalPaginas, Total = Model.Total, BaseUrl = $"/armazens/detalhe/{a.Id}", Query = new Dictionary<string, string?> { ["busca"] = Model.Busca }, Texto = "saldos" };
+    var exportBusca = string.IsNullOrWhiteSpace(Model.Busca) ? "" : "&busca=" + Uri.EscapeDataString(Model.Busca);
+}
+<div class="toolbar">
+    <div class="flex">
+        <a class="btn ghost" href="/armazens">@Html.Raw(Icons.Get("back")) Voltar</a>
+        <span class="badge @(a.Tipo == TipoArmazem.PontoEntrega ? "blue" : "violet")">@Fmt.Rotulo(a.Tipo)</span>
+        <span class="badge @(a.Ativo ? "green" : "neutral")">@(a.Ativo ? "Ativo" : "Inativo")</span>
+    </div>
+    <div class="toolbar-actions">
+        <a class="btn ghost" href="/armazens/exportarestoque/@a.Id?formato=1@exportBusca">@Html.Raw(Icons.Get("download")) Exportar saldos</a>
+        <a class="btn ghost" href="/armazens/exportarmovimentacao/@a.Id?formato=1">Exportar movimentação</a>
+        @if (Model.PodeEditar)
+        {
+            <a class="btn primary" href="/movimentacoes/nova">@Html.Raw(Icons.Get("plus")) Nova movimentação</a>
+        }
+    </div>
+</div>
+
+<div class="toolbar">
+    <form class="search-box" method="get" action="/armazens/detalhe/@a.Id">
+        <input class="input" type="search" name="busca" value="@Model.Busca" placeholder="Buscar produto no armazém…" />
+        <button class="btn ghost" type="submit">@Html.Raw(Icons.Get("search")) Buscar</button>
+        @if (!string.IsNullOrWhiteSpace(Model.Busca)) { <a class="btn link" href="/armazens/detalhe/@a.Id">Limpar</a> }
+    </form>
+</div>
+
+<div class="table-wrap">
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Produto</th>
+                <th>Tamanho</th>
+                <th>Certificado</th>
+                <th class="right">Quantidade</th>
+                <th class="right">Mínimo</th>
+                <th>Situação</th>
+            </tr>
+        </thead>
+        <tbody>
+            @if (Model.Saldos.Count == 0)
+            {
+                <tr><td colspan="6"><div class="empty">@Html.Raw(Icons.Get("box"))<strong>Nenhum saldo encontrado</strong><span>Registre uma entrada para abastecer este armazém.</span></div></td></tr>
+            }
+            @foreach (var s in Model.Saldos)
+            {
+                var badge = s.Situacao == "Normal" ? "green" : s.Situacao == "Estoque baixo" ? "amber" : "red";
+                <tr>
+                    <td><span class="cell-main">@s.Saldo.Produto?.Nome</span></td>
+                    <td>@s.Saldo.Tamanho?.Nome <span class="muted small">(@s.Saldo.Tamanho?.Codigo)</span></td>
+                    <td>@(s.Saldo.Certificado?.Numero ?? "—")</td>
+                    <td class="right"><strong>@Fmt.Qtd(s.Saldo.Quantidade)</strong></td>
+                    <td class="right muted">@Fmt.Qtd(s.Minimo)</td>
+                    <td><span class="badge @badge">@s.Situacao</span></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+@await Html.PartialAsync("_Pager", pager)

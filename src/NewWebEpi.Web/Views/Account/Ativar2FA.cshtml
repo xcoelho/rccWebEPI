@@ -1,0 +1,45 @@
+@{
+    var qr = ViewBag.QrDataUri as string;
+    var secret = ViewBag.Secret as string ?? "";
+    var email = ViewBag.Email as string ?? "";
+    var erro = ViewBag.Erro2FA as string;
+    var returnUrl = Context.Request.Query["returnUrl"].ToString();
+}
+<div class="grid grid-2" style="align-items:start">
+    <div class="card">
+        <div class="card-head"><h2>1. Escaneie o QR Code</h2></div>
+        <div class="card-pad" style="display:grid;gap:12px;justify-items:center">
+            @if (!string.IsNullOrEmpty(qr))
+            {
+                <img src="@qr" alt="QR Code para autenticador" style="width:220px;height:220px;border-radius:12px;background:#fff;padding:8px" />
+            }
+            <div class="field w-100">
+                <span>Chave manual (se não puder escanear)</span>
+                <div class="flex">
+                    <input class="input mono" id="secret-2fa" value="@secret" readonly />
+                    <button class="btn ghost xs" type="button" data-copy="#secret-2fa">Copiar</button>
+                </div>
+            </div>
+            <p class="muted small">Conta: @email. Use Google Authenticator, Microsoft Authenticator ou outro app TOTP.</p>
+        </div>
+    </div>
+    <div class="card">
+        <div class="card-head"><h2>2. Confirme o código</h2></div>
+        <div class="card-pad" style="display:grid;gap:14px">
+            @if (!string.IsNullOrEmpty(erro))
+            {
+                <div class="alert danger">@Html.Raw(Icons.Get("alert")) <span>@erro</span></div>
+            }
+            <form method="post" action="/conta/ativar-2fa" style="display:grid;gap:14px">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="returnUrl" value="@returnUrl" />
+                <label class="field">
+                    <span>Código de 6 dígitos</span>
+                    <input name="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="7" autofocus placeholder="000000" required />
+                </label>
+                <button class="btn primary" type="submit">Ativar 2FA</button>
+            </form>
+            <p class="muted small">Se preferir ativar depois, saia e entre novamente: o sistema solicitará a ativação no próximo acesso.</p>
+        </div>
+    </div>
+</div>

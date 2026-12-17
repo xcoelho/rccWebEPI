@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/NewWebEpi.Application/NewWebEpi.Application.csproj" />
+    <Project Path="src/NewWebEpi.Domain/NewWebEpi.Domain.csproj" />
+    <Project Path="src/NewWebEpi.Infrastructure/NewWebEpi.Infrastructure.csproj" />
+    <Project Path="src/NewWebEpi.Web/NewWebEpi.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/NewWebEpi.Tests.Integration/NewWebEpi.Tests.Integration.csproj" />
+    <Project Path="tests/NewWebEpi.Tests.Unit/NewWebEpi.Tests.Unit.csproj" />
+  </Folder>
+</Solution>
