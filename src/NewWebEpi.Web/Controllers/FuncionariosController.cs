@@ -26,7 +26,7 @@ public class FuncionariosController : BaseController
     {
         var q = Db.Funcionarios.Include(f => f.Setor).Include(f => f.Funcao).Include(f => f.CentroCusto).Include(f => f.Grupo)
             .Where(f => f.EmpresaId == EmpresaId);
-        if (Tenant.SetoresPermitidos is { Count: > 0 })
+        if (Tenant.SetoresPermitidos is not null)
         {
             var ids = Tenant.SetoresPermitidos.ToList();
             q = q.Where(f => f.SetorId != null && ids.Contains(f.SetorId.Value));
@@ -56,7 +56,7 @@ public class FuncionariosController : BaseController
         var itens = await q.OrderBy(f => f.Nome).Skip((pagina - 1) * 20).Take(20).ToListAsync(ct);
 
         var setores = Db.Setores.AsNoTracking().Where(s => s.EmpresaId == EmpresaId);
-        if (Tenant.SetoresPermitidos is { Count: > 0 }) { var ids = Tenant.SetoresPermitidos.ToList(); setores = setores.Where(s => ids.Contains(s.Id)); }
+        if (Tenant.SetoresPermitidos is not null) { var ids = Tenant.SetoresPermitidos.ToList(); setores = setores.Where(s => ids.Contains(s.Id)); }
         var vm = new FuncionarioListaVm
         {
             Itens = itens, Pagina = pagina, TotalPaginas = tp, Total = total,
@@ -90,11 +90,12 @@ public class FuncionariosController : BaseController
         { Erro("Já existe um funcionário com esta matrícula."); return Redirect("/funcionarios"); }
         var erroRef = await ValidarReferenciasAsync(func, ct);
         if (erroRef != null) { Erro(erroRef); return Redirect("/funcionarios"); }
+        if (!SetorPermitido(func.SetorId)) { Erro("Setor inválido para o seu nível de acesso."); return Redirect("/funcionarios"); }
         Db.Funcionarios.Add(func);
         await Db.SaveChangesAsync(ct);
         await Audit.RegistrarAsync("Criar", "Funcionario", func.Id.ToString(), $"Funcionário {func.Nome} ({func.Matricula}) criado.");
         Ok("Funcionário cadastrado. Complete as regras de EPI e tamanhos.");
-        return Redirect($"/funcionarios/{func.Id}");
+        return Redirect($"/funcionarios/editar/{func.Id}");
     }
 
     private async Task<string?> ValidarReferenciasAsync(Funcionario f, CancellationToken ct)
@@ -115,6 +116,7 @@ public class FuncionariosController : BaseController
             .Include(f => f.Grupo).Include(f => f.TamanhosFixados).Include(f => f.ProdutosBloqueados)
             .FirstOrDefaultAsync(f => f.Id == id && f.EmpresaId == EmpresaId, ct);
         if (func == null) return NotFound();
+        if (!SetorPermitido(func.SetorId)) return Negar();
         ViewBag.Retiradas = await Db.Retiradas.AsNoTracking().Include(r => r.Armazem).Include(r => r.Itens).ThenInclude(i => i.Produto)
             .Where(r => r.FuncionarioId == id).OrderByDescending(r => r.DataEntrega).Take(5).ToListAsync(ct);
         ViewBag.FichaEmitida = await Db.FichasEmitidas.AnyAsync(f => f.FuncionarioId == id, ct);
@@ -130,7 +132,7 @@ public class FuncionariosController : BaseController
             .Include(f => f.Grupo).Include(f => f.TamanhosFixados).Include(f => f.ProdutosBloqueados)
             .FirstOrDefaultAsync(f => f.Id == id && f.EmpresaId == EmpresaId, ct);
         if (func == null) return NotFound();
-        if (Tenant.SetoresPermitidos is { Count: > 0 } && (func.SetorId == null || !Tenant.SetoresPermitidos.Contains(func.SetorId.Value))) return Negar();
+        if (!SetorPermitido(func.SetorId)) return Negar();
         Pagina(func.Nome, $"Funcionário · matrícula {func.Matricula}", "funcionarios");
         var produtos = await Db.Produtos.Include(p => p.Tamanhos).Include(p => p.Certificados).Where(p => p.EmpresaId == EmpresaId).OrderBy(p => p.Nome).ToListAsync(ct);
         HashSet<Guid> produtosDoGrupo = new();
@@ -165,19 +167,21 @@ public class FuncionariosController : BaseController
         if (!await PodeEditar("funcionarios")) return Negar();
         var func = await Db.Funcionarios.FirstOrDefaultAsync(f => f.Id == id && f.EmpresaId == EmpresaId, ct);
         if (func == null) return NotFound();
+        if (!SetorPermitido(func.SetorId) || !SetorPermitido(setorId))
+        { Erro("Setor inválido para o seu nível de acesso."); return Redirect($"/funcionarios/editar/{id}?tab=geral"); }
         func.Nome = (nome ?? "").Trim(); func.Matricula = (matricula ?? "").Trim();
         func.Email = string.IsNullOrWhiteSpace(email) ? null : email.Trim(); func.DataAdmissao = dataAdmissao;
         func.Situacao = situacao; func.SetorId = setorId; func.FuncaoId = funcaoId; func.CentroCustoId = centroCustoId;
         func.CentroCusto2Id = centroCusto2Id; func.GrupoId = grupoId; func.TipoAcesso = tipoAcesso; func.AtualizadoEmUtc = Dt.UtcNow;
         var val = new FuncionarioValidator().Validate(func);
-        if (!val.IsValid) { Erro(string.Join(" ", val.Errors.Select(e => e.ErrorMessage))); return Redirect($"/funcionarios/{id}?tab=geral"); }
+        if (!val.IsValid) { Erro(string.Join(" ", val.Errors.Select(e => e.ErrorMessage))); return Redirect($"/funcionarios/editar/{id}?tab=geral"); }
         if (await Db.Funcionarios.AnyAsync(f => f.EmpresaId == EmpresaId && f.Id != id && f.Matricula.ToLower() == func.Matricula.ToLower(), ct))
-        { Erro("Já existe um funcionário com esta matrícula."); return Redirect($"/funcionarios/{id}?tab=geral"); }
+        { Erro("Já existe um funcionário com esta matrícula."); return Redirect($"/funcionarios/editar/{id}?tab=geral"); }
         var erroRef = await ValidarReferenciasAsync(func, ct);
-        if (erroRef != null) { Erro(erroRef); return Redirect($"/funcionarios/{id}?tab=geral"); }
+        if (erroRef != null) { Erro(erroRef); return Redirect($"/funcionarios/editar/{id}?tab=geral"); }
         await Db.SaveChangesAsync(ct);
         Ok("Dados do funcionário atualizados.");
-        return Redirect($"/funcionarios/{id}?tab=geral");
+        return Redirect($"/funcionarios/editar/{id}?tab=geral");
     }
 
     [HttpPost]
@@ -187,14 +191,15 @@ public class FuncionariosController : BaseController
         if (!await PodeEditar("funcionarios")) return Negar();
         var func = await Db.Funcionarios.FirstOrDefaultAsync(f => f.Id == id && f.EmpresaId == EmpresaId, ct);
         if (func == null) return NotFound();
+        if (!SetorPermitido(func.SetorId)) return Negar();
         var erro = Regras.ValidarSenhaDispositivo(senhaDispositivo);
-        if (erro != null) { Erro(erro); return Redirect($"/funcionarios/{id}?tab=acesso"); }
+        if (erro != null) { Erro(erro); return Redirect($"/funcionarios/editar/{id}?tab=acesso"); }
         func.SenhaDispositivoHash = HashSenhaDispositivo(senhaDispositivo!);
         func.AtualizadoEmUtc = Dt.UtcNow;
         await Db.SaveChangesAsync(ct);
         await Audit.RegistrarAsync("AlterarSenhaDispositivo", "Funcionario", id.ToString(), "Senha do dispositivo atualizada (R18).");
         Ok("Senha do dispositivo definida.");
-        return Redirect($"/funcionarios/{id}?tab=acesso");
+        return Redirect($"/funcionarios/editar/{id}?tab=acesso");
     }
 
     [HttpPost]
@@ -204,10 +209,11 @@ public class FuncionariosController : BaseController
         if (!await PodeEditar("funcionarios")) return Negar();
         var func = await Db.Funcionarios.FirstOrDefaultAsync(f => f.Id == id && f.EmpresaId == EmpresaId, ct);
         if (func == null) return NotFound();
+        if (!SetorPermitido(func.SetorId)) return Negar();
         func.SenhaDispositivoHash = null; func.AtualizadoEmUtc = Dt.UtcNow;
         await Db.SaveChangesAsync(ct);
         Ok("Senha do dispositivo removida.");
-        return Redirect($"/funcionarios/{id}?tab=acesso");
+        return Redirect($"/funcionarios/editar/{id}?tab=acesso");
     }
 
     private static string HashSenhaDispositivo(string senha)
@@ -224,6 +230,7 @@ public class FuncionariosController : BaseController
         if (!await PodeEditar("funcionarios")) return Negar();
         var func = await Db.Funcionarios.Include(f => f.TamanhosFixados).FirstOrDefaultAsync(f => f.Id == id && f.EmpresaId == EmpresaId, ct);
         if (func == null) return NotFound();
+        if (!SetorPermitido(func.SetorId)) return Negar();
         var produtos = await Db.Produtos.Include(p => p.Tamanhos).Where(p => p.EmpresaId == EmpresaId).ToListAsync(ct);
         foreach (var kv in form.Where(x => x.Key.StartsWith("tamanho_", StringComparison.Ordinal)))
         {
@@ -233,7 +240,7 @@ public class FuncionariosController : BaseController
             Guid? tamanhoId = Guid.TryParse(kv.Value.ToString(), out var tid) && tid != Guid.Empty ? tid : null;
             int regra = 0;
             if (int.TryParse(form[$"regra_{produtoId}"], out var r) && r is 0 or 1 or 2) regra = r;
-            if (tamanhoId.HasValue && produto.Tamanhos.All(t => t.Id != tamanhoId.Value)) { Erro($"Tamanho inválido para \"{produto.Nome}\"."); return Redirect($"/funcionarios/{id}?tab=tamanhos"); }
+            if (tamanhoId.HasValue && produto.Tamanhos.All(t => t.Id != tamanhoId.Value)) { Erro($"Tamanho inválido para \"{produto.Nome}\"."); return Redirect($"/funcionarios/editar/{id}?tab=tamanhos"); }
             var fix = func.TamanhosFixados.FirstOrDefault(x => x.ProdutoId == produtoId);
             if (fix == null)
             {
@@ -249,7 +256,7 @@ public class FuncionariosController : BaseController
         await Db.SaveChangesAsync(ct);
         await Audit.RegistrarAsync("Atualizar", "FuncionarioTamanhos", id.ToString(), "Tamanhos e regras de bloqueio atualizados.");
         Ok("Tamanhos e regras de bloqueio atualizados.");
-        return Redirect($"/funcionarios/{id}?tab=tamanhos");
+        return Redirect($"/funcionarios/editar/{id}?tab=tamanhos");
     }
 
     [HttpPost]
@@ -259,8 +266,10 @@ public class FuncionariosController : BaseController
         if (!await PodeEditar("funcionarios")) return Negar();
         var func = await Db.Funcionarios.Include(f => f.ProdutosBloqueados).FirstOrDefaultAsync(f => f.Id == id && f.EmpresaId == EmpresaId, ct);
         if (func == null) return NotFound();
+        if (!SetorPermitido(func.SetorId)) return Negar();
         var ids = (bloqueados ?? Array.Empty<Guid>()).ToHashSet();
         var validos = await Db.Produtos.Where(p => p.EmpresaId == EmpresaId && ids.Contains(p.Id)).Select(p => p.Id).ToListAsync(ct);
+        if (validos.Count > 10) { Erro("Cada funcionário pode ter no máximo 10 produtos bloqueados (R05)."); return Redirect($"/funcionarios/editar/{id}?tab=bloqueios"); }
         foreach (var b in func.ProdutosBloqueados) b.Bloqueado = validos.Contains(b.ProdutoId);
         foreach (var pid in validos)
             if (func.ProdutosBloqueados.All(b => b.ProdutoId != pid))
@@ -268,7 +277,7 @@ public class FuncionariosController : BaseController
         await Db.SaveChangesAsync(ct);
         await Audit.RegistrarAsync("Atualizar", "FuncionarioBloqueios", id.ToString(), "Produtos bloqueados atualizados (R05).");
         Ok("Bloqueios de produtos atualizados.");
-        return Redirect($"/funcionarios/{id}?tab=bloqueios");
+        return Redirect($"/funcionarios/editar/{id}?tab=bloqueios");
     }
 
     [HttpPost]
@@ -278,9 +287,11 @@ public class FuncionariosController : BaseController
         if (!await PodeEditar("funcionarios")) return Negar();
         var func = await Db.Funcionarios.FirstOrDefaultAsync(f => f.Id == id && f.EmpresaId == EmpresaId, ct);
         if (func == null) return NotFound();
+        if (!SetorPermitido(func.SetorId)) return Negar();
         var temHistorico = await Db.Retiradas.AnyAsync(r => r.FuncionarioId == id, ct) || await Db.Devolucoes.AnyAsync(r => r.FuncionarioId == id, ct)
-            || await Db.Trocas.AnyAsync(r => r.FuncionarioId == id, ct) || await Db.TreinamentoRegistros.AnyAsync(r => r.FuncionarioId == id, ct);
-        if (temHistorico) { Erro("Funcionário com histórico de transações ou treinamentos não pode ser excluído. Altere a situação para Inativo ou Desligado."); return Redirect($"/funcionarios/{id}"); }
+            || await Db.Trocas.AnyAsync(r => r.FuncionarioId == id, ct) || await Db.TreinamentoRegistros.AnyAsync(r => r.FuncionarioId == id, ct)
+            || await Db.FichasEmitidas.AnyAsync(f => f.FuncionarioId == id, ct) || await Db.TempoUsoEpiSnapshots.AnyAsync(s => s.FuncionarioId == id, ct);
+        if (temHistorico) { Erro("Funcionário com histórico de transações, treinamentos ou fichas emitidas não pode ser excluído. Altere a situação para Inativo ou Desligado."); return Redirect($"/funcionarios/editar/{id}"); }
         var usuario = await Db.Users.FirstOrDefaultAsync(u => u.EmpresaId == EmpresaId && u.FuncionarioId == id, ct);
         if (usuario != null) { usuario.Ativo = false; usuario.FuncionarioId = null; }
         func.AcessoWeb = false;
@@ -365,6 +376,7 @@ public class FuncionariosController : BaseController
             if (sit == null) { resultado.Erros.Add(new ImportErro(num, "Situacao inválida (Ativo, Inativo ou Desligado).")); continue; }
             Setor? setor = null; var setorNome = Val("Setor");
             if (setorNome.Length > 0) { setor = setores.FirstOrDefault(x => x.Nome.Equals(setorNome, StringComparison.OrdinalIgnoreCase)); if (setor == null) { resultado.Erros.Add(new ImportErro(num, $"Setor \"{setorNome}\" não encontrado.")); continue; } }
+            if (RestricaoSetoresAtiva && (setor == null || !SetorPermitido(setor.Id))) { resultado.Erros.Add(new ImportErro(num, "Setor não permitido para o seu nível de acesso.")); continue; }
             Funcao? funcao = null; var funcaoNome = Val("Funcao");
             if (funcaoNome.Length > 0) { funcao = funcoes.FirstOrDefault(x => x.Nome.Equals(funcaoNome, StringComparison.OrdinalIgnoreCase)); if (funcao == null) { resultado.Erros.Add(new ImportErro(num, $"Função \"{funcaoNome}\" não encontrada.")); continue; } }
             CentroCusto? cc = null; var ccNome = Val("CentroCusto");
@@ -377,6 +389,7 @@ public class FuncionariosController : BaseController
             var existente = await Db.Funcionarios.FirstOrDefaultAsync(f => f.EmpresaId == EmpresaId && f.Matricula.ToLower() == matricula.ToLower(), ct);
             if (existente != null)
             {
+                if (!SetorPermitido(existente.SetorId)) { resultado.Erros.Add(new ImportErro(num, "Funcionário fora dos setores permitidos para o seu nível de acesso.")); continue; }
                 if (modo == "criar") { resultado.Erros.Add(new ImportErro(num, "Já existe funcionário com esta matrícula.")); continue; }
                 existente.Nome = nome; existente.Email = email.Length == 0 ? null : email; existente.DataAdmissao = admissao; existente.Situacao = sit.Value;
                 existente.SetorId = setor?.Id; existente.FuncaoId = funcao?.Id; existente.CentroCustoId = cc?.Id; existente.CentroCusto2Id = cc2?.Id; existente.GrupoId = grupo?.Id;

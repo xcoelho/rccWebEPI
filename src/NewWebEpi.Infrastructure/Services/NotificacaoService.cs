@@ -128,7 +128,8 @@ public sealed class WebhookService
 {
     private readonly AppDbContext _db;
     private readonly IDateTimeProvider _dt;
-    public WebhookService(AppDbContext db, IDateTimeProvider dt) { _db = db; _dt = dt; }
+    private readonly ISecretProtector _protector;
+    public WebhookService(AppDbContext db, IDateTimeProvider dt, ISecretProtector protector) { _db = db; _dt = dt; _protector = protector; }
 
     public async Task ExecutarEntregaAsync(Guid entregaId, CancellationToken ct = default)
     {
@@ -139,11 +140,12 @@ public sealed class WebhookService
         try
         {
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-            var assinatura = HashUtil.Sha256Hex((webhook.SegredoCriptografado ?? "") + entrega.PayloadJson);
+            var segredo = _protector.Unprotect(webhook.SegredoCriptografado ?? "");
+            var assinatura = WebhookAssinatura.HmacSha256Hex(segredo, entrega.PayloadJson);
             using var req = new HttpRequestMessage(HttpMethod.Post, webhook.Url);
             req.Content = new StringContent(entrega.PayloadJson, Encoding.UTF8, "application/json");
-            req.Headers.Add("X-WebEpi-Event", entrega.Evento);
-            req.Headers.Add("X-WebEpi-Signature", assinatura);
+            req.Headers.Add("X-Webhook-Event", entrega.Evento);
+            req.Headers.Add("X-Webhook-Signature", assinatura);
             var resp = await http.SendAsync(req, ct);
             entrega.Tentativas++;
             entrega.RespostaHttp = $"{(int)resp.StatusCode} {resp.ReasonPhrase}";

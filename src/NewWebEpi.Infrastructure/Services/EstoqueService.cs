@@ -96,8 +96,9 @@ public sealed class EstoqueService : IEstoqueService
     private readonly EstoqueMotor _motor;
     private readonly ITenantContext _tenant;
     private readonly IDateTimeProvider _dt;
-    public EstoqueService(AppDbContext db, EstoqueMotor motor, ITenantContext tenant, IDateTimeProvider dt)
-    { _db = db; _motor = motor; _tenant = tenant; _dt = dt; }
+    private readonly WebhookDispatcher _webhooks;
+    public EstoqueService(AppDbContext db, EstoqueMotor motor, ITenantContext tenant, IDateTimeProvider dt, WebhookDispatcher webhooks)
+    { _db = db; _motor = motor; _tenant = tenant; _dt = dt; _webhooks = webhooks; }
 
     private async Task<string?> ValidarAsync(Guid armazemId, Guid produtoId, Guid tamanhoId, Guid? certificadoId, CancellationToken ct)
     {
@@ -148,6 +149,11 @@ public sealed class EstoqueService : IEstoqueService
         });
         await _db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        if (_tenant.EmpresaId.HasValue)
+        {
+            try { await _webhooks.EnviarEstoqueBaixoAsync(_tenant.EmpresaId.Value, armazemId, produtoId, tamanhoId, ct); }
+            catch { }
+        }
         return OperacaoResultado.Sucesso(mensagem: $"Ajuste registrado. Saldo: {anterior:0.####} → {novaQuantidade:0.####}.");
     }
 
@@ -171,6 +177,11 @@ public sealed class EstoqueService : IEstoqueService
             OrigemMovimentacao.Manual, null, motivo ?? "Transferência", usuarioId, _tenant.EmpresaId, ct);
         await _db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        if (_tenant.EmpresaId.HasValue)
+        {
+            try { await _webhooks.EnviarEstoqueBaixoAsync(_tenant.EmpresaId.Value, armazemOrigemId, produtoId, tamanhoId, ct); }
+            catch { }
+        }
         return OperacaoResultado.Sucesso(mensagem: "Transferência registrada com sucesso.");
     }
 }

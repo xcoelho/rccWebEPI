@@ -28,6 +28,7 @@ public static class DependencyInjection
         services.AddScoped<ITransacaoService, TransacaoService>();
         services.AddScoped<INotificacaoService, NotificacaoService>();
         services.AddScoped<WebhookService>();
+        services.AddScoped<WebhookDispatcher>();
         services.AddScoped<FichaService>();
         services.AddScoped<ExportacaoDadosService>();
         services.AddScoped<TokenService>();

@@ -31,6 +31,20 @@
 | BUG-015 | Redirect pós-salvamento em Produtos (e Armazéns/Grupos/Treinamentos/Máquinas) apontava p/ `/{recurso}/{id}` = **404** | Alta | RESOLVIDO | 2026-12-17 ~03:45 | 2026-12-17 ~03:52 | `bug015-produto-imagem.mjs` 0 falhas (imagem salva + redirect 200) |
 | BUG-016 | Sidebar marcava **todos** os itens de Relatórios/Fichas como selecionados | Média | RESOLVIDO | 2026-12-17 ~03:58 | 2026-12-17 ~04:13 | `bug016-sidebar-active.mjs` 0 falhas (1 active/grupo) |
 | BUG-017 | (Melhoria UX) Miniaturas da lista de Produtos pequenas demais p/ identificar o EPI | Baixa | RESOLVIDO | 2026-12-17 ~09:52 | 2026-12-17 ~09:58 | medição 68×68px + print `tests/evidence/etapa-05/` |
+| BUG-018 | Login/logout/2FA do AdminRC retornavam **500** (`FK_AuditLogs_Empresas_EmpresaId` com `EmpresaId = Guid.Empty`) | Crítica | RESOLVIDO | 2026-12-17 (varredura) | 2026-12-17 | migration `DropAuditLogsEmpresaFk`; `regressao-varredura.mjs` A1 PASS; auditoria AdminRC gravada |
+| BUG-019 | Redirects pós-salvar/excluir de Funcionários para `/funcionarios/{id}` inexistente = **404** | Alta | RESOLVIDO | 2026-12-17 (varredura) | 2026-12-17 | `regressao-varredura.mjs` A2 PASS (redirects → `/funcionarios/editar/{id}` 200) |
+| BUG-020 | Restrição por setor não aplicada em detalhes/transações/fichas; nível sem setores liberava tudo | Alta | RESOLVIDO | 2026-12-17 (varredura) | 2026-12-17 | `regressao-varredura.mjs` A3 PASS (supervisora: Carlos 403; POST 403; fichas filtradas) |
+| BUG-021 | Elegibilidade de devolução/troca não descontava itens já trocados | Alta | RESOLVIDO | 2026-12-17 (varredura) | 2026-12-17 | `regressao-varredura.mjs` A4 PASS (Botina 41 não elegível; POST rejeitado R07) |
+| BUG-022 | Troca web perdia certificado do item devolvido (saldo duplicado `CertificadoId NULL`) | Alta | RESOLVIDO | 2026-12-17 (varredura) | 2026-12-17 | verificação manual/banco: `CertificadoDevolvidoId` preenchido e saldo certificado atualizado |
+| BUG-023 | Excluir funcionário com ficha emitida fazia a ficha sumir da listagem/verificação pública | Alta | RESOLVIDO | 2026-12-17 (varredura) | 2026-12-17 | exclusão bloqueada; verificação pública e listagem OK após soft-delete do funcionário |
+| BUG-024 | Campos `bool` duplicados: modal de usuário não gerava convite; alerta nascia inativo | Média | RESOLVIDO | 2026-12-17 (varredura) | 2026-12-17 | `regressao-varredura.mjs` A7/A8 PASS |
+| BUG-025 | Exportações ignoravam filtros (ação/texto/setor/origem/máquina/produto novo) | Média | RESOLVIDO | 2026-12-17 (varredura) | 2026-12-17 | `regressao-varredura.mjs` A9 PASS (6 casos) |
+| BUG-026 | Limite R05 de 10 bloqueados não aplicado; switch global de bloqueio de tamanho (R03) inerte | Média | RESOLVIDO | 2026-12-17 (varredura) | 2026-12-17 | `regressao-varredura.mjs` A10 PASS + unitários `BloqueiaTamanhoDiferente` PASS |
+| BUG-027 | Webhooks: assinatura/cabeçalho/payload divergentes, retry desligado, eventos sem emissor, segredo em texto puro | Média | RESOLVIDO | 2026-12-17 (varredura) | 2026-12-17 | `regressao-webhooks.mjs` 13/13 PASS (HMAC, 3 eventos, retry) |
+| BUG-028 | Treinamentos: tamanho do vídeo exibia `.ToString("0.0")` literal | Baixa | RESOLVIDO | 2026-12-17 (varredura) | 2026-12-17 | `regressao-varredura.mjs` A13 PASS |
+| BUG-029 | Ficha PDF ignorava página Letter/margens do editor e usava UTC; Teste PDF deixava arquivo órfão | Baixa | RESOLVIDO | 2026-12-17 (varredura) | 2026-12-17 | integração `FichaPdfGeneratorTests` 2/2 PASS |
+| BUG-030 | `/api/docs` acessível anonimamente também no host de tenant | Baixa | RESOLVIDO | 2026-12-17 (varredura) | 2026-12-17 | `regressao-varredura.mjs` A15 PASS (302 sem login; 200 autenticado/AdminRC) |
+| BUG-031 | Ajustes menores: R02×R05, rate-limit global (não tenant+IP), recálculo sem PodeEditar, coluna 2FA enganosa | Baixa | RESOLVIDO | 2026-12-17 (varredura) | 2026-12-17 | build + unitários 87/87; `Program.cs` partition; recálculo exige `PodeEditar("relatorios")` |
 
 ---
 
@@ -158,6 +172,99 @@
 - **Correção:** regra escopada `.produtos-lista .thumb, .produtos-lista .thumb-ph { width:68px; height:68px }` (+68/38 ≈ +79% ≈ 80%; placeholder com ícone 30px) em `wwwroot/css/app.css`, aplicada só à tabela da lista (`Views/Produtos/Index.cshtml` com classe `produtos-lista`). O detalhe mantém 38px (preview de 64px inline).
 - **Reteste:** 2026-12-17 ~09:58 — build Release 0 erros; app religada; `node tests/e2e/bug017-produtos-thumb.mjs` mediu `.produtos-lista .thumb` = **68×68px** (CSS `68px`) e gerou `tests/evidence/etapa-05/produtos-lista-thumb-68px.png`; smoke 0 falhas.
 
+
+---
+
+### BUG-018 — Login/logout/2FA do AdminRC retornavam HTTP 500 — RESOLVIDO
+- **Descoberto em:** 2026-12-17 (varredura) · **Severidade:** Crítica
+- **Sintoma:** login em `localhost:5080/admin/entrar` com `admin@adminrc.local` retornava página “Erro interno” (500); log: `FK_AuditLogs_Empresas_EmpresaId`.
+- **Causa raiz:** `AdminController.Login/TwoFactor/Logout` auditam com `empresaId: Guid.Empty`; o interceptor não preenche o tenant em host AdminRC e a FK de `AuditLogs → Empresas` (NO_ACTION) rejeitava.
+- **Correção:** `AppDbContext` sem a FK de `Empresas` em `AuditLogs` + migration `20261217180645_DropAuditLogsEmpresaFk` (aplicada); audit AdminRC permanece com `EmpresaId = Guid.Empty` (escopo plataforma; RLS libera sem `SESSION_CONTEXT`).
+- **Reteste:** `regressao-varredura.mjs` A1 PASS (login 302 `/admin`, `/admin` 200); `sys.foreign_keys` = 0; `AuditLogs` AdminRC com `EmpresaId = 00000000-...` gravado.
+
+### BUG-019 — Redirects pós-salvamento de Funcionários apontavam p/ rota inexistente — RESOLVIDO
+- **Descoberto em:** 2026-12-17 (varredura) · **Severidade:** Alta
+- **Sintoma:** criar/salvar/excluir (com erro) em Funcionários redirecionava para `/funcionarios/{id}` (404), após gravar.
+- **Causa raiz:** mesmo padrão do BUG-015, não corrigido em `FuncionariosController` (`Criar`, `SalvarBasico`, `SalvarDispositivo`, `SalvarTamanhos`, `SalvarBloqueios`, `Excluir`); rota real é `/funcionarios/editar/{id}`.
+- **Correção:** redirects corrigidos para `/funcionarios/editar/{id}` com `?tab=...` preservado.
+- **Reteste:** `regressao-varredura.mjs` A2 PASS (criar → `/funcionarios/editar/{id}` 200; `salvarbasico` 200; exclusão bloqueada redireciona com toast de erro).
+
+### BUG-020 — Autorização por setor incompleta (detalhes, transações, fichas, setor vazio) — RESOLVIDO
+- **Descoberto em:** 2026-12-17 (varredura) · **Severidade:** Alta
+- **Sintoma:** `supervisora` (setores = Produção) abria `funcionarios/detalhes/{Carlos}`, `retiradas/devolucoes/trocas/nova?funcionarioId={Carlos}` (200) e conseguia POSTar em endpoints sem checagem de setor; nível com `TodosSetores=false` e zero setores liberava os filtros (`Count > 0`).
+- **Correção:** helpers `SetorPermitido`/`FuncionarioNoEscopoAsync` em `BaseController`; checks em `FuncionariosController` (detalhes/salvar/dispositivo/tamanhos/bloqueios/excluir/importar/criar), `TransacoesControllers` (montar nova/registrar), `TransacaoService` (defesa em profundidade), `FichasController` (emitir/teste/emitidas/download/lote) e `NiveisAcessoController` (exige ≥1 setor quando não é “Todos”); todas as condições `SetoresPermitidos` passaram a fail-closed (`is not null`).
+- **Reteste:** `regressao-varredura.mjs` A3 PASS (Carlos 403; POST 403; nova transação sem dados de Carlos; fichas emitidas filtradas; nível vazio rejeitado).
+
+### BUG-021 — Elegibilidade de devolução/troca não descontava itens trocados — RESOLVIDO
+- **Descoberto em:** 2026-12-17 (varredura) · **Severidade:** Alta
+- **Sintoma:** após troca (seed Carlos: Botina 41 → 42), a Botina 41 continuava elegível para nova devolução/troca (quantidade 1), permitindo saída dupla de estoque.
+- **Causa raiz:** `FiltrosHelper.ElegiveisAsync` e `TransacaoService.QuantidadeRetiradaDisponivelAsync` subtraíam apenas `DevolucaoItens`, ignorando `TrocaItens` (`ProdutoDevolvidoId`/`TamanhoDevolvidoId`).
+- **Correção:** subtração de trocas `Entregue` nas duas rotinas; validação agrupa itens duplicados do POST para somar quantidades antes de comparar com o disponível.
+- **Reteste:** `regressao-varredura.mjs` A4 PASS (Botina 41 ausente em nova devolução/troca; POST de devolução rejeitado com “excede ... (R07)”).
+
+### BUG-022 — Troca web perdia o certificado do item devolvido — RESOLVIDO
+- **Descoberto em:** 2026-12-17 (varredura) · **Severidade:** Alta
+- **Sintoma:** troca feita pela tela gravava `TrocaItens.CertificadoDevolvidoId = NULL` e criava/atualizava saldo do item devolvido com `CertificadoId NULL`, separado do saldo certificado (ex.: Óculos 62 com CA + 1 sem certificado).
+- **Causa raiz:** `Trocas/Nova.cshtml` não enviava o certificado devolvido; `TrocasController.Registrar` não o lia; `RegistrarTrocaAsync` não validava certificados de devolução/novo.
+- **Correção:** hidden `devCertificado_@i` na view, leitura em `TrocasController.Registrar`, validação de certificados em `RegistrarTrocaAsync` e uso do certificado no `EntrarAsync`.
+- **Reteste:** verificação manual/banco: `TrocaItem.CertificadoDevolvidoId` = `01A2824A-8185-754C-...` (não nulo), saldo da Luva G no certificado incrementado (8) sem nova linha nula.
+
+### BUG-023 — Ficha de funcionário excluído sumia e falhava a verificação pública — RESOLVIDO
+- **Descoberto em:** 2026-12-17 (varredura) · **Severidade:** Alta
+- **Sintoma:** após excluir funcionário com ficha emitida (permitido), a ficha continuava no banco mas desaparecia de `/fichas/emitidas`; `/fichas/verificar/{codigo}` respondia “Ficha não encontrada”.
+- **Causa raiz:** `FuncionariosController.Excluir` não checava `FichasEmitidas`/snapshots; `Include(Funcionario)` em FK obrigatória sofria o filtro global de soft-delete do funcionário.
+- **Correção:** exclusão bloqueada com histórico de fichas/snapshots; consultas de `FichasController` (emitidas/emitir) e `FichasPublicController.Verificar` usam `IgnoreQueryFilters()` com `EmpresaId` explícito, mantendo a ficha visível.
+- **Reteste:** verificação manual: funcionário soft-deleted — verificação pública 200 exibindo nome; `/fichas/emitidas` lista a ficha; `regressao-varredura` não exclui mais funcionário com ficha (bloqueio com toast).
+
+### BUG-024 — Campos `bool` duplicados (convite de usuário e alerta ativo) — RESOLVIDO
+- **Descoberto em:** 2026-12-17 (varredura) · **Severidade:** Média
+- **Sintoma:** criar usuário com “Enviar convite” marcado não gerava convite/link; criar alerta com “Alerta ativo” marcado nascia Inativo.
+- **Causa raiz:** hidden `value="false"` antes do checkbox de mesmo nome; model binding usava o primeiro valor.
+- **Correção:** removidos os hidden duplicados em `Views/Usuarios/Index.cshtml` e `Views/Notificacoes/Index.cshtml`; `UsuariosController.Criar` com `enviarConvite` default false (checkbox marcado envia true).
+- **Reteste:** `regressao-varredura.mjs` A7/A8 PASS (link de convite gerado; alerta Ativo criado e Inativo após editar sem `ativo`).
+
+### BUG-025 — Exportações ignoravam filtros da tela — RESOLVIDO
+- **Descoberto em:** 2026-12-17 (varredura) · **Severidade:** Média
+- **Sintoma/escopo:** logs de auditoria ignoravam `acao`; devoluções/trocas ignoravam `texto`; trocas só filtravam produto devolvido; treinamentos ignoravam `setorId`/`texto`; tempo de uso ignorava `texto`; logs operacionais ignoravam `origem`/`maquinaId` (e link sem esses parâmetros).
+- **Correção:** `RelatorioFiltro` ganhou `Origem`/`MaquinaId`; controllers repassam todos os filtros; `ExportacaoDadosService` aplica `Acao`, `Texto` (incl. e-mail), `SetorId`, `ProdutoId` devolvido/novo, `Origem`, `MaquinaId`; view de logs operacionais inclui os parâmetros no link de exportação.
+- **Reteste:** `regressao-varredura.mjs` A9 PASS (filtros de ação, texto, setor e origem comparados com o CSV; link de export inclui origem).
+
+### BUG-026 — Limite R05 e switch global de bloqueio de tamanho (R03) — RESOLVIDO
+- **Descoberto em:** 2026-12-17 (varredura) · **Severidade:** Média
+- **Sintoma:** POST `salvarbloqueios` aceitava 11+ produtos; `BloqueioTamanhoPorFuncionario` desligado não liberava “Herdar” (regra 0) na retirada.
+- **Correção:** `SalvarBloqueios` rejeita >10 válidos antes de alterar dados; `Regras.BloqueiaTamanhoDiferente` (1 bloquear, 2 liberar, 0 herdar da empresa) usada em `TransacaoService.RegistrarRetiradaAsync`.
+- **Reteste:** `regressao-varredura.mjs` A10 PASS (11 produtos → permanece 1 bloqueado; cleanup); unitários `BloqueiaTamanhoDiferente` 6/6 PASS.
+
+### BUG-027 — Webhooks fora do contrato (assinatura, cabeçalho, payload, retry, eventos, segredo) — RESOLVIDO
+- **Descoberto em:** 2026-12-17 (varredura) · **Severidade:** Média
+- **Sintoma:** enviava `SHA256(segredo+payload)` e `X-WebEpi-Signature` (docs diziam HMAC-SHA256/X-Webhook-Signature); payload sem nome do evento; só `retirada.criada` era emitido; `AutomaticRetry(Attempts=0)` desligava retentativa; segredo em texto puro.
+- **Correção:** `WebhookAssinatura.HmacSha256Hex`; payload `{evento, dados}`; cabeçalhos `X-Webhook-Event`/`X-Webhook-Signature`; `WebhookDispatcher` com eventos `retirada.criada`, `ficha.emitida` e `estoque.baixo`; `[AutomaticRetry(Attempts = 2)]`; `ISecretProtector`/`DataProtectionSecretProtector` (`dp:` + Data Protection, fallback para legado); docs atualizadas.
+- **Reteste:** `regressao-webhooks.mjs` 13/13 PASS (listener local: 3 eventos, HMAC validado, retry 500→200); unitário vetor HMAC PASS; banco com segredo `dp:`.
+
+### BUG-028 — Treinamentos: tamanho de vídeo exibia `.ToString("0.0")` literal — RESOLVIDO
+- **Descoberto em:** 2026-12-17 (varredura) · **Severidade:** Baixa
+- **Sintoma:** upload de vídeo mostrava `0,001956...ToString("0.0") MB`.
+- **Causa raiz:** Razor fechava `@(...)` antes de `.ToString("0.0")` em `Views/Treinamentos/Detalhe.cshtml`.
+- **Correção:** expressão envolvida em parênteses externos com cultura `pt-BR`.
+- **Reteste:** `regressao-varredura.mjs` A13 PASS (sem `.ToString(`, com `MB`; vídeo de teste removido).
+
+### BUG-029 — Ficha PDF: página Letter/margens/datas e arquivo órfão do Teste PDF — RESOLVIDO
+- **Descoberto em:** 2026-12-17 (varredura) · **Severidade:** Baixa
+- **Sintoma:** editor aceitava `Pagina=Letter` e margens 0–150, mas o PDF sempre usava A4 e margens 12–120; `{{data}}`/“Emitido em” usavam UTC; Teste PDF salvava PDF no storage sem registro.
+- **Correção:** `FichaPdfGenerator` respeita `Modelo.Pagina` (Letter/A4) e margens 0–150; `FichaPdfModel.EmitidoEmLocal`/`FichaService` preenchem data local usada em placeholders/rodapé; `FichaService.GerarAsync` só salva em storage quando `emitir == true`.
+- **Reteste:** integração `FichaPdfGeneratorTests` 2/2 PASS (MediaBox 612×792 para Letter e A4 595×842; margens 0/150; placeholder com data local).
+
+### BUG-030 — `/api/docs` acessível anonimamente no host de tenant — RESOLVIDO
+- **Descoberto em:** 2026-12-17 (varredura) · **Severidade:** Baixa
+- **Sintoma:** `GET http://empresa-a.localhost:5080/api/docs` sem cookie/chave retornava 200; CHECKLIST dizia “restrito em produção”.
+- **Correção:** em host de tenant exige login e `PodeVer("integracao_api")` (sem login → `/entrar?returnUrl=/api/docs`; sem permissão → 403); host AdminRC permanece público (link na tela de login do AdminRC).
+- **Reteste:** `regressao-varredura.mjs` A15 PASS (anônimo 302; admin autenticado 200; AdminRC 200).
+
+### BUG-031 — Ajustes menores da varredura — RESOLVIDO
+- **Descoberto em:** 2026-12-17 (varredura) · **Severidade:** Baixa
+- **Itens/correção:** (a) R02 ignorava itens bloqueados e tornava retirada impossível — loop R02 agora ignora `bloqueados`; (b) rate limit `login`/`api` era global, não tenant+IP — `Program.cs` passou a particionar por `host|IP`; (c) `RecalcularTempoUso` exigia só `PodeVer` — agora exige `PodeEditar("relatorios")` e a view só mostra o botão quando permitido; (d) coluna “2FA” de `Usuarios/Index` mostrava `Requer2FA` como ativo — agora exibe `TwoFactorEnabled` + badge “Obrigatório” quando aplicável.
+- **Reteste:** build Release 0 erros; unitários 87/87 (novos casos `BloqueiaTamanhoDiferente`); integração 15/15; `has-pending-model-changes` = No changes.
+
 ---
 
 ## Histórico de correções (sessões anteriores à retomada de 17/12/2026)
@@ -187,4 +294,5 @@ Itens já registrados no `CHECKLIST.md` ("Correções aplicadas") e validados na
 | 2026-12-17 ~03:11–03:21 | BUG-001..013 (BUG-014 aberto/monitorar) | build Release 0 erros; unitários 81/81; integração 11/11; vulneráveis 0; EF No changes; smoke 0 falhas; fluxos HTTP 0 falhas; Playwright CT-01 15/15; bateria complementar CT-02..CT-12 34/34 | **PASS** (ver CHECKLIST.md) | `tests/e2e/ct-complementar.mjs`; logs da rodada em `tests/evidence/etapa-13/` |
 | 2026-12-17 ~03:45–03:52 | BUG-015 | salvar produto com imagem (multipart) → redirect `/produtos/detalhe/{id}` 200 + imagem servida | **PASS** (0 falhas) | `tests/e2e/bug015-produto-imagem.mjs` |
 | 2026-12-17 ~03:58–04:13 | BUG-016 | sidebar Relatórios/Fichas: exatamente 1 `active` por grupo (o da página) em 12 URLs | **PASS** (0 falhas) | `tests/e2e/bug016-sidebar-active.mjs` |
+| 2026-12-17 (correção da varredura) | BUG-018..031 | build Release 0 erros; unitários 87/87; integração 15/15; EF No changes; `regressao-varredura.mjs` 39/39; `regressao-webhooks.mjs` 13/13; `fluxos-http` 0; `ct-complementar` 34/34; bug015/016/017 PASS; verificação manual/banco das trocas/fichas | **PASS** | `tests/e2e/regressao-varredura.mjs`, `tests/e2e/regressao-webhooks.mjs`, `tests/NewWebEpi.Tests.Integration/FichaPdfGeneratorTests.cs`, `WebhookAssinaturaTests.cs`, logs desta sessão |
 | _(próximas rodadas)_ | | | | |

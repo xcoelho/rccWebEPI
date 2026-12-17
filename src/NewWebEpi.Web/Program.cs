@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Threading.RateLimiting;
 using Hangfire;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -40,6 +41,7 @@ Directory.CreateDirectory(keysPath);
 builder.Services.AddDataProtection()
     .PersistKeysToFileSystem(new DirectoryInfo(keysPath))
     .SetApplicationName("NewWebEpi");
+builder.Services.AddSingleton<ISecretProtector, DataProtectionSecretProtector>();
 
 builder.Services.AddIdentity<ApplicationUser, IdentityRole<Guid>>(o =>
 {
@@ -88,8 +90,12 @@ builder.Services.AddControllersWithViews(o =>
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = 429;
-    o.AddFixedWindowLimiter("login", opt => { opt.Window = TimeSpan.FromMinutes(1); opt.PermitLimit = 10; opt.QueueLimit = 0; });
-    o.AddFixedWindowLimiter("api", opt => { opt.Window = TimeSpan.FromMinutes(1); opt.PermitLimit = 240; opt.QueueLimit = 0; });
+    static string ChaveLimite(HttpContext ctx) =>
+        $"{(ctx.Request.Host.Host ?? "").ToLowerInvariant()}|{ctx.Connection.RemoteIpAddress?.ToString() ?? "desconhecido"}";
+    o.AddPolicy("login", ctx => RateLimitPartition.GetFixedWindowLimiter(ChaveLimite(ctx), _ =>
+        new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = 10, QueueLimit = 0 }));
+    o.AddPolicy("api", ctx => RateLimitPartition.GetFixedWindowLimiter(ChaveLimite(ctx), _ =>
+        new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = 240, QueueLimit = 0 }));
 });
 
 if (builder.Configuration.GetValue("Hangfire:ServerEnabled", true))

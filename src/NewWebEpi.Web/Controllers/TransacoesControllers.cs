@@ -50,6 +50,10 @@ internal static class FiltrosHelper
                                 join it in db.DevolucaoItens on d.Id equals it.DevolucaoId
                                 where d.FuncionarioId == funcionarioId && d.EmpresaId == empresaId && d.Status == StatusRetirada.Entregue
                                 select new { it.ProdutoId, it.TamanhoId, it.Quantidade }).ToListAsync(ct);
+        var trocados = await (from t in db.Trocas
+                              join ti in db.TrocaItens on t.Id equals ti.TrocaId
+                              where t.FuncionarioId == funcionarioId && t.EmpresaId == empresaId && t.Status == StatusRetirada.Entregue
+                              select new { ti.ProdutoDevolvidoId, ti.TamanhoDevolvidoId, ti.Quantidade }).ToListAsync(ct);
         var saida = new List<ItemElegivelVm>();
         var grupos = retiradas.SelectMany(r => r.Itens.Select(i => new { Retirada = r, Item = i }))
             .GroupBy(x => new { x.Item.ProdutoId, x.Item.TamanhoId });
@@ -58,7 +62,8 @@ internal static class FiltrosHelper
             var primeiro = g.OrderByDescending(x => x.Retirada.DataEntrega).First();
             var retirado = g.Sum(x => x.Item.Quantidade);
             var dev = devolvidos.Where(d => d.ProdutoId == g.Key.ProdutoId && d.TamanhoId == g.Key.TamanhoId).Sum(d => d.Quantidade);
-            var disponivel = retirado - dev;
+            var troc = trocados.Where(t => t.ProdutoDevolvidoId == g.Key.ProdutoId && t.TamanhoDevolvidoId == g.Key.TamanhoId).Sum(t => t.Quantidade);
+            var disponivel = retirado - dev - troc;
             if (disponivel <= 0) continue;
             saida.Add(new ItemElegivelVm
             {
@@ -99,7 +104,7 @@ public class RetiradasController : BaseController
             var t = f.Texto.Trim();
             q = q.Where(r => r.Funcionario!.Nome.Contains(t) || r.Funcionario.Matricula.Contains(t));
         }
-        if (Tenant.SetoresPermitidos is { Count: > 0 })
+        if (Tenant.SetoresPermitidos is not null)
         {
             var ids = Tenant.SetoresPermitidos.ToList();
             q = q.Where(r => r.Funcionario!.SetorId != null && ids.Contains(r.Funcionario.SetorId.Value));
@@ -145,7 +150,7 @@ public class RetiradasController : BaseController
     private async Task<RetiradaNovaVm> MontarNovaAsync(Guid? funcionarioId, Guid? armazemId, CancellationToken ct)
     {
         var funcs = Db.Funcionarios.Include(f => f.Setor).Where(f => f.EmpresaId == EmpresaId && f.Situacao == SituacaoFuncionario.Ativo);
-        if (Tenant.SetoresPermitidos is { Count: > 0 })
+        if (Tenant.SetoresPermitidos is not null)
         {
             var ids = Tenant.SetoresPermitidos.ToList();
             funcs = funcs.Where(f => f.SetorId != null && ids.Contains(f.SetorId.Value));
@@ -162,6 +167,7 @@ public class RetiradasController : BaseController
         var func = await Db.Funcionarios.Include(f => f.TamanhosFixados).Include(f => f.ProdutosBloqueados).Include(f => f.Setor).Include(f => f.Grupo)
             .FirstOrDefaultAsync(f => f.Id == funcionarioId.Value && f.EmpresaId == EmpresaId, ct);
         if (func == null) { vm.Erro = "Funcionário não encontrado."; return vm; }
+        if (!SetorPermitido(func.SetorId)) { vm.Erro = "Funcionário fora dos setores permitidos para o seu nível de acesso."; return vm; }
         vm.Funcionario = func;
         if (func.GrupoId == null) { vm.Erro = "Funcionário não possui grupo de EPI definido. Vincule um grupo no cadastro do funcionário."; return vm; }
         var regras = (await ObterGuiaAsync()).Regras;
@@ -202,6 +208,7 @@ public class RetiradasController : BaseController
     public async Task<IActionResult> Registrar(Guid funcionarioId, Guid armazemId, string? observacao, IFormCollection form, CancellationToken ct)
     {
         if (!await PodeEditar("retiradas")) return Negar();
+        if (!await FuncionarioNoEscopoAsync(funcionarioId, ct)) return Negar();
         var input = new RetiradaInput { FuncionarioId = funcionarioId, ArmazemId = armazemId, Observacao = string.IsNullOrWhiteSpace(observacao) ? null : observacao.Trim(), TipoEntrega = "Normal" };
         foreach (var selecionado in form["item"].Where(v => !string.IsNullOrWhiteSpace(v)))
         {
@@ -305,7 +312,7 @@ public class DevolucoesController : BaseController
             var t = f.Texto.Trim();
             q = q.Where(d => d.Funcionario!.Nome.Contains(t) || d.Funcionario.Matricula.Contains(t));
         }
-        if (Tenant.SetoresPermitidos is { Count: > 0 })
+        if (Tenant.SetoresPermitidos is not null)
         {
             var ids = Tenant.SetoresPermitidos.ToList();
             q = q.Where(d => d.Funcionario!.SetorId != null && ids.Contains(d.Funcionario.SetorId.Value));
@@ -343,7 +350,7 @@ public class DevolucoesController : BaseController
     private async Task<DevolucaoNovaVm> MontarNovaAsync(Guid? funcionarioId, Guid? armazemId, CancellationToken ct)
     {
         var funcs = Db.Funcionarios.Include(f => f.Setor).Where(f => f.EmpresaId == EmpresaId && f.Situacao != SituacaoFuncionario.Desligado);
-        if (Tenant.SetoresPermitidos is { Count: > 0 })
+        if (Tenant.SetoresPermitidos is not null)
         {
             var ids = Tenant.SetoresPermitidos.ToList();
             funcs = funcs.Where(f => f.SetorId != null && ids.Contains(f.SetorId.Value));
@@ -358,6 +365,7 @@ public class DevolucoesController : BaseController
         if (!funcionarioId.HasValue) return vm;
         var func = await Db.Funcionarios.FirstOrDefaultAsync(f => f.Id == funcionarioId.Value && f.EmpresaId == EmpresaId, ct);
         if (func == null) { vm.Erro = "Funcionário não encontrado."; return vm; }
+        if (!SetorPermitido(func.SetorId)) { vm.Erro = "Funcionário fora dos setores permitidos para o seu nível de acesso."; return vm; }
         vm.Funcionario = func;
         vm.Itens = await FiltrosHelper.ElegiveisAsync(Db, EmpresaId, func.Id, ct);
         return vm;
@@ -376,6 +384,7 @@ public class DevolucoesController : BaseController
     public async Task<IActionResult> Registrar(Guid funcionarioId, Guid armazemId, string? observacao, IFormCollection form, CancellationToken ct)
     {
         if (!await PodeEditar("devolucoes")) return Negar();
+        if (!await FuncionarioNoEscopoAsync(funcionarioId, ct)) return Negar();
         var input = new DevolucaoInput { FuncionarioId = funcionarioId, ArmazemId = armazemId, Observacao = string.IsNullOrWhiteSpace(observacao) ? null : observacao.Trim() };
         foreach (var idx in form["sel"].Where(v => !string.IsNullOrWhiteSpace(v)))
         {
@@ -466,7 +475,7 @@ public class TrocasController : BaseController
             var termo = f.Texto.Trim();
             q = q.Where(x => x.Funcionario!.Nome.Contains(termo) || x.Funcionario.Matricula.Contains(termo));
         }
-        if (Tenant.SetoresPermitidos is { Count: > 0 })
+        if (Tenant.SetoresPermitidos is not null)
         {
             var ids = Tenant.SetoresPermitidos.ToList();
             q = q.Where(x => x.Funcionario!.SetorId != null && ids.Contains(x.Funcionario.SetorId.Value));
@@ -505,7 +514,7 @@ public class TrocasController : BaseController
     private async Task<TrocaNovaVm> MontarNovaAsync(Guid? funcionarioId, Guid? armazemId, CancellationToken ct)
     {
         var funcs = Db.Funcionarios.Include(f => f.Setor).Where(f => f.EmpresaId == EmpresaId && f.Situacao != SituacaoFuncionario.Desligado);
-        if (Tenant.SetoresPermitidos is { Count: > 0 })
+        if (Tenant.SetoresPermitidos is not null)
         {
             var ids = Tenant.SetoresPermitidos.ToList();
             funcs = funcs.Where(f => f.SetorId != null && ids.Contains(f.SetorId.Value));
@@ -521,6 +530,7 @@ public class TrocasController : BaseController
         if (!funcionarioId.HasValue) return vm;
         var func = await Db.Funcionarios.FirstOrDefaultAsync(f => f.Id == funcionarioId.Value && f.EmpresaId == EmpresaId, ct);
         if (func == null) { vm.Erro = "Funcionário não encontrado."; return vm; }
+        if (!SetorPermitido(func.SetorId)) { vm.Erro = "Funcionário fora dos setores permitidos para o seu nível de acesso."; return vm; }
         vm.Funcionario = func;
         vm.ItensElegiveis = await FiltrosHelper.ElegiveisAsync(Db, EmpresaId, func.Id, ct);
         return vm;
@@ -539,18 +549,20 @@ public class TrocasController : BaseController
     public async Task<IActionResult> Registrar(Guid funcionarioId, Guid armazemId, string? observacao, IFormCollection form, CancellationToken ct)
     {
         if (!await PodeEditar("trocas")) return Negar();
+        if (!await FuncionarioNoEscopoAsync(funcionarioId, ct)) return Negar();
         var input = new TrocaInput { FuncionarioId = funcionarioId, ArmazemId = armazemId, Observacao = string.IsNullOrWhiteSpace(observacao) ? null : observacao.Trim() };
         foreach (var idx in form["sel"].Where(v => !string.IsNullOrWhiteSpace(v)))
         {
             if (!Guid.TryParse(form[$"devProduto_{idx}"], out var devProdutoId)) continue;
             var devTamanhoId = Guid.TryParse(form[$"devTamanho_{idx}"], out var dt) ? dt : Guid.Empty;
+            Guid? devCertId = Guid.TryParse(form[$"devCertificado_{idx}"], out var dc) ? dc : null;
             if (!Guid.TryParse(form[$"novoProduto_{idx}"], out var novoProdutoId)) continue;
             var novoTamanhoId = Guid.TryParse(form[$"novoTamanho_{idx}"], out var nt) ? nt : Guid.Empty;
             Guid? novoCertId = Guid.TryParse(form[$"novoCertificado_{idx}"], out var nc) ? nc : null;
             var qtd = decimal.TryParse(form[$"quantidade_{idx}"], NumberStyles.Any, CultureInfo.InvariantCulture, out var q) ? q : 0m;
             input.Itens.Add(new TrocaItemInput
             {
-                ProdutoDevolvidoId = devProdutoId, TamanhoDevolvidoId = devTamanhoId,
+                ProdutoDevolvidoId = devProdutoId, TamanhoDevolvidoId = devTamanhoId, CertificadoDevolvidoId = devCertId,
                 ProdutoNovoId = novoProdutoId, TamanhoNovoId = novoTamanhoId, CertificadoNovoId = novoCertId, Quantidade = qtd
             });
         }

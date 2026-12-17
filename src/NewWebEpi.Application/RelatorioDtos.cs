@@ -25,6 +25,8 @@ public sealed class RelatorioFiltro
     public string? Tipo { get; set; }
     public string? Categoria { get; set; }
     public string? Acao { get; set; }
+    public int? Origem { get; set; }
+    public Guid? MaquinaId { get; set; }
     public List<Guid>? FuncionarioIds { get; set; }
     public List<Guid>? SetoresPermitidos { get; set; }
     public int Formato { get; set; } = (int)TipoExportacao.Xlsx;

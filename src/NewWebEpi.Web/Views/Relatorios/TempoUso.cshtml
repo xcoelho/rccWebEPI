@@ -41,10 +41,13 @@
         <a class="btn link" href="/relatorios/tempo-uso">Limpar</a>
     </form>
     <div class="toolbar-actions">
-        <form method="post" action="/relatorios/recalcular-tempo-uso">
-            @Html.AntiForgeryToken()
-            <button class="btn ghost" type="submit">Recalcular agora</button>
-        </form>
+        @if (ViewBag.PodeRecalcular is true)
+        {
+            <form method="post" action="/relatorios/recalcular-tempo-uso">
+                @Html.AntiForgeryToken()
+                <button class="btn ghost" type="submit">Recalcular agora</button>
+            </form>
+        }
         <a class="btn ghost" href="/relatorios/exportar-tempo-uso?formato=1@qsExport">@Html.Raw(Icons.Get("download")) XLSX</a>
         <a class="btn ghost" href="/relatorios/exportar-tempo-uso?formato=2@qsExport">CSV</a>
     </div>

@@ -98,6 +98,7 @@ else if (Model.Funcionario != null)
                                             </label>
                                             <input type="hidden" name="devProduto_@i" value="@item.Item.ProdutoId" />
                                             <input type="hidden" name="devTamanho_@i" value="@item.Item.TamanhoId" />
+                                            <input type="hidden" name="devCertificado_@i" value="@item.Item.CertificadoId" />
                                         </td>
                                         <td class="right"><strong>@Fmt.Qtd(item.Disponivel)</strong></td>
                                         <td style="width:120px">

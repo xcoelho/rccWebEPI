@@ -84,6 +84,10 @@ public static class Regras
     public static bool ExigeReposicao(int retiradaObrigatoriaProduto, bool retiradaObrigatoriaGlobal)
         => retiradaObrigatoriaProduto switch { 1 => true, 2 => false, _ => retiradaObrigatoriaGlobal };
 
+    // R03 — bloqueio de tamanho: 1 habilitada, 2 desabilitada, 0 herda a regra da empresa.
+    public static bool BloqueiaTamanhoDiferente(int regraFuncionario, bool regraEmpresa)
+        => regraFuncionario switch { 1 => true, 2 => false, _ => regraEmpresa };
+
     public static string Slugify(string valor)
     {
         var s = (valor ?? "").Trim().ToLowerInvariant();

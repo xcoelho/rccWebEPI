@@ -13,11 +13,11 @@ public sealed class TransacaoService : ITransacaoService
     private readonly ITenantContext _tenant;
     private readonly IDateTimeProvider _dt;
     private readonly INotificacaoService _notificacoes;
-    private readonly IJobScheduler _jobs;
+    private readonly WebhookDispatcher _webhooks;
     private readonly ICurrentUser _user;
-    public TransacaoService(AppDbContext db, EstoqueMotor motor, ITenantContext tenant, IDateTimeProvider dt, INotificacaoService notificacoes, IJobScheduler jobs, ICurrentUser user)
+    public TransacaoService(AppDbContext db, EstoqueMotor motor, ITenantContext tenant, IDateTimeProvider dt, INotificacaoService notificacoes, WebhookDispatcher webhooks, ICurrentUser user)
     {
-        _db = db; _motor = motor; _tenant = tenant; _dt = dt; _notificacoes = notificacoes; _jobs = jobs; _user = user;
+        _db = db; _motor = motor; _tenant = tenant; _dt = dt; _notificacoes = notificacoes; _webhooks = webhooks; _user = user;
     }
 
     public async Task<OperacaoResultado> RegistrarRetiradaAsync(RetiradaInput input, CancellationToken ct = default)
@@ -29,6 +29,8 @@ public sealed class TransacaoService : ITransacaoService
 
         var func = await _db.Funcionarios.Include(f => f.TamanhosFixados).FirstOrDefaultAsync(f => f.Id == input.FuncionarioId, ct);
         if (func == null) return OperacaoResultado.Falha("Funcionário não encontrado.");
+        if (_tenant.SetoresPermitidos is { } permitidosRet && (func.SetorId == null || !permitidosRet.Contains(func.SetorId.Value)))
+            return OperacaoResultado.Falha("Funcionário fora dos setores permitidos para o seu nível de acesso.");
         if (func.Situacao != SituacaoFuncionario.Ativo) return OperacaoResultado.Falha("Funcionário inativo ou desligado não pode participar de retiradas.");
         if (!await _db.Armazens.AnyAsync(a => a.Id == input.ArmazemId, ct)) return OperacaoResultado.Falha("Armazém não encontrado.");
         if (func.GrupoId == null) return OperacaoResultado.Falha("Funcionário não possui grupo de EPI definido.");
@@ -62,7 +64,8 @@ public sealed class TransacaoService : ITransacaoService
             if (item.CertificadoId.HasValue && !gp.Produto.Certificados.Any(c => c.Id == item.CertificadoId)) { erros.Add($"Certificado inválido para \"{gp.Produto.Nome}\"."); continue; }
 
             var fix = func.TamanhosFixados.FirstOrDefault(f => f.ProdutoId == item.ProdutoId);
-            if (fix?.TamanhoId != null && fix.RegraBloqueio != 2 && fix.TamanhoId != item.TamanhoId && !item.TamanhoAutorizado)
+            if (fix?.TamanhoId != null && fix.TamanhoId != item.TamanhoId
+                && Regras.BloqueiaTamanhoDiferente(fix.RegraBloqueio, regras.BloqueioTamanhoPorFuncionario) && !item.TamanhoAutorizado)
                 erros.Add($"Tamanho divergente para \"{gp.Produto.Nome}\": exige autorização de supervisor e motivo (R03).");
 
             if (item.TamanhoAutorizado && (string.IsNullOrWhiteSpace(item.AutorizadoPor) || string.IsNullOrWhiteSpace(item.MotivoAutorizacao)))
@@ -73,6 +76,7 @@ public sealed class TransacaoService : ITransacaoService
         foreach (var gp in grupoProdutos)
         {
             if (gp.Produto == null) continue;
+            if (bloqueados.Contains(gp.ProdutoId)) continue;
             if (!Regras.ExigeReposicao(gp.Produto.RetiradaObrigatoria, regras.RetiradaObrigatoria)) continue;
             if (!ultimaPorProduto.TryGetValue(gp.ProdutoId, out var ultima)) continue;
             var dataUltima = DateOnly.FromDateTime(_dt.ParaLocal(ultima).DateTime);
@@ -197,23 +201,14 @@ public sealed class TransacaoService : ITransacaoService
         catch { /* notificação não deve impedir a transação */ }
         try
         {
-            var webhooks = await _db.Webhooks.Where(w => w.EmpresaId == empresaId && w.Ativo).ToListAsync(ct);
-            foreach (var w in webhooks)
-            {
-                var eventos = (w.Eventos ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                if (!eventos.Contains("*") && !eventos.Contains("retirada.criada") && !eventos.Contains("retirada")) continue;
-                var entrega = new WebhookEntrega
-                {
-                    EmpresaId = empresaId, WebhookId = w.Id, Evento = "retirada.criada",
-                    PayloadJson = JsonSerializer.Serialize(new { retiradaId = retirada.Id, funcionario = nomeFuncionario, dataEntrega = retirada.DataEntrega }),
-                    Status = StatusEnvio.Pendente, CriadoEmUtc = _dt.UtcNow
-                };
-                _db.WebhookEntregas.Add(entrega);
-                await _db.SaveChangesAsync(ct);
-                _jobs.AgendarWebhook(entrega.Id);
-            }
+            await _webhooks.EnviarAsync(empresaId, "retirada.criada", new { retiradaId = retirada.Id, funcionario = nomeFuncionario, dataEntrega = retirada.DataEntrega }, ct);
         }
         catch { }
+        foreach (var item in retirada.Itens)
+        {
+            try { await _webhooks.EnviarEstoqueBaixoAsync(empresaId, retirada.ArmazemId, item.ProdutoId, item.TamanhoId, ct); }
+            catch { }
+        }
     }
 
     private async Task<decimal> QuantidadeRetiradaDisponivelAsync(Guid funcionarioId, Guid produtoId, Guid tamanhoId, Guid? retiradaItemId, CancellationToken ct)
@@ -228,7 +223,12 @@ public sealed class TransacaoService : ITransacaoService
         var devolvido = await _db.DevolucaoItens.Where(di => di.ProdutoId == produtoId && di.TamanhoId == tamanhoId
                 && _db.Devolucoes.Any(d => d.Id == di.DevolucaoId && d.FuncionarioId == funcionarioId && d.Status == StatusRetirada.Entregue))
             .SumAsync(di => di.Quantidade, ct);
-        return retirado - devolvido;
+        var trocado = await (from t in _db.Trocas
+                             join ti in _db.TrocaItens on t.Id equals ti.TrocaId
+                             where t.FuncionarioId == funcionarioId && t.Status == StatusRetirada.Entregue
+                                   && ti.ProdutoDevolvidoId == produtoId && ti.TamanhoDevolvidoId == tamanhoId
+                             select ti.Quantidade).SumAsync(ct);
+        return retirado - devolvido - trocado;
     }
 
     public async Task<OperacaoResultado> RegistrarDevolucaoAsync(DevolucaoInput input, CancellationToken ct = default)
@@ -239,6 +239,8 @@ public sealed class TransacaoService : ITransacaoService
         if (input.Itens.Any(i => i.Quantidade <= 0)) return OperacaoResultado.Falha("A quantidade deve ser maior que zero.");
         var func = await _db.Funcionarios.FirstOrDefaultAsync(f => f.Id == input.FuncionarioId, ct);
         if (func == null) return OperacaoResultado.Falha("Funcionário não encontrado.");
+        if (_tenant.SetoresPermitidos is { } permitidosDev && (func.SetorId == null || !permitidosDev.Contains(func.SetorId.Value)))
+            return OperacaoResultado.Falha("Funcionário fora dos setores permitidos para o seu nível de acesso.");
         if (!await _db.Armazens.AnyAsync(a => a.Id == input.ArmazemId, ct)) return OperacaoResultado.Falha("Armazém não encontrado.");
 
         var erros = new List<string>();
@@ -251,8 +253,13 @@ public sealed class TransacaoService : ITransacaoService
             if (item.CertificadoId.HasValue && !await _db.ProdutoCertificados.AnyAsync(c => c.Id == item.CertificadoId && c.ProdutoId == produto.Id, ct))
             { erros.Add($"Certificado inválido para \"{produto.Nome}\"."); continue; }
             produtos[produto.Id] = produto;
-            var disponivel = await QuantidadeRetiradaDisponivelAsync(func.Id, item.ProdutoId, item.TamanhoId, item.RetiradaItemId, ct);
-            if (item.Quantidade > disponivel)
+        }
+        foreach (var grupo in input.Itens.Where(i => produtos.ContainsKey(i.ProdutoId)).GroupBy(i => new { i.ProdutoId, i.TamanhoId, i.RetiradaItemId }))
+        {
+            var produto = produtos[grupo.Key.ProdutoId];
+            var disponivel = await QuantidadeRetiradaDisponivelAsync(func.Id, grupo.Key.ProdutoId, grupo.Key.TamanhoId, grupo.Key.RetiradaItemId, ct);
+            var total = grupo.Sum(i => i.Quantidade);
+            if (total > disponivel)
                 erros.Add($"Quantidade devolvida de \"{produto.Nome}\" excede a quantidade retirada ({disponivel:0.####}) (R07).");
         }
         if (erros.Count > 0) return OperacaoResultado.Falha(erros);
@@ -309,20 +316,31 @@ public sealed class TransacaoService : ITransacaoService
         if (input.Itens.Any(i => i.Quantidade <= 0)) return OperacaoResultado.Falha("A quantidade deve ser maior que zero.");
         var func = await _db.Funcionarios.FirstOrDefaultAsync(f => f.Id == input.FuncionarioId, ct);
         if (func == null) return OperacaoResultado.Falha("Funcionário não encontrado.");
+        if (_tenant.SetoresPermitidos is { } permitidosTroca && (func.SetorId == null || !permitidosTroca.Contains(func.SetorId.Value)))
+            return OperacaoResultado.Falha("Funcionário fora dos setores permitidos para o seu nível de acesso.");
         if (!await _db.Armazens.AnyAsync(a => a.Id == input.ArmazemId, ct)) return OperacaoResultado.Falha("Armazém não encontrado.");
 
         var erros = new List<string>();
         var produtos = new Dictionary<Guid, Produto>();
         foreach (var item in input.Itens)
         {
-            var dev = await _db.Produtos.Include(p => p.Tamanhos).FirstOrDefaultAsync(p => p.Id == item.ProdutoDevolvidoId, ct);
-            var novo = await _db.Produtos.Include(p => p.Tamanhos).FirstOrDefaultAsync(p => p.Id == item.ProdutoNovoId, ct);
+            var dev = await _db.Produtos.Include(p => p.Tamanhos).Include(p => p.Certificados).FirstOrDefaultAsync(p => p.Id == item.ProdutoDevolvidoId, ct);
+            var novo = await _db.Produtos.Include(p => p.Tamanhos).Include(p => p.Certificados).FirstOrDefaultAsync(p => p.Id == item.ProdutoNovoId, ct);
             if (dev == null || novo == null) { erros.Add("Produto não encontrado."); continue; }
             if (dev.Tamanhos.All(t => t.Id != item.TamanhoDevolvidoId)) { erros.Add($"Tamanho devolvido inválido para \"{dev.Nome}\"."); continue; }
             if (novo.Tamanhos.All(t => t.Id != item.TamanhoNovoId)) { erros.Add($"Tamanho novo inválido para \"{novo.Nome}\"."); continue; }
+            if (item.CertificadoDevolvidoId.HasValue && !dev.Certificados.Any(c => c.Id == item.CertificadoDevolvidoId))
+            { erros.Add($"Certificado devolvido inválido para \"{dev.Nome}\"."); continue; }
+            if (item.CertificadoNovoId.HasValue && !novo.Certificados.Any(c => c.Id == item.CertificadoNovoId))
+            { erros.Add($"Certificado novo inválido para \"{novo.Nome}\"."); continue; }
             produtos[dev.Id] = dev; produtos[novo.Id] = novo;
-            var disponivel = await QuantidadeRetiradaDisponivelAsync(func.Id, dev.Id, item.TamanhoDevolvidoId, null, ct);
-            if (item.Quantidade > disponivel)
+        }
+        foreach (var grupo in input.Itens.Where(i => produtos.ContainsKey(i.ProdutoDevolvidoId) && produtos.ContainsKey(i.ProdutoNovoId)).GroupBy(i => new { i.ProdutoDevolvidoId, i.TamanhoDevolvidoId }))
+        {
+            var dev = produtos[grupo.Key.ProdutoDevolvidoId];
+            var disponivel = await QuantidadeRetiradaDisponivelAsync(func.Id, grupo.Key.ProdutoDevolvidoId, grupo.Key.TamanhoDevolvidoId, null, ct);
+            var total = grupo.Sum(i => i.Quantidade);
+            if (total > disponivel)
                 erros.Add($"Quantidade devolvida de \"{dev.Nome}\" excede a quantidade retirada ({disponivel:0.####}) (R07).");
         }
         if (erros.Count > 0) return OperacaoResultado.Falha(erros);
@@ -374,6 +392,11 @@ public sealed class TransacaoService : ITransacaoService
         {
             await tx.RollbackAsync(ct);
             throw;
+        }
+        foreach (var item in input.Itens)
+        {
+            try { await _webhooks.EnviarEstoqueBaixoAsync(empresaId.Value, input.ArmazemId, item.ProdutoNovoId, item.TamanhoNovoId, ct); }
+            catch { }
         }
         return OperacaoResultado.Sucesso(troca.Id, "Troca registrada com sucesso.");
     }

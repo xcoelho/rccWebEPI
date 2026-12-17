@@ -115,6 +115,16 @@ public class RegrasTests
         => Assert.Equal(esperado, Regras.ExigeReposicao(produto, global));
 
     [Theory]
+    [InlineData(1, false, true)]
+    [InlineData(1, true, true)]
+    [InlineData(2, true, false)]
+    [InlineData(2, false, false)]
+    [InlineData(0, true, true)]
+    [InlineData(0, false, false)]
+    public void BloqueiaTamanhoDiferente(int regra, bool empresa, bool esperado)
+        => Assert.Equal(esperado, Regras.BloqueiaTamanhoDiferente(regra, empresa));
+
+    [Theory]
     [InlineData("Empresa Açaí & Cia.", "empresa-acai-cia")]
     [InlineData("  Óculos  ", "oculos")]
     [InlineData("São Paulo--SP", "sao-paulo-sp")]

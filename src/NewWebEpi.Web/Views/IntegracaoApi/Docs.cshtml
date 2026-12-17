@@ -90,8 +90,8 @@ X-Api-Key: epi_xxxxxxxx_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</pre>
 
         <div class="card card-pad" style="display:grid;gap:12px">
             <h2>Webhooks</h2>
-            <p class="small">Os webhooks cadastrados recebem um <code>POST</code> com JSON contendo o evento e os dados. Os eventos disponíveis são <code>retirada.criada</code>, <code>estoque.baixo</code>, <code>ficha.emitida</code> ou <code>*</code> (todos).</p>
-            <p class="small">Cada entrega inclui o cabeçalho <code>X-Webhook-Signature</code> com o HMAC-SHA256 do corpo da requisição usando o segredo do webhook. Valide a assinatura antes de processar o evento:</p>
+            <p class="small">Os webhooks cadastrados recebem um <code>POST</code> com JSON no formato <code>{ "evento": "...", "dados": { ... } }</code>. O evento também é enviado no cabeçalho <code>X-Webhook-Event</code>. Os eventos disponíveis são <code>retirada.criada</code>, <code>estoque.baixo</code>, <code>ficha.emitida</code> ou <code>*</code> (todos).</p>
+            <p class="small">Cada entrega inclui o cabeçalho <code>X-Webhook-Signature</code> com o HMAC-SHA256 (hexadecimal, minúsculo) do corpo bruto da requisição usando o segredo do webhook. Valide a assinatura antes de processar o evento:</p>
             <pre>// Node.js
 const crypto = require('crypto');
 const esperado = crypto.createHmac('sha256', SEGREDO).update(corpoBruto).digest('hex');

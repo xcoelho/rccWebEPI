@@ -68,6 +68,7 @@
 - [x] Seed: `CertificadoId` gravado em saldos, movimentações, retiradas, devoluções, trocas e empresa B
 - [x] `AppDbContext`: navegações `Produto.Tamanhos`/`Certificados` corrigidas (removeu FK sombra)
 - [x] Porta no container: `Urls` removido de `appsettings.Development.json` (vencia o `ASPNETCORE_URLS` e prendia o app em `localhost:5080` dentro do container); porta local 5080 preservada via `Properties/launchSettings.json` (`dotnet run`)
+- [x] Correção da varredura (BUG-018..031): migration `DropAuditLogsEmpresaFk` (login AdminRC); redirects de Funcionários; autorização por setor fail-closed; desconto de trocas na elegibilidade; certificado na troca; bloqueio/resiliência de ficha; campos `bool` duplicados; filtros das exportações; limite R05 e switch R03; webhooks HMAC/retry/eventos/segredo; `/api/docs` com auth no tenant; PDF Letter/margens/datas; tamanho de vídeo; rate-limit por host+IP; recálculo com `PodeEditar`; coluna 2FA
 
 ### Testes já executados com sucesso
 - [x] Build do projeto Web: 0 erros (14 avisos, incluindo `NU1903` System.Text.Json 11.0.0)
@@ -78,6 +79,7 @@
 - [x] Etapa 0 no Docker: `deploy/Dockerfile` multi-stage (sdk 10 → aspnet 10, non-root `app` uid 1654, curl + libfontconfig1 p/ QuestPDF, volumes storage/keys), `docker-compose.dev.yml`/`prod.yml` validados (`config -q`), Caddyfiles dev/prod, `.env.example`, `README.md`, `.github/workflows/ci.yml` (build Release, unitários, GHCR por SHA, job smoke com stack dev)
 - [x] Stack dev no Docker do zero: `migrate` one-shot exit 0 (schema + seed + RLS), `web` healthy, `/health/ready` 200 (DB + storage), container non-root; `ops/scripts/smoke.sh` **0 falhas** e `tests/e2e/fluxos-http.mjs` **0 falhas** contra a stack em container (inclui PDF QuestPDF no Linux)
 - [x] Rodada de testes 17/12/2026 ~03:11–03:23: build Release 0 erros · unitários 81/81 · integração 11/11 (banco `NewWebEpiTests` recriado) · vulneráveis 0 · EF "No changes" · smoke 0 falhas · fluxos HTTP 0 falhas · Playwright CT-01 15/15 · bateria complementar CT-02..CT-12 **34/34** (`tests/e2e/ct-complementar.mjs`) · gate Etapa 13 PASS (`tests/evidence/etapa-13/RELATORIO.md`). Bugs da rodada: `bugs.md` BUG-011..014
+- [x] Rodada de correção da varredura (17/12/2026): build Release 0 erros · unitários **87/87** · integração **15/15** (banco `NewWebEpiTests`) · `dotnet ef migrations has-pending-model-changes` = No changes · `tests/e2e/regressao-varredura.mjs` **39/39** · `tests/e2e/regressao-webhooks.mjs` **13/13** · `fluxos-http.mjs` 0 falhas · `ct-complementar.mjs` 34/34 · `bug015/016/017` PASS · verificação manual/banco: AdminRC login/auditoria, troca com certificado, ficha de funcionário soft-deleted, HMAC/retry dos webhooks. Bugs/correções: `bugs.md` BUG-018..031
 
 ---
 

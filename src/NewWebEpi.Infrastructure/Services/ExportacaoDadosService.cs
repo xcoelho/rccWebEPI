@@ -20,9 +20,10 @@ public sealed class ExportacaoDadosService
     private readonly FichaService _fichas;
     private readonly ITenantContext _tenant;
     private readonly ICurrentUser _user;
+    private readonly WebhookDispatcher _webhooks;
 
-    public ExportacaoDadosService(AppDbContext db, IExportService export, IFileStorageService storage, IDateTimeProvider dt, FichaService fichas, ITenantContext tenant, ICurrentUser user)
-    { _db = db; _export = export; _storage = storage; _dt = dt; _fichas = fichas; _tenant = tenant; _user = user; }
+    public ExportacaoDadosService(AppDbContext db, IExportService export, IFileStorageService storage, IDateTimeProvider dt, FichaService fichas, ITenantContext tenant, ICurrentUser user, WebhookDispatcher webhooks)
+    { _db = db; _export = export; _storage = storage; _dt = dt; _fichas = fichas; _tenant = tenant; _user = user; _webhooks = webhooks; }
 
     private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
 
@@ -38,7 +39,7 @@ public sealed class ExportacaoDadosService
         if (f.FuncionarioId.HasValue) q = q.Where(x => x.Id == f.FuncionarioId.Value);
         if (f.FuncionarioIds is { Count: > 0 }) q = q.Where(x => f.FuncionarioIds.Contains(x.Id));
         if (f.SetorId.HasValue) q = q.Where(x => x.SetorId == f.SetorId.Value);
-        if (f.SetoresPermitidos is { Count: > 0 }) { var ids = f.SetoresPermitidos; q = q.Where(x => x.SetorId != null && ids.Contains(x.SetorId.Value)); }
+        if (f.SetoresPermitidos is not null) { var ids = f.SetoresPermitidos; q = q.Where(x => x.SetorId != null && ids.Contains(x.SetorId.Value)); }
         if (f.GrupoId.HasValue) q = q.Where(x => x.GrupoId == f.GrupoId.Value);
         if (!string.IsNullOrWhiteSpace(f.Texto))
         {
@@ -220,7 +221,7 @@ public sealed class ExportacaoDadosService
         if (f.Status.HasValue) q = q.Where(r => (int)r.Status == f.Status.Value);
         if (!string.IsNullOrWhiteSpace(f.StatusAprovacao)) q = q.Where(r => r.StatusAprovacao == f.StatusAprovacao);
         if (!string.IsNullOrWhiteSpace(f.TipoEntrega)) q = q.Where(r => r.TipoEntrega == f.TipoEntrega);
-        if (f.SetoresPermitidos is { Count: > 0 }) { var ids = f.SetoresPermitidos; q = q.Where(r => r.Funcionario!.SetorId != null && ids.Contains(r.Funcionario.SetorId.Value)); }
+        if (f.SetoresPermitidos is not null) { var ids = f.SetoresPermitidos; q = q.Where(r => r.Funcionario!.SetorId != null && ids.Contains(r.Funcionario.SetorId.Value)); }
         if (!string.IsNullOrWhiteSpace(f.Texto)) { var t = f.Texto.Trim(); q = q.Where(r => r.Funcionario!.Nome.Contains(t) || r.Funcionario.Matricula.Contains(t)); }
         var dados = await q.OrderByDescending(r => r.DataEntrega).Take(50000).ToListAsync(ct);
         return dados.Where(r => NoPeriodo(DataDe(r.DataEntrega), f)).ToList();
@@ -270,7 +271,12 @@ public sealed class ExportacaoDadosService
         if (f.ArmazemId.HasValue) q = q.Where(d => d.ArmazemId == f.ArmazemId.Value);
         if (f.ProdutoId.HasValue) q = q.Where(d => d.Itens.Any(i => i.ProdutoId == f.ProdutoId.Value));
         if (f.Status.HasValue) q = q.Where(d => (int)d.Status == f.Status.Value);
-        if (f.SetoresPermitidos is { Count: > 0 }) { var ids = f.SetoresPermitidos; q = q.Where(d => d.Funcionario!.SetorId != null && ids.Contains(d.Funcionario.SetorId.Value)); }
+        if (!string.IsNullOrWhiteSpace(f.Texto))
+        {
+            var t = f.Texto.Trim();
+            q = q.Where(d => d.Funcionario!.Nome.Contains(t) || d.Funcionario.Matricula.Contains(t));
+        }
+        if (f.SetoresPermitidos is not null) { var ids = f.SetoresPermitidos; q = q.Where(d => d.Funcionario!.SetorId != null && ids.Contains(d.Funcionario.SetorId.Value)); }
         var dados = (await q.OrderByDescending(d => d.DataHora).Take(50000).ToListAsync(ct)).Where(d => NoPeriodo(DataDe(d.DataHora), f)).ToList();
         var linhas = new List<object?[]>();
         foreach (var d in dados)
@@ -287,8 +293,13 @@ public sealed class ExportacaoDadosService
         if (f.FuncionarioId.HasValue) q = q.Where(t => t.FuncionarioId == f.FuncionarioId.Value);
         if (f.SetorId.HasValue) q = q.Where(t => t.Funcionario!.SetorId == f.SetorId.Value);
         if (f.ArmazemId.HasValue) q = q.Where(t => t.ArmazemId == f.ArmazemId.Value);
-        if (f.ProdutoId.HasValue) q = q.Where(t => t.Itens.Any(i => i.ProdutoDevolvidoId == f.ProdutoId.Value));
-        if (f.SetoresPermitidos is { Count: > 0 }) { var ids = f.SetoresPermitidos; q = q.Where(t => t.Funcionario!.SetorId != null && ids.Contains(t.Funcionario.SetorId.Value)); }
+        if (f.ProdutoId.HasValue) q = q.Where(t => t.Itens.Any(i => i.ProdutoDevolvidoId == f.ProdutoId.Value || i.ProdutoNovoId == f.ProdutoId.Value));
+        if (!string.IsNullOrWhiteSpace(f.Texto))
+        {
+            var t = f.Texto.Trim();
+            q = q.Where(x => x.Funcionario!.Nome.Contains(t) || x.Funcionario.Matricula.Contains(t));
+        }
+        if (f.SetoresPermitidos is not null) { var ids = f.SetoresPermitidos; q = q.Where(t => t.Funcionario!.SetorId != null && ids.Contains(t.Funcionario.SetorId.Value)); }
         var dados = (await q.OrderByDescending(t => t.DataHora).Take(50000).ToListAsync(ct)).Where(t => NoPeriodo(DataDe(t.DataHora), f)).ToList();
         var tamanhos = await _db.ProdutoTamanhos.IgnoreQueryFilters().Where(x => x.EmpresaId == empresaId).ToDictionaryAsync(t => t.Id, t => t.Nome, ct);
         var linhas = new List<object?[]>();
@@ -304,8 +315,14 @@ public sealed class ExportacaoDadosService
         if (f.TreinamentoId.HasValue) q = q.Where(r => r.TreinamentoId == f.TreinamentoId.Value);
         if (f.FuncionarioId.HasValue) q = q.Where(r => r.FuncionarioId == f.FuncionarioId.Value);
         if (f.GrupoId.HasValue) q = q.Where(r => r.Funcionario!.GrupoId == f.GrupoId.Value);
+        if (f.SetorId.HasValue) q = q.Where(r => r.Funcionario!.SetorId == f.SetorId.Value);
         if (f.Status.HasValue) q = q.Where(r => (int)r.Status == f.Status.Value);
-        if (f.SetoresPermitidos is { Count: > 0 }) { var ids = f.SetoresPermitidos; q = q.Where(r => r.Funcionario!.SetorId != null && ids.Contains(r.Funcionario.SetorId.Value)); }
+        if (!string.IsNullOrWhiteSpace(f.Texto))
+        {
+            var t = f.Texto.Trim();
+            q = q.Where(r => r.Funcionario!.Nome.Contains(t) || r.Funcionario.Matricula.Contains(t));
+        }
+        if (f.SetoresPermitidos is not null) { var ids = f.SetoresPermitidos; q = q.Where(r => r.Funcionario!.SetorId != null && ids.Contains(r.Funcionario.SetorId.Value)); }
         var dados = (await q.OrderByDescending(r => r.DataHora).Take(50000).ToListAsync(ct)).Where(r => NoPeriodo(DataDe(r.DataHora), f)).ToList();
         return new ExportTable(new[] { "Treinamento", "Funcionário", "Matrícula", "Status", "Origem", "Data/Hora", "Duração (s)" },
             dados.Select(r => new object?[] { r.Treinamento?.Nome, r.Funcionario?.Nome, r.Funcionario?.Matricula, r.Status.ToString(), r.Origem.ToString(), DataLocal(r.DataHora), r.DuracaoSegundos }).ToList());
@@ -319,7 +336,12 @@ public sealed class ExportacaoDadosService
         if (f.Status.HasValue) q = q.Where(s => (int)s.Status == f.Status.Value);
         if (f.SetorId.HasValue) q = q.Where(s => s.Funcionario!.SetorId == f.SetorId.Value);
         if (f.ProdutoId.HasValue) q = q.Where(s => s.ProdutoId == f.ProdutoId.Value);
-        if (f.SetoresPermitidos is { Count: > 0 }) { var ids = f.SetoresPermitidos; q = q.Where(s => s.Funcionario!.SetorId != null && ids.Contains(s.Funcionario.SetorId.Value)); }
+        if (!string.IsNullOrWhiteSpace(f.Texto))
+        {
+            var t = f.Texto.Trim();
+            q = q.Where(s => s.Funcionario!.Nome.Contains(t) || s.Funcionario.Matricula.Contains(t));
+        }
+        if (f.SetoresPermitidos is not null) { var ids = f.SetoresPermitidos; q = q.Where(s => s.Funcionario!.SetorId != null && ids.Contains(s.Funcionario.SetorId.Value)); }
         var dados = await q.OrderBy(s => s.DiasRestantes).ToListAsync(ct);
         return new ExportTable(
             new[] { "Funcionário", "Matrícula", "Setor", "Produto", "Status", "Dias restantes", "Vencimento", "Última retirada deste EPI", "Última retirada (qualquer EPI)" },
@@ -335,7 +357,12 @@ public sealed class ExportacaoDadosService
     private async Task<ExportTable> TabelaLogsAuditoria(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
     {
         var q = _db.AuditLogs.AsNoTracking().Where(a => a.EmpresaId == empresaId);
-        if (!string.IsNullOrWhiteSpace(f.Texto)) q = q.Where(a => a.Entidade.Contains(f.Texto.Trim()) || (a.Descricao != null && a.Descricao.Contains(f.Texto.Trim())) || (a.UsuarioNome != null && a.UsuarioNome.Contains(f.Texto.Trim())));
+        if (!string.IsNullOrWhiteSpace(f.Acao)) q = q.Where(a => a.Acao == f.Acao);
+        if (!string.IsNullOrWhiteSpace(f.Texto))
+        {
+            var t = f.Texto.Trim();
+            q = q.Where(a => a.Entidade.Contains(t) || (a.Descricao != null && a.Descricao.Contains(t)) || (a.UsuarioNome != null && a.UsuarioNome.Contains(t)) || (a.UsuarioEmail != null && a.UsuarioEmail.Contains(t)));
+        }
         var dados = (await q.OrderByDescending(a => a.CriadoEmUtc).Take(10000).ToListAsync(ct)).Where(a => NoPeriodo(DataDe(a.CriadoEmUtc), f)).ToList();
         return new ExportTable(new[] { "Data/Hora", "Ação", "Entidade", "EntidadeId", "Usuário", "E-mail", "Origem", "Descrição", "IP" },
             dados.Select(a => new object?[] { DataLocal(a.CriadoEmUtc), a.Acao, a.Entidade, a.EntidadeId, a.UsuarioNome, a.UsuarioEmail, a.Origem, a.Descricao, a.Ip }).ToList());
@@ -344,6 +371,8 @@ public sealed class ExportacaoDadosService
     private async Task<ExportTable> TabelaLogsOperacionais(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
     {
         var q = _db.LogsOperacionais.AsNoTracking().Where(l => l.EmpresaId == empresaId);
+        if (f.Origem.HasValue) q = q.Where(l => (int)l.Origem == f.Origem.Value);
+        if (f.MaquinaId.HasValue) q = q.Where(l => l.MaquinaId == f.MaquinaId.Value);
         if (!string.IsNullOrWhiteSpace(f.Categoria)) q = q.Where(l => l.Categoria == f.Categoria);
         if (!string.IsNullOrWhiteSpace(f.Acao)) q = q.Where(l => l.Acao == f.Acao);
         var dados = (await q.OrderByDescending(l => l.CriadoEmUtc).Take(10000).ToListAsync(ct)).Where(l => NoPeriodo(DataDe(l.CriadoEmUtc), f)).ToList();
@@ -390,7 +419,7 @@ public sealed class ExportacaoDadosService
         if (f.FuncionarioIds is { Count: > 0 }) q = q.Where(x => f.FuncionarioIds.Contains(x.Id));
         else if (!f.IncluirInativos) q = q.Where(x => x.Situacao == SituacaoFuncionario.Ativo);
         if (f.SetorId.HasValue) q = q.Where(x => x.SetorId == f.SetorId.Value);
-        if (f.SetoresPermitidos is { Count: > 0 }) { var ids = f.SetoresPermitidos; q = q.Where(x => x.SetorId != null && ids.Contains(x.SetorId.Value)); }
+        if (f.SetoresPermitidos is not null) { var ids = f.SetoresPermitidos; q = q.Where(x => x.SetorId != null && ids.Contains(x.SetorId.Value)); }
         var funcs = await q.OrderBy(x => x.Nome).ToListAsync(ct);
         exp.Total = funcs.Count;
         exp.Status = StatusExportacao.Processando;
@@ -416,6 +445,11 @@ public sealed class ExportacaoDadosService
                     else
                     {
                         var gerada = await _fichas.GerarAsync(exp.EmpresaId, fn.Id, f.ModeloId, f.Inicio, f.Fim, exp.UsuarioId, null, true, ct);
+                        try
+                        {
+                            await _webhooks.EnviarAsync(exp.EmpresaId, "ficha.emitida", new { fichaId = gerada.Id, codigo = gerada.CodigoVerificacao, funcionarioId = fn.Id, matricula = fn.Matricula }, ct);
+                        }
+                        catch { }
                         var entry = zip.CreateEntry($"{FichaService.Sanitizar(fn.Matricula)}-{FichaService.Sanitizar(fn.Nome)}.pdf");
                         using var es = entry.Open();
                         await es.WriteAsync(gerada.Pdf, ct);

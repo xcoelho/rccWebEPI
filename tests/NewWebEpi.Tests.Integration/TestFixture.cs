@@ -117,6 +117,7 @@ public sealed class SqlServerFixture : IAsyncLifetime
         services.AddScoped<TenantSessionInterceptor>();
         services.AddScoped<AuditSaveChangesInterceptor>();
         services.AddScoped<EstoqueMotor>();
+        services.AddScoped<WebhookDispatcher>();
         services.AddScoped<IEstoqueService, EstoqueService>();
         services.AddScoped<ITransacaoService, TransacaoService>();
         services.AddScoped<FichaService>();

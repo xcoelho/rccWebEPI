@@ -17,11 +17,12 @@ public class FichasController : BaseController
     private readonly FichaService _fichas;
     private readonly IFileStorageService _storage;
     private readonly IJobScheduler _jobs;
+    private readonly WebhookDispatcher _webhooks;
 
     public FichasController(AppDbContext db, ITenantContext tenant, ICurrentUser user, IDateTimeProvider dt, IAuditService audit,
-        PermissionService perm, IConfiguration cfg, FichaService fichas, IFileStorageService storage, IJobScheduler jobs)
+        PermissionService perm, IConfiguration cfg, FichaService fichas, IFileStorageService storage, IJobScheduler jobs, WebhookDispatcher webhooks)
         : base(db, tenant, user, dt, audit, perm, cfg)
-    { _fichas = fichas; _storage = storage; _jobs = jobs; }
+    { _fichas = fichas; _storage = storage; _jobs = jobs; _webhooks = webhooks; }
 
     [HttpGet]
     public async Task<IActionResult> Index(CancellationToken ct)
@@ -215,10 +216,26 @@ public class FichasController : BaseController
 
     private async Task<Guid?> EscolherFuncionarioAsync(Guid? funcionarioId, CancellationToken ct)
     {
-        if (funcionarioId.HasValue && await Db.Funcionarios.AnyAsync(f => f.Id == funcionarioId && f.EmpresaId == EmpresaId, ct)) return funcionarioId;
-        var comMov = await Db.Retiradas.Where(r => r.EmpresaId == EmpresaId).Select(r => (Guid?)r.FuncionarioId).FirstOrDefaultAsync(ct);
+        if (funcionarioId.HasValue)
+        {
+            var setorIdFunc = await Db.Funcionarios.Where(f => f.Id == funcionarioId && f.EmpresaId == EmpresaId).Select(f => (Guid?)f.SetorId).FirstOrDefaultAsync(ct);
+            if (await Db.Funcionarios.AnyAsync(f => f.Id == funcionarioId && f.EmpresaId == EmpresaId, ct) && SetorPermitido(setorIdFunc)) return funcionarioId;
+        }
+        var comMovQ = Db.Retiradas.Where(r => r.EmpresaId == EmpresaId);
+        if (Tenant.SetoresPermitidos is not null)
+        {
+            var ids = Tenant.SetoresPermitidos.ToList();
+            comMovQ = comMovQ.Where(r => r.Funcionario!.SetorId != null && ids.Contains(r.Funcionario.SetorId.Value));
+        }
+        var comMov = await comMovQ.Select(r => (Guid?)r.FuncionarioId).FirstOrDefaultAsync(ct);
         if (comMov.HasValue) return comMov;
-        return await Db.Funcionarios.Where(f => f.EmpresaId == EmpresaId).OrderBy(f => f.Nome).Select(f => (Guid?)f.Id).FirstOrDefaultAsync(ct);
+        var funcsQ = Db.Funcionarios.Where(f => f.EmpresaId == EmpresaId);
+        if (Tenant.SetoresPermitidos is not null)
+        {
+            var ids = Tenant.SetoresPermitidos.ToList();
+            funcsQ = funcsQ.Where(f => f.SetorId != null && ids.Contains(f.SetorId.Value));
+        }
+        return await funcsQ.OrderBy(f => f.Nome).Select(f => (Guid?)f.Id).FirstOrDefaultAsync(ct);
     }
 
     [HttpGet("/fichas/{id:guid}/teste-pdf")]
@@ -226,6 +243,12 @@ public class FichasController : BaseController
     {
         if (!await PodeVer("modelos_ficha")) return Negar();
         if (await CarregarModeloAsync(id, ct) == null) return NotFound();
+        if (funcionarioId.HasValue)
+        {
+            var f = await Db.Funcionarios.FirstOrDefaultAsync(x => x.Id == funcionarioId && x.EmpresaId == EmpresaId, ct);
+            if (f == null) return NotFound();
+            if (!SetorPermitido(f.SetorId)) return Negar();
+        }
         var funcId = await EscolherFuncionarioAsync(funcionarioId, ct);
         if (!funcId.HasValue) { Erro("Cadastre ao menos um funcionário para gerar o PDF de teste."); return Redirect($"/fichas/{id}/editor"); }
         try
@@ -243,14 +266,14 @@ public class FichasController : BaseController
         if (!await PodeVer("modelos_ficha") && !await PodeVer("funcionarios")) return Negar();
         Pagina("Emitir Ficha", "Gere a ficha de controle de EPI em PDF para um funcionário", "fichas-emitir");
         var funcs = Db.Funcionarios.Where(f => f.EmpresaId == EmpresaId && f.Situacao == SituacaoFuncionario.Ativo);
-        if (Tenant.SetoresPermitidos is { Count: > 0 })
+        if (Tenant.SetoresPermitidos is not null)
         {
             var ids = Tenant.SetoresPermitidos.ToList();
             funcs = funcs.Where(f => f.SetorId != null && ids.Contains(f.SetorId.Value));
         }
         ViewBag.Funcionarios = await funcs.OrderBy(f => f.Nome).ToListAsync(ct);
         ViewBag.Modelos = await Db.ModelosFicha.Where(m => m.EmpresaId == EmpresaId).OrderByDescending(m => m.Padrao).ThenBy(m => m.Nome).ToListAsync(ct);
-        ViewBag.Emitidas = await Db.FichasEmitidas.AsNoTracking().Include(f => f.Funcionario).Where(f => f.EmpresaId == EmpresaId).OrderByDescending(f => f.EmitidoEmUtc).Take(10).ToListAsync(ct);
+        ViewBag.Emitidas = await Db.FichasEmitidas.IgnoreQueryFilters().AsNoTracking().Include(f => f.Funcionario).Where(f => f.EmpresaId == EmpresaId).OrderByDescending(f => f.EmitidoEmUtc).Take(10).ToListAsync(ct);
         return View();
     }
 
@@ -259,10 +282,18 @@ public class FichasController : BaseController
     public async Task<IActionResult> Emitir(Guid funcionarioId, Guid? modeloId, DateOnly? inicio, DateOnly? fim, bool baixar = false, CancellationToken ct = default)
     {
         if (!await PodeEditar("modelos_ficha") && !await PodeVer("modelos_ficha")) return Negar();
+        var func = await Db.Funcionarios.FirstOrDefaultAsync(f => f.Id == funcionarioId && f.EmpresaId == EmpresaId, ct);
+        if (func == null) { Erro("Funcionário não encontrado."); return Redirect("/fichas/emitir"); }
+        if (!SetorPermitido(func.SetorId)) return Negar();
         try
         {
             var gerada = await _fichas.GerarAsync(EmpresaId, funcionarioId, modeloId, inicio, fim, UserAtual.Id, BaseUrl, emitir: true, ct);
             await Audit.RegistrarAsync("EmitirFicha", "FichaEmitida", gerada.Id.ToString(), $"Ficha emitida (código {gerada.CodigoVerificacao}).");
+            try
+            {
+                await _webhooks.EnviarAsync(EmpresaId, "ficha.emitida", new { fichaId = gerada.Id, codigo = gerada.CodigoVerificacao, funcionarioId, matricula = func.Matricula }, ct);
+            }
+            catch { }
             if (baixar) return File(gerada.Pdf, "application/pdf", gerada.NomeArquivo);
             return File(gerada.Pdf, "application/pdf");
         }
@@ -279,9 +310,15 @@ public class FichasController : BaseController
         if (!await PodeVer("modelos_ficha") && !await PodeVer("funcionarios")) return Negar();
         Pagina("Fichas em Lote", "Gere fichas em PDF para vários funcionários em um arquivo ZIP", "fichas-lote");
         var funcs = Db.Funcionarios.Where(f => f.EmpresaId == EmpresaId && f.Situacao == SituacaoFuncionario.Ativo);
-        if (Tenant.SetoresPermitidos is { Count: > 0 }) { var ids = Tenant.SetoresPermitidos.ToList(); funcs = funcs.Where(f => f.SetorId != null && ids.Contains(f.SetorId.Value)); }
+        if (Tenant.SetoresPermitidos is not null) { var ids = Tenant.SetoresPermitidos.ToList(); funcs = funcs.Where(f => f.SetorId != null && ids.Contains(f.SetorId.Value)); }
         ViewBag.Funcionarios = await funcs.OrderBy(f => f.Nome).ToListAsync(ct);
-        ViewBag.Setores = await Db.Setores.Where(s => s.EmpresaId == EmpresaId).OrderBy(s => s.Nome).ToListAsync(ct);
+        var setoresQ = Db.Setores.Where(s => s.EmpresaId == EmpresaId);
+        if (Tenant.SetoresPermitidos is not null)
+        {
+            var ids = Tenant.SetoresPermitidos.ToList();
+            setoresQ = setoresQ.Where(s => ids.Contains(s.Id));
+        }
+        ViewBag.Setores = await setoresQ.OrderBy(s => s.Nome).ToListAsync(ct);
         ViewBag.Modelos = await Db.ModelosFicha.Where(m => m.EmpresaId == EmpresaId).OrderByDescending(m => m.Padrao).ThenBy(m => m.Nome).ToListAsync(ct);
         return View();
     }
@@ -291,7 +328,7 @@ public class FichasController : BaseController
     public async Task<IActionResult> Lote(Guid? modeloId, Guid? setorId, DateOnly? inicio, DateOnly? fim, bool incluirInativos, bool gerarSemMovimentacoes, Guid[]? funcionarioIds, CancellationToken ct = default)
     {
         if (!await PodeEditar("modelos_ficha") && !await PodeVer("modelos_ficha")) return Negar();
-        if (setorId.HasValue && Tenant.SetoresPermitidos is { Count: > 0 } && !Tenant.SetoresPermitidos.Contains(setorId.Value)) { Erro("Setor não permitido para o seu nível de acesso."); return Redirect("/fichas/lote"); }
+        if (setorId.HasValue && Tenant.SetoresPermitidos is not null && !Tenant.SetoresPermitidos.Contains(setorId.Value)) { Erro("Setor não permitido para o seu nível de acesso."); return Redirect("/fichas/lote"); }
         var f = new RelatorioFiltro
         {
             ModeloId = modeloId, SetorId = setorId, Inicio = inicio, Fim = fim, IncluirInativos = incluirInativos, GerarSemMovimentacoes = gerarSemMovimentacoes,
@@ -316,7 +353,12 @@ public class FichasController : BaseController
     {
         if (!await PodeVer("modelos_ficha") && !await PodeVer("funcionarios")) return Negar();
         Pagina("Fichas Emitidas", "Histórico de fichas geradas com código de verificação e hash", "fichas-emitidas");
-        var q = Db.FichasEmitidas.AsNoTracking().Include(f => f.Funcionario).Where(f => f.EmpresaId == EmpresaId);
+        var q = Db.FichasEmitidas.IgnoreQueryFilters().AsNoTracking().Include(f => f.Funcionario).Where(f => f.EmpresaId == EmpresaId);
+        if (Tenant.SetoresPermitidos is not null)
+        {
+            var permitidos = Tenant.SetoresPermitidos.ToList();
+            q = q.Where(f => f.Funcionario != null && f.Funcionario.SetorId != null && permitidos.Contains(f.Funcionario.SetorId.Value));
+        }
         if (funcionarioId.HasValue) q = q.Where(f => f.FuncionarioId == funcionarioId.Value);
         if (modeloId.HasValue) q = q.Where(f => f.ModeloId == modeloId.Value);
         if (inicio.HasValue) { var i = InicioDiaUtc(inicio.Value); q = q.Where(f => f.EmitidoEmUtc >= i); }
@@ -330,7 +372,13 @@ public class FichasController : BaseController
             Pagina = pagina, TotalPaginas = tp, Total = total,
             Modelos = await Db.ModelosFicha.IgnoreQueryFilters().Where(m => m.EmpresaId == EmpresaId).ToDictionaryAsync(m => m.Id, m => m.Nome, ct)
         };
-        ViewBag.Funcionarios = await Db.Funcionarios.AsNoTracking().Where(f => f.EmpresaId == EmpresaId).OrderBy(f => f.Nome).ToListAsync(ct);
+        var funcsEmitidas = Db.Funcionarios.IgnoreQueryFilters().AsNoTracking().Where(f => f.EmpresaId == EmpresaId);
+        if (Tenant.SetoresPermitidos is not null)
+        {
+            var ids = Tenant.SetoresPermitidos.ToList();
+            funcsEmitidas = funcsEmitidas.Where(f => f.SetorId != null && ids.Contains(f.SetorId.Value));
+        }
+        ViewBag.Funcionarios = await funcsEmitidas.OrderBy(f => f.Nome).ToListAsync(ct);
         ViewBag.Filtro = new { funcionarioId, modeloId, inicio, fim };
         return View(vm);
     }
@@ -341,6 +389,8 @@ public class FichasController : BaseController
         if (!await PodeVer("modelos_ficha") && !await PodeVer("funcionarios") && !await PodeVer("relatorios")) return Negar();
         var ficha = await Db.FichasEmitidas.AsNoTracking().FirstOrDefaultAsync(f => f.Id == id && f.EmpresaId == EmpresaId, ct);
         if (ficha == null || string.IsNullOrWhiteSpace(ficha.StorageKey) || !await _storage.ExisteAsync(ficha.StorageKey, ct)) return NotFound();
+        var funcionario = await Db.Funcionarios.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(f => f.Id == ficha.FuncionarioId && f.EmpresaId == EmpresaId, ct);
+        if (!SetorPermitido(funcionario?.SetorId)) return Negar();
         var bytes = await _storage.LerAsync(ficha.StorageKey, ct);
         return File(bytes, "application/pdf", $"ficha-{ficha.CodigoVerificacao}.pdf");
     }
@@ -361,7 +411,7 @@ public class FichasPublicController : Controller
         ViewBag.Codigo = codigo;
         if (_tenant.EmpresaId == null) return View(viewName: "Verificar", model: null);
         var c = (codigo ?? "").Trim().ToUpperInvariant();
-        var ficha = await _db.FichasEmitidas.AsNoTracking().Include(f => f.Funcionario)
+        var ficha = await _db.FichasEmitidas.IgnoreQueryFilters().AsNoTracking().Include(f => f.Funcionario)
             .FirstOrDefaultAsync(f => f.EmpresaId == _tenant.EmpresaId && f.CodigoVerificacao == c, ct);
         return View("Verificar", ficha);
     }

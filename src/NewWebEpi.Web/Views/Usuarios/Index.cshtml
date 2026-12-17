@@ -54,7 +54,10 @@
                     <td class="mono">@LoginDe(u)</td>
                     <td>@(u.NivelAcessoId.HasValue ? Model.Niveis.GetValueOrDefault(u.NivelAcessoId.Value, "—") : "—")</td>
                     <td>@(u.FuncionarioId.HasValue ? Model.Funcionarios.FirstOrDefault(f => f.Id == u.FuncionarioId)?.Nome ?? "—" : "—")</td>
-                    <td>@(u.Requer2FA ? "Ativo" : "—")</td>
+                    <td>
+                        <span class="badge @(u.TwoFactorEnabled ? "green" : "neutral")">@(u.TwoFactorEnabled ? "Ativado" : "Desativado")</span>
+                        @if (u.Requer2FA) { <span class="badge blue">Obrigatório</span> }
+                    </td>
                     <td><span class="badge @(u.Ativo ? "green" : "neutral")">@(u.Ativo ? "Ativo" : "Inativo")</span></td>
                     <td class="actions-col">
                         @if (podeEditar)
@@ -131,7 +134,6 @@
                             </select>
                         </label>
                     </div>
-                    <input type="hidden" name="enviarConvite" value="false" />
                     <div class="flex wrap">
                         <label class="check-field"><input type="checkbox" name="requer2fa" value="true" /> Exigir autenticação em dois fatores (2FA)</label>
                         <label class="check-field"><input type="checkbox" name="enviarConvite" value="true" checked /> Enviar convite por e-mail</label>

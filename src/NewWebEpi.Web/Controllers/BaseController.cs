@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using NewWebEpi.Application;
 using NewWebEpi.Domain;
 using NewWebEpi.Infrastructure.Persistence;
@@ -22,6 +23,15 @@ public abstract class BaseController : Controller
     { Db = db; Tenant = tenant; UserAtual = user; Dt = dt; Audit = audit; Perm = perm; Cfg = cfg; }
 
     protected Guid EmpresaId => Tenant.EmpresaId ?? Guid.Empty;
+    protected bool RestricaoSetoresAtiva => Tenant.SetoresPermitidos is not null;
+    protected bool SetorPermitido(Guid? setorId) =>
+        Tenant.SetoresPermitidos is not { } permitidos || (setorId.HasValue && permitidos.Contains(setorId.Value));
+    protected async Task<bool> FuncionarioNoEscopoAsync(Guid funcionarioId, CancellationToken ct = default)
+    {
+        if (!RestricaoSetoresAtiva) return true;
+        var setorId = await Db.Funcionarios.Where(f => f.Id == funcionarioId).Select(f => (Guid?)f.SetorId).FirstOrDefaultAsync(ct);
+        return SetorPermitido(setorId);
+    }
     protected string BaseUrl => $"{Request.Scheme}://{Request.Host}";
     protected bool ExporLinksDev => Cfg.GetValue("Email:ExposeDevLinks", false);
 

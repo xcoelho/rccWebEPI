@@ -183,6 +183,7 @@ public sealed class FichaService
             qr = new PngByteQRCode(qrData).GetGraphic(8);
         }
 
+        var emitidoEm = _dt.UtcNow;
         var model = new FichaPdfModel
         {
             NomeEmpresa = empresa.NomeFantasia,
@@ -199,24 +200,25 @@ public sealed class FichaService
             CodigoVerificacao = codigo,
             QrCodePng = qr,
             UrlVerificacao = urlVerificacao,
-            EmitidoEmUtc = _dt.UtcNow,
+            EmitidoEmUtc = emitidoEm,
+            EmitidoEmLocal = _dt.ParaLocal(emitidoEm).ToString("dd/MM/yyyy HH:mm", CultureInfo.GetCultureInfo("pt-BR")),
             Modelo = snapshot,
             Movimentacoes = linhas
         };
 
         var pdf = _pdf.Gerar(model);
         var hash = HashUtil.Sha256Hex(pdf);
-        var storageKey = await _storage.SalvarAsync(empresaId, "fichas", new MemoryStream(pdf), ".pdf", ct);
         var nomeArquivo = $"ficha-{Sanitizar(func.Matricula)}-{Sanitizar(func.Nome)}.pdf";
         Guid id = Guid.Empty;
         if (emitir)
         {
+            var storageKey = await _storage.SalvarAsync(empresaId, "fichas", new MemoryStream(pdf), ".pdf", ct);
             var ficha = new FichaEmitida
             {
                 EmpresaId = empresaId, FuncionarioId = funcionarioId, ModeloId = modelo.Id,
                 ModeloSnapshotJson = JsonSerializer.Serialize(snapshot), CodigoVerificacao = codigo,
                 PeriodoInicio = inicio, PeriodoFim = fim, StorageKey = storageKey, HashSha256 = hash,
-                EmitidoPorUsuarioId = usuarioId, EmitidoEmUtc = _dt.UtcNow
+                EmitidoPorUsuarioId = usuarioId, EmitidoEmUtc = emitidoEm
             };
             _db.FichasEmitidas.Add(ficha);
             await _db.SaveChangesAsync(ct);

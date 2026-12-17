@@ -55,7 +55,7 @@ public class RelatoriosController : BaseController
             var t = f.Texto.Trim();
             q = q.Where(r => r.Funcionario!.Nome.Contains(t) || r.Funcionario.Matricula.Contains(t));
         }
-        if (Tenant.SetoresPermitidos is { Count: > 0 })
+        if (Tenant.SetoresPermitidos is not null)
         {
             var ids = Tenant.SetoresPermitidos.ToList();
             q = q.Where(r => r.Funcionario!.SetorId != null && ids.Contains(r.Funcionario.SetorId.Value));
@@ -79,6 +79,7 @@ public class RelatoriosController : BaseController
     {
         if (!await PodeVer("relatorios") && !await PodeVer("funcionarios")) return Negar();
         Pagina("Tempo de Uso de EPI", "EPIs vencidos, a vencer e em dia por funcionário", "rel-tempo-uso");
+        ViewBag.PodeRecalcular = await PodeEditar("relatorios");
         var q = Db.TempoUsoEpiSnapshots.AsNoTracking().Include(s => s.Funcionario).ThenInclude(x => x!.Setor).Include(s => s.Produto)
             .Where(s => s.EmpresaId == EmpresaId);
         if (f.FuncionarioId.HasValue) q = q.Where(s => s.FuncionarioId == f.FuncionarioId.Value);
@@ -90,7 +91,7 @@ public class RelatoriosController : BaseController
             var t = f.Texto.Trim();
             q = q.Where(s => s.Funcionario!.Nome.Contains(t) || s.Funcionario.Matricula.Contains(t));
         }
-        if (Tenant.SetoresPermitidos is { Count: > 0 })
+        if (Tenant.SetoresPermitidos is not null)
         {
             var ids = Tenant.SetoresPermitidos.ToList();
             q = q.Where(s => s.Funcionario!.SetorId != null && ids.Contains(s.Funcionario.SetorId.Value));
@@ -99,7 +100,7 @@ public class RelatoriosController : BaseController
         var tp = Math.Max(1, (int)Math.Ceiling(total / 20.0));
         pagina = Math.Clamp(pagina, 1, tp);
         var funcs = Db.Funcionarios.AsNoTracking().Where(x => x.EmpresaId == EmpresaId && x.Situacao == SituacaoFuncionario.Ativo && x.GrupoId != null);
-        if (Tenant.SetoresPermitidos is { Count: > 0 }) { var ids = Tenant.SetoresPermitidos.ToList(); funcs = funcs.Where(x => x.SetorId != null && ids.Contains(x.SetorId.Value)); }
+        if (Tenant.SetoresPermitidos is not null) { var ids = Tenant.SetoresPermitidos.ToList(); funcs = funcs.Where(x => x.SetorId != null && ids.Contains(x.SetorId.Value)); }
         var vm = new TempoUsoVm
         {
             Itens = await q.OrderBy(s => s.DiasRestantes).Skip((pagina - 1) * 20).Take(20).ToListAsync(ct),
@@ -116,7 +117,7 @@ public class RelatoriosController : BaseController
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> RecalcularTempoUso([FromForm] RelatorioFiltro f, CancellationToken ct)
     {
-        if (!await PodeVer("relatorios") && !await PodeVer("funcionarios")) return Negar();
+        if (!await PodeEditar("relatorios")) return Negar();
         var total = await _transacao.RecalcularTempoUsoAsync(EmpresaId, ct);
         await Audit.RegistrarAsync("Recalcular", "TempoUso", null, $"Cálculo de tempo de uso executado ({total} registros).");
         Ok($"Tempo de uso recalculado: {total} registro(s).");

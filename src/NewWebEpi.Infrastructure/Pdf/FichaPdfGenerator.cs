@@ -40,13 +40,14 @@ public sealed class FichaPdfGenerator : IPdfFichaGenerator
     {
         var modelo = m.Modelo;
         var paisagem = string.Equals(modelo.Orientacao, "Landscape", StringComparison.OrdinalIgnoreCase);
-        var pagina = paisagem ? PageSizes.A4.Landscape() : PageSizes.A4;
+        var paginaBase = string.Equals(modelo.Pagina, "Letter", StringComparison.OrdinalIgnoreCase) ? PageSizes.Letter : PageSizes.A4;
+        var pagina = paisagem ? paginaBase.Landscape() : paginaBase;
         var primaria = Cor(modelo.CorPrimaria, "#127a3c");
         var secundaria = Cor(modelo.CorSecundaria, "#10273d");
         var fonte = FontRegistry.Resolver(modelo.Fonte);
-        var mSup = Math.Clamp(modelo.MargemSuperior, 12, 120);
-        var mInf = Math.Clamp(modelo.MargemInferior, 12, 120);
-        var mLat = Math.Clamp(modelo.MargemLateral, 12, 120);
+        var mSup = Math.Clamp(modelo.MargemSuperior, 0, 150);
+        var mInf = Math.Clamp(modelo.MargemInferior, 0, 150);
+        var mLat = Math.Clamp(modelo.MargemLateral, 0, 150);
 
         return Document.Create(container =>
         {
@@ -111,7 +112,7 @@ public sealed class FichaPdfGenerator : IPdfFichaGenerator
                 RenderTabela(col, o, m, primaria, secundaria);
                 break;
             case TipoSecaoFicha.Assinatura:
-                RenderAssinatura(col, o, primaria);
+                RenderAssinatura(col, o, m, primaria);
                 break;
         }
     }
@@ -216,7 +217,9 @@ public sealed class FichaPdfGenerator : IPdfFichaGenerator
 
     public static string AplicarPlaceholders(string texto, FichaPdfModel m)
     {
-        var data = DateTimeOffset.UtcNow.ToString("dd/MM/yyyy", CultureInfo.GetCultureInfo("pt-BR"));
+        var data = !string.IsNullOrWhiteSpace(m.EmitidoEmLocal)
+            ? (m.EmitidoEmLocal.Length >= 10 ? m.EmitidoEmLocal[..10] : m.EmitidoEmLocal)
+            : DateTimeOffset.UtcNow.ToString("dd/MM/yyyy", CultureInfo.GetCultureInfo("pt-BR"));
         return (texto ?? "")
             .Replace("{{nome}}", m.FuncionarioNome, StringComparison.OrdinalIgnoreCase)
             .Replace("{{matricula}}", m.FuncionarioMatricula, StringComparison.OrdinalIgnoreCase)
@@ -336,7 +339,7 @@ public sealed class FichaPdfGenerator : IPdfFichaGenerator
         }
     }
 
-    private static void RenderAssinatura(ColumnDescriptor col, Dictionary<string, JsonElement> o, string primaria)
+    private static void RenderAssinatura(ColumnDescriptor col, Dictionary<string, JsonElement> o, FichaPdfModel m, string primaria)
     {
         var novaPagina = Bool(o, "novaPagina", false);
         if (novaPagina) col.Item().PageBreak();
@@ -360,7 +363,10 @@ public sealed class FichaPdfGenerator : IPdfFichaGenerator
                 });
             }
         });
-        col.Item().PaddingTop(6).AlignRight().Text($"Emitido em {DateTimeOffset.UtcNow:dd/MM/yyyy HH:mm} · Código de verificação {new string('•', 4)}").FontSize(0.1f).FontColor("#ffffff");
+        var emitido = string.IsNullOrWhiteSpace(m.EmitidoEmLocal)
+            ? DateTimeOffset.UtcNow.ToString("dd/MM/yyyy HH:mm", CultureInfo.GetCultureInfo("pt-BR"))
+            : m.EmitidoEmLocal;
+        col.Item().PaddingTop(6).AlignRight().Text($"Emitido em {emitido} · Código de verificação {new string('•', 4)}").FontSize(0.1f).FontColor("#ffffff");
     }
 
     private static IContainer CelulaRotulo(IContainer c) => c.BorderBottom(0.5f).BorderColor("#d9e2ec").PaddingVertical(3).PaddingHorizontal(4);

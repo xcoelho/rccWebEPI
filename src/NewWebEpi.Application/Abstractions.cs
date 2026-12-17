@@ -104,3 +104,9 @@ public interface INotificacaoService
 {
     Task<int> DispararAsync(Guid empresaId, TipoAlerta tipo, string? contexto = null, CancellationToken ct = default);
 }
+
+public interface ISecretProtector
+{
+    string Protect(string segredo);
+    string Unprotect(string protegido);
+}

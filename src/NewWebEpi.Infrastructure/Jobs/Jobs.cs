@@ -42,7 +42,7 @@ public sealed class ExportacaoJobs
     [AutomaticRetry(Attempts = 2)]
     public async Task DispararNotificacoes(Guid empresaId, TipoAlerta tipo) => await _notificacoes.DispararAsync(empresaId, tipo);
 
-    [AutomaticRetry(Attempts = 0)]
+    [AutomaticRetry(Attempts = 2)]
     public async Task EntregarWebhook(Guid entregaId) => await _webhook.ExecutarEntregaAsync(entregaId);
 }
 

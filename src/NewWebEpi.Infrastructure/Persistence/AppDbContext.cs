@@ -137,7 +137,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
             e.Property(x => x.Entidade).HasMaxLength(80);
             e.Property(x => x.Origem).HasMaxLength(30);
             e.HasIndex(x => new { x.EmpresaId, x.CriadoEmUtc }).HasDatabaseName("IX_AuditLogs_Empresa_Data");
-            e.HasOne<Empresa>().WithMany().HasForeignKey(x => x.EmpresaId).OnDelete(DeleteBehavior.NoAction);
+            // AdminRC audita com EmpresaId = Guid.Empty (escopo plataforma), sem empresa correspondente.
         });
 
         b.Entity<Exportacao>(e =>

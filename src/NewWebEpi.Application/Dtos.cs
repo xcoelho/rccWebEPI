@@ -110,6 +110,7 @@ public sealed class FichaPdfModel
     public byte[]? QrCodePng { get; set; }
     public string? UrlVerificacao { get; set; }
     public DateTimeOffset EmitidoEmUtc { get; set; }
+    public string EmitidoEmLocal { get; set; } = "";
     public FichaModeloSnapshot Modelo { get; set; } = new();
     public List<FichaMovimentacaoLinha> Movimentacoes { get; set; } = new();
 }

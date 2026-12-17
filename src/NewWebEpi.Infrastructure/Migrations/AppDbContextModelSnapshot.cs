@@ -2558,15 +2558,6 @@ namespace NewWebEpi.Infrastructure.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("NewWebEpi.Domain.AuditLog", b =>
-                {
-                    b.HasOne("NewWebEpi.Domain.Empresa", null)
-                        .WithMany()
-                        .HasForeignKey("EmpresaId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("NewWebEpi.Domain.CentroCusto", b =>
                 {
                     b.HasOne("NewWebEpi.Domain.Empresa", null)

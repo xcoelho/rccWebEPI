@@ -143,6 +143,7 @@ public class NiveisAcessoController : BaseController
             catch (JsonException) { Erro("Lista de setores inválida."); return Redirect("/niveis-acesso"); }
         }
         var setoresValidos = await Db.Setores.Where(s => s.EmpresaId == EmpresaId && setoresIds.Contains(s.Id)).Select(s => s.Id).ToListAsync(ct);
+        if (!todosSetores && setoresValidos.Count == 0) { Erro("Selecione ao menos um setor quando o acesso não for para todos os setores."); return Redirect("/niveis-acesso"); }
 
         var perms = new Dictionary<string, (bool Ver, bool Editar)>();
         if (!string.IsNullOrWhiteSpace(permissoesJson))
@@ -262,7 +263,7 @@ public class UsuariosController : BaseController
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Criar(string nome, string email, string login, Guid nivelId, Guid? funcionarioId, bool requer2fa = false, bool enviarConvite = true, CancellationToken ct = default)
+    public async Task<IActionResult> Criar(string nome, string email, string login, Guid nivelId, Guid? funcionarioId, bool requer2fa = false, bool enviarConvite = false, CancellationToken ct = default)
     {
         if (!await PodeEditar("usuarios")) return Negar();
         nome = (nome ?? "").Trim(); email = (email ?? "").Trim(); login = (login ?? "").Trim().ToLowerInvariant();
@@ -577,7 +578,7 @@ public class LogsAuditoriaController : BaseController
     public async Task<IActionResult> Exportar(int formato = 1, string? texto = null, string? acao = null, DateOnly? inicio = null, DateOnly? fim = null, CancellationToken ct = default)
     {
         if (!await PodeVer("logs_auditoria")) return Negar();
-        var f = new RelatorioFiltro { Texto = texto, Inicio = inicio, Fim = fim, Formato = formato };
+        var f = new RelatorioFiltro { Texto = texto, Acao = acao, Inicio = inicio, Fim = fim, Formato = formato };
         var arquivo = await _exportDados.ExportarAsync(EmpresaId, "logs_auditoria", f, ct);
         await Audit.RegistrarAsync("Exportar", "LogsAuditoria", null, $"Exportação de logs de auditoria ({arquivo.NomeArquivo}).");
         return File(arquivo.Bytes, arquivo.ContentType, arquivo.NomeArquivo);
@@ -619,10 +620,11 @@ public class LogsOperacionaisController : BaseController
     }
 
     [HttpGet]
-    public async Task<IActionResult> Exportar(int formato = 1, DateOnly? inicio = null, DateOnly? fim = null, string? categoria = null, string? acao = null, CancellationToken ct = default)
+    public async Task<IActionResult> Exportar(int formato = 1, DateOnly? inicio = null, DateOnly? fim = null, OrigemLog? origem = null,
+        Guid? maquinaId = null, string? categoria = null, string? acao = null, CancellationToken ct = default)
     {
         if (!await PodeVer("logs_operacionais")) return Negar();
-        var f = new RelatorioFiltro { Inicio = inicio, Fim = fim, Categoria = categoria, Acao = acao, Formato = formato };
+        var f = new RelatorioFiltro { Inicio = inicio, Fim = fim, Origem = (int?)origem, MaquinaId = maquinaId, Categoria = categoria, Acao = acao, Formato = formato };
         var arquivo = await _exportDados.ExportarAsync(EmpresaId, "logs_operacionais", f, ct);
         await Audit.RegistrarAsync("Exportar", "LogsOperacionais", null, $"Exportação de logs operacionais ({arquivo.NomeArquivo}).");
         return File(arquivo.Bytes, arquivo.ContentType, arquivo.NomeArquivo);
@@ -631,8 +633,10 @@ public class LogsOperacionaisController : BaseController
 
 public class IntegracaoApiController : BaseController
 {
+    private readonly ISecretProtector _secretProtector;
     public IntegracaoApiController(AppDbContext db, ITenantContext tenant, ICurrentUser user, IDateTimeProvider dt, IAuditService audit,
-        PermissionService perm, IConfiguration cfg) : base(db, tenant, user, dt, audit, perm, cfg) { }
+        PermissionService perm, IConfiguration cfg, ISecretProtector secretProtector) : base(db, tenant, user, dt, audit, perm, cfg)
+    { _secretProtector = secretProtector; }
 
     [HttpGet]
     public async Task<IActionResult> Index(CancellationToken ct)
@@ -716,7 +720,7 @@ public class IntegracaoApiController : BaseController
         if (listaEventos.Any(e => !permitidos.Contains(e))) { Erro("Eventos permitidos: retirada.criada, estoque.baixo, ficha.emitida ou *."); return Redirect("/integracao-api"); }
         var seg = string.IsNullOrWhiteSpace(segredo) ? HashUtil.Token(24) : segredo.Trim();
         if (seg.Length > 200) { Erro("O segredo deve ter no máximo 200 caracteres."); return Redirect("/integracao-api"); }
-        var webhook = new Webhook { EmpresaId = EmpresaId, Nome = nome, Url = url, Eventos = string.Join(",", listaEventos), SegredoCriptografado = seg, Ativo = true, CriadoEmUtc = Dt.UtcNow };
+        var webhook = new Webhook { EmpresaId = EmpresaId, Nome = nome, Url = url, Eventos = string.Join(",", listaEventos), SegredoCriptografado = _secretProtector.Protect(seg), Ativo = true, CriadoEmUtc = Dt.UtcNow };
         Db.Webhooks.Add(webhook);
         await Db.SaveChangesAsync(ct);
         await Audit.RegistrarAsync("Criar", "Webhook", webhook.Id.ToString(), $"Webhook \"{nome}\" criado.");
@@ -755,5 +759,13 @@ public class IntegracaoApiController : BaseController
 
     [AllowAnonymous]
     [HttpGet("/api/docs")]
-    public IActionResult Docs() => View("~/Views/IntegracaoApi/Docs.cshtml");
+    public async Task<IActionResult> Docs()
+    {
+        if (Tenant.EmpresaId != null)
+        {
+            if (!UserAtual.IsAuthenticated) return Redirect($"/entrar?returnUrl={Uri.EscapeDataString("/api/docs")}");
+            if (!await PodeVer("integracao_api")) return Negar();
+        }
+        return View("~/Views/IntegracaoApi/Docs.cshtml");
+    }
 }

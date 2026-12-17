@@ -12,7 +12,17 @@
         ["acao"] = Model.Acao
     };
     var pager = new PagerVm { Pagina = Model.Pagina, TotalPaginas = Model.TotalPaginas, Total = Model.Total, BaseUrl = "/logs-operacionais", Query = q, Texto = "registros" };
-    var qsExport = $"formato=1&inicio={Model.Inicio?.ToString("yyyy-MM-dd")}&fim={Model.Fim?.ToString("yyyy-MM-dd")}&categoria={Uri.EscapeDataString(Model.Categoria ?? "")}&acao={Uri.EscapeDataString(Model.Acao ?? "")}";
+    var qExport = new Dictionary<string, string?>
+    {
+        ["formato"] = "1",
+        ["inicio"] = Model.Inicio?.ToString("yyyy-MM-dd"),
+        ["fim"] = Model.Fim?.ToString("yyyy-MM-dd"),
+        ["origem"] = Model.Origem.HasValue ? ((int)Model.Origem.Value).ToString() : null,
+        ["maquinaId"] = Model.MaquinaId?.ToString(),
+        ["categoria"] = Model.Categoria,
+        ["acao"] = Model.Acao
+    };
+    var qsExport = string.Join("&", qExport.Where(x => !string.IsNullOrWhiteSpace(x.Value)).Select(x => $"{x.Key}={Uri.EscapeDataString(x.Value!)}"));
 }
 <div class="toolbar">
     <form method="get" action="/logs-operacionais" class="flex wrap" style="align-items:end">
