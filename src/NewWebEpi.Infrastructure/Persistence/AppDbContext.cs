@@ -71,6 +71,14 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
     public DbSet<Webhook> Webhooks => Set<Webhook>();
     public DbSet<WebhookEntrega> WebhookEntregas => Set<WebhookEntrega>();
 
+    public DbSet<FuncionarioBiometria> FuncionarioBiometrias => Set<FuncionarioBiometria>();
+    public DbSet<ConfiguracaoBiometria> ConfiguracoesBiometria => Set<ConfiguracaoBiometria>();
+    public DbSet<PontoEntrega> PontosEntrega => Set<PontoEntrega>();
+    public DbSet<EntregaPendente> EntregasPendentes => Set<EntregaPendente>();
+    public DbSet<EntregaPendenteItem> EntregaPendenteItens => Set<EntregaPendenteItem>();
+    public DbSet<VerificacaoFacial> VerificacoesFaciais => Set<VerificacaoFacial>();
+    public DbSet<ConfirmacaoEntrega> ConfirmacoesEntrega => Set<ConfirmacaoEntrega>();
+
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
         configurationBuilder.Properties<decimal>().HavePrecision(18, 4);
@@ -232,7 +240,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
         {
             e.Property(x => x.RowVersion).IsRowVersion();
             e.ToTable("SaldosEstoque", t => t.HasCheckConstraint("CK_SaldosEstoque_Quantidade", "[Quantidade] >= 0"));
-            e.HasIndex(x => new { x.EmpresaId, x.ArmazemId, x.ProdutoId, x.TamanhoId, x.CertificadoId }).IsUnique().HasDatabaseName("UX_SaldosEstoque_Chave");
+            e.HasIndex(x => new { x.EmpresaId, x.ArmazemId, x.ProdutoId, x.TamanhoId, x.CertificadoId }).IsUnique().HasFilter("[CertificadoId] IS NOT NULL").HasDatabaseName("UX_SaldosEstoque_Chave");
             e.HasOne(x => x.Armazem).WithMany().HasForeignKey(x => x.ArmazemId).OnDelete(DeleteBehavior.NoAction);
             e.HasOne(x => x.Produto).WithMany().HasForeignKey(x => x.ProdutoId).OnDelete(DeleteBehavior.NoAction);
             e.HasOne(x => x.Tamanho).WithMany().HasForeignKey(x => x.TamanhoId).OnDelete(DeleteBehavior.NoAction);
@@ -329,6 +337,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
             e.Property(x => x.StatusAprovacao).HasMaxLength(40);
             e.Property(x => x.RowVersion).IsRowVersion();
             e.HasIndex(x => new { x.EmpresaId, x.DataEntrega }).HasDatabaseName("IX_Retiradas_Empresa_Data");
+            e.HasIndex(x => new { x.EmpresaId, x.ChaveIdempotencia }).IsUnique().HasFilter("[ChaveIdempotencia] IS NOT NULL").HasDatabaseName("UX_Retiradas_Idempotencia");
             e.HasMany(x => x.Itens).WithOne().HasForeignKey(x => x.RetiradaId).OnDelete(DeleteBehavior.ClientNoAction);
             e.HasOne(x => x.Funcionario).WithMany().HasForeignKey(x => x.FuncionarioId).OnDelete(DeleteBehavior.NoAction);
             e.HasOne(x => x.Armazem).WithMany().HasForeignKey(x => x.ArmazemId).OnDelete(DeleteBehavior.NoAction);
@@ -449,6 +458,84 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
         });
         b.Entity<WebhookEntrega>(e =>
         {
+            e.HasOne<Empresa>().WithMany().HasForeignKey(x => x.EmpresaId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        b.Entity<FuncionarioBiometria>(e =>
+        {
+            e.ToTable("FuncionarioBiometrias");
+            e.Property(x => x.Engine).HasMaxLength(80);
+            e.Property(x => x.ModeloVersao).HasMaxLength(60);
+            e.Property(x => x.ConsentimentoVersao).HasMaxLength(30);
+            e.Property(x => x.RevogadoMotivo).HasMaxLength(300);
+            e.HasIndex(x => new { x.EmpresaId, x.FuncionarioId }).IsUnique().HasFilter("[Status] = 1").HasDatabaseName("UX_FuncionarioBiometrias_Ativa");
+            e.HasIndex(x => new { x.EmpresaId, x.FuncionarioId, x.Status }).HasDatabaseName("IX_FuncionarioBiometrias_Funcionario");
+            e.HasOne<Funcionario>().WithMany().HasForeignKey(x => x.FuncionarioId).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne<Empresa>().WithMany().HasForeignKey(x => x.EmpresaId).OnDelete(DeleteBehavior.NoAction);
+        });
+        b.Entity<ConfiguracaoBiometria>(e =>
+        {
+            e.ToTable("ConfiguracoesBiometria");
+            e.HasIndex(x => x.EmpresaId).IsUnique().HasDatabaseName("UX_ConfiguracoesBiometria_Empresa");
+            e.HasOne<Empresa>().WithMany().HasForeignKey(x => x.EmpresaId).OnDelete(DeleteBehavior.NoAction);
+        });
+        b.Entity<PontoEntrega>(e =>
+        {
+            e.ToTable("PontosEntrega");
+            e.Property(x => x.Nome).HasMaxLength(120);
+            e.Property(x => x.TokenHash).HasMaxLength(64).IsUnicode(false);
+            e.Property(x => x.CodigoPareamentoHash).HasMaxLength(64).IsUnicode(false);
+            e.HasIndex(x => new { x.EmpresaId, x.Nome }).IsUnique().HasFilter("[RevogadoEmUtc] IS NULL").HasDatabaseName("UX_PontosEntrega_Empresa_Nome");
+            e.HasIndex(x => x.TokenHash).HasFilter("[TokenHash] IS NOT NULL").HasDatabaseName("IX_PontosEntrega_TokenHash");
+            e.HasIndex(x => x.CodigoPareamentoHash).HasFilter("[CodigoPareamentoHash] IS NOT NULL").HasDatabaseName("IX_PontosEntrega_CodigoPareamento");
+            e.HasOne<Armazem>().WithMany().HasForeignKey(x => x.ArmazemId).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne<Empresa>().WithMany().HasForeignKey(x => x.EmpresaId).OnDelete(DeleteBehavior.NoAction);
+        });
+        b.Entity<EntregaPendente>(e =>
+        {
+            e.ToTable("EntregasPendentes");
+            e.Property(x => x.Observacao).HasMaxLength(500);
+            e.Property(x => x.TentativasFallback).HasDefaultValue(0);
+            e.Property(x => x.RowVersion).IsRowVersion();
+            e.HasIndex(x => new { x.EmpresaId, x.PontoEntregaId, x.Status }).HasDatabaseName("IX_EntregasPendentes_Posto_Status");
+            e.HasIndex(x => new { x.EmpresaId, x.Status, x.ExpiraEmUtc }).HasDatabaseName("IX_EntregasPendentes_Empresa_Expira");
+            e.HasMany(x => x.Itens).WithOne().HasForeignKey(x => x.EntregaId).OnDelete(DeleteBehavior.ClientNoAction);
+            e.HasOne(x => x.Funcionario).WithMany().HasForeignKey(x => x.FuncionarioId).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne(x => x.Armazem).WithMany().HasForeignKey(x => x.ArmazemId).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne(x => x.PontoEntrega).WithMany().HasForeignKey(x => x.PontoEntregaId).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne<Empresa>().WithMany().HasForeignKey(x => x.EmpresaId).OnDelete(DeleteBehavior.NoAction);
+        });
+        b.Entity<EntregaPendenteItem>(e =>
+        {
+            e.ToTable("EntregaPendenteItens");
+            e.HasIndex(x => new { x.EmpresaId, x.EntregaId }).HasDatabaseName("IX_EntregaPendenteItens_Entrega");
+            e.HasOne(x => x.Produto).WithMany().HasForeignKey(x => x.ProdutoId).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne(x => x.Tamanho).WithMany().HasForeignKey(x => x.TamanhoId).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne(x => x.Certificado).WithMany().HasForeignKey(x => x.CertificadoId).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne<Empresa>().WithMany().HasForeignKey(x => x.EmpresaId).OnDelete(DeleteBehavior.NoAction);
+        });
+        b.Entity<VerificacaoFacial>(e =>
+        {
+            e.ToTable("VerificacoesFaciais");
+            e.Property(x => x.Motivo).HasMaxLength(200);
+            e.Property(x => x.Engine).HasMaxLength(80);
+            e.Property(x => x.ModeloVersao).HasMaxLength(60);
+            e.HasIndex(x => x.DesafioId).IsUnique().HasDatabaseName("UX_VerificacoesFaciais_Desafio");
+            e.HasIndex(x => new { x.EmpresaId, x.EntregaId }).HasDatabaseName("IX_VerificacoesFaciais_Entrega");
+            e.HasOne<Empresa>().WithMany().HasForeignKey(x => x.EmpresaId).OnDelete(DeleteBehavior.NoAction);
+        });
+        b.Entity<ConfirmacaoEntrega>(e =>
+        {
+            e.ToTable("ConfirmacoesEntrega");
+            e.Property(x => x.CodigoVerificacao).HasMaxLength(24).IsUnicode(false);
+            e.Property(x => x.SupervisorNome).HasMaxLength(150);
+            e.Property(x => x.MotivoFallback).HasMaxLength(500);
+            e.Property(x => x.Ip).HasMaxLength(64);
+            e.Property(x => x.UserAgent).HasMaxLength(250);
+            e.HasIndex(x => new { x.EmpresaId, x.EntregaId }).IsUnique().HasDatabaseName("UX_ConfirmacoesEntrega_Entrega");
+            e.HasIndex(x => new { x.EmpresaId, x.RetiradaId }).IsUnique().HasDatabaseName("UX_ConfirmacoesEntrega_Retirada");
+            e.HasIndex(x => new { x.EmpresaId, x.CodigoVerificacao }).IsUnique().HasDatabaseName("UX_ConfirmacoesEntrega_Codigo");
+            e.HasIndex(x => new { x.EmpresaId, x.ConfirmadoEmUtc }).HasDatabaseName("IX_ConfirmacoesEntrega_Empresa_Data");
             e.HasOne<Empresa>().WithMany().HasForeignKey(x => x.EmpresaId).OnDelete(DeleteBehavior.NoAction);
         });
 

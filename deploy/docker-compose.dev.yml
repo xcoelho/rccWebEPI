@@ -13,7 +13,11 @@ x-web-env: &web-env
   Seed__Enabled: "${SEED_ENABLED:-true}"
   Email__Host: ${EMAIL_HOST:-}
   Email__Port: "${EMAIL_PORT:-1025}"
+  FaceEngine__UseStub: "false"
+  FaceEngine__BaseUrl: ${FACE_ENGINE_URL:-http://face-engine:8000}
+  FaceEngine__ApiKey: ${FACE_ENGINE_API_KEY:-dev-internal-key}
   AllowedHosts: "*"
+  ForwardedHeaders__KnownNetworks__0: "172.28.0.0/24"
 
 services:
   mssql:
@@ -33,6 +37,27 @@ services:
       timeout: 5s
       retries: 12
       start_period: 20s
+
+  face-engine:
+    image: newwebepi-face-engine:local
+    build:
+      context: ./face-engine
+      dockerfile: Dockerfile
+    environment:
+      FACE_ENGINE_API_KEY: ${FACE_ENGINE_API_KEY:-dev-internal-key}
+      FACE_ENGINE_NAME: ${FACE_ENGINE_NAME:-face-engine-placeholder}
+      FACE_ENGINE_MODEL_VERSION: ${FACE_ENGINE_MODEL_VERSION:-placeholder-1.0}
+    expose:
+      - "8000"
+    mem_limit: 512m
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
 
   migrate:
     build:
@@ -61,6 +86,8 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      face-engine:
+        condition: service_healthy
     restart: unless-stopped
 
   caddy:
@@ -90,3 +117,10 @@ volumes:
   keys-data:
   caddy-data:
   caddy-config:
+
+networks:
+  default:
+    name: newwebepi-dev-net
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24

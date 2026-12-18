@@ -2,7 +2,7 @@
 
 > Finalidade: documentar **todos** os bugs encontrados durante a execução/validação do sistema, com data/hora (America/Sao_Paulo), descrição, causa raiz, correção implementada e reteste — para avaliar no futuro se cada bug foi realmente resolvido.
 > Regra: um bug só é marcado **RESOLVIDO** após reteste automatizado/manual que comprove a correção. Bugs históricos (sessões anteriores) estão resumidos na seção "Histórico" com a data em que foram corrigidos.
-> Última atualização: 2026-12-17 (rodada de testes CT-01..CT-13)
+> Última atualização: 2026-12-18 (rodada de análise estática `docs/web IA`)
 
 ## Como usar / legenda
 
@@ -45,6 +45,22 @@
 | BUG-029 | Ficha PDF ignorava página Letter/margens do editor e usava UTC; Teste PDF deixava arquivo órfão | Baixa | RESOLVIDO | 2026-12-17 (varredura) | 2026-12-17 | integração `FichaPdfGeneratorTests` 2/2 PASS |
 | BUG-030 | `/api/docs` acessível anonimamente também no host de tenant | Baixa | RESOLVIDO | 2026-12-17 (varredura) | 2026-12-17 | `regressao-varredura.mjs` A15 PASS (302 sem login; 200 autenticado/AdminRC) |
 | BUG-031 | Ajustes menores: R02×R05, rate-limit global (não tenant+IP), recálculo sem PodeEditar, coluna 2FA enganosa | Baixa | RESOLVIDO | 2026-12-17 (varredura) | 2026-12-17 | build + unitários 87/87; `Program.cs` partition; recálculo exige `PodeEditar("relatorios")` |
+| BUG-032 | face-engine placeholder em Production aprovava qualquer rosto e não era barrado no boot | Crítica | CORRIGIDO (validação VPS pendente) | 2026-12-18 (análise web IA) | 2026-12-18 | unitários `FaceEngineCircuitBreakerTests` 10/10; build Release; VPS pendente |
+| BUG-033 | Seed com senha fixa e segredos previsíveis no `.env.example` podiam ir para produção | Alta | CORRIGIDO (bootstrap VPS pendente) | 2026-12-18 (análise web IA) | 2026-12-18 | seed dev + integração 32/32; CI dev com `SEED_ENABLED=true`; bootstrap prod documentado |
+| BUG-034 | Tempo de Uso cortava retiradas > 6 meses e escondia EPIs de vida longa (divergia da R02) | Alta | RESOLVIDO | 2026-12-18 (análise web IA) | 2026-12-18 | integração `TempoUso_inclui_retirada_com_mais_de_6_meses_e_marca_vencido` PASS |
+| BUG-035 | Troca não aplicava situação/R01/R05/R03/R06 no item novo | Alta | RESOLVIDO | 2026-12-18 (análise web IA) | 2026-12-18 | integração `Troca_rejeita_funcionario_inativo` PASS (validação compartilhada com retirada) |
+| BUG-036 | R07 com `RetiradaItemId` dava saldo 0 quando outra retirada do mesmo produto/tamanho já tinha sido devolvida | Alta | RESOLVIDO | 2026-12-18 (análise web IA) | 2026-12-18 | integração `R07_agregado_por_produto_tamanho_e_idempotencia_de_retirada` PASS |
+| BUG-037 | Concorrência em R07/EstoqueMotor e retirada web sem idempotência (duplo envio) | Alta | RESOLVIDO | 2026-12-18 (análise web IA) | 2026-12-18 | `sp_getapplock` por funcionário/saldo; integração 32/32 (incl. concorrência e chave de idempotência) |
+| BUG-038 | Fallback de confirmação sem rate limit/limite de tentativas, supervisor sem lockout e podia ser o operador | Alta | CORRIGIDO | 2026-12-18 (análise web IA) | 2026-12-18 | build + integração 32/32; não há teste dedicado para os 3 cenários novos |
+| BUG-039 | Permissões presas ao claim `nivel_id` do cookie; troca de nível não valia sem relogin | Média | RESOLVIDO | 2026-12-18 (análise web IA) | 2026-12-18 | integração `Permissoes_leem_nivel_atual_no_banco_e_nao_o_claim_do_cookie` PASS |
+| BUG-040 | Auditoria: 1 AuditLog por chamada da API, gravação em 2º SaveChanges pós-commit e sem retenção | Média | RESOLVIDO | 2026-12-18 (análise web IA) | 2026-12-18 | `ExecuteUpdate` em `UltimoUsoEmUtc`; auditoria no mesmo SaveChanges; integração 32/32; retenção config default 0 |
+| BUG-041 | Falhas silenciosas: `MigrarNoStartup` engolia erro, job recorrente só logava warning, `DbUpdateException` sem log; cron diário em UTC | Média | CORRIGIDO | 2026-12-18 (análise web IA) | 2026-12-18 | build Release 0 erros; hosted service com retry e fuso America/Sao_Paulo; logger no `TransacaoService` |
+| BUG-042 | JS/CSS velhos após deploy; service worker cache-first com nome fixo e escopo `/` | Média | RESOLVIDO | 2026-12-18 (análise web IA) | 2026-12-18 | `pwa-camera-unit.mjs` 26/26 PASS; `asp-append-version`; `sw.js?v=` + SWR; escopo `/entrega` |
+| BUG-043 | Slug: regex aceitava 1/rejeitava 2; `admin`/`www` não reservados; view divergente | Baixa | RESOLVIDO | 2026-12-18 (análise web IA) | 2026-12-18 | unitários `SlugValido`/`SlugReservado` PASS (146 unitários) |
+| BUG-044 | Deploy: Healthcheck/AllowedHosts interno, Caddy wildcard sem DNS-01/plugin, XFF confiando em qualquer proxy, X-Frame-Options divergente | Alta | CORRIGIDO (validação VPS pendente) | 2026-12-18 (análise web IA) | 2026-12-18 | `docker compose config` prod/dev OK; Caddy on-demand + `/internal/caddy/ask`; `ForwardedHeaders:KnownNetworks`; compose/scripts/doc atualizados |
+| BUG-045 | Verificação pública de ficha sem rate limit e com código de 40 bits | Baixa | CORRIGIDO | 2026-12-18 (análise web IA) | 2026-12-18 | policy `publica` 30/min; código 16 hex (64 bits); build/testes |
+| BUG-046 | API v1: IP IPv4 mapeado em IPv6, `retiradas` sem nome do tamanho; exportações expunham `ex.Message` e exports sem usuário | Baixa | RESOLVIDO (unit/integração) | 2026-12-18 (análise web IA) | 2026-12-18 | `IpRulesTests` PASS; build/integração 32/32; filtro owner-only nas exportações |
+| BUG-047 | Login enumerava conta inativa; `.dockerignore` não excluía `App_Data` aninhado; `$null`/zip no contexto | Baixa | CORRIGIDO | 2026-12-18 (análise web IA) | 2026-12-18 | login com mensagem genérica; `.dockerignore` com `**/App_Data`/`**/storage`; `$null` removido |
 
 ---
 
@@ -267,6 +283,105 @@
 
 ---
 
+### BUG-032 — face-engine placeholder em Production aprovava qualquer rosto — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (análise estática `docs/web IA`) · **Severidade:** Crítica
+- **Sintoma/causa:** `deploy/face-engine/main.py` é stub (score 96/liveness true para qualquer frame); `docker-compose.prod.yml` subia o mesmo container e `DependencyInjection.cs` só barrava `FaceEngine:UseStub`; com `ExigirConfirmacao`, qualquer pessoa teria “Identidade confirmada”.
+- **Correção:** contrato `FaceEngineHealth`/`ObterSaudeAsync` (`BiometriaContratos.cs`, `FaceBiometriaServices.cs`); `Program.cs` consulta `/health` na subida em Production (fora de `--migrate`) e falha o boot se engine/modelo contiverem `placeholder` (escape consciente `FaceEngine:PermitirPlaceholderEmProducao`); compose prod exige `FACE_ENGINE_NAME`/`FACE_ENGINE_MODEL_VERSION`.
+- **Reteste:** build Release 0 erros; unitários `FaceEngineCircuitBreakerTests` (health/placeholder/cancelamento/meia-abertura) PASS; validação com engine real na VPS pendente.
+- **Bônus (circuit breaker):** cancelamento do cliente não conta mais como falha; sonda de meia-abertura liberada em `finally` (BUG-032/042).
+
+### BUG-033 — Seed com senha fixa e segredos previsíveis no `.env.example` — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (análise web IA) · **Severidade:** Alta
+- **Sintoma/causa:** `SeedService` criava `admin@adminrc.local` / `AdminRC@2026!` (e usuários demo com senhas fixas) sem 2FA; `.env.example` trazia `SEED_ENABLED=true`, `MSSQL_SA_PASSWORD` e `FACE_ENGINE_API_KEY=dev-internal-key`; produção só tem o seed como forma de criar o primeiro AdminRC.
+- **Correção:** seed de Production cria **apenas o AdminRC**, exige `Seed:AdminRcPassword`/`SEED_ADMINRC_PASSWORD` forte e `Seed:IncluirDemo=false` (demo bloqueado em Production); `SEED_ENABLED=false` no exemplo; segredos do exemplo vazios; CI dev passa `SEED_ENABLED=true`; README/manuais/runbook atualizados com o bootstrap seguro; compose prod repassa `Seed__*`.
+- **Reteste:** integração 32/32 (seed dev intacto); `docker compose config` prod/dev OK; bootstrap em VPS pendente.
+
+### BUG-034 — Tempo de Uso ignorava EPIs de vida longa (corte de 6 meses) — RESOLVIDO
+- **Descoberto em:** 2026-12-18 (análise web IA) · **Severidade:** Alta
+- **Sintoma/causa:** `RecalcularTempoUsoAsync` filtrava `DataEntrega >= UtcNow.AddMonths(-6)`, mas o grupo aceita até 3650 dias; EPIs acima de ~180 dias sumiam do relatório/alerta e não viravam “Vencido”, divergindo da R02 (histórico completo).
+- **Correção:** consulta agregada por `(FuncionarioId, ProdutoId)` com histórico completo e máxima `DataEntrega`; sem corte de data (`TransacaoService.cs`).
+- **Reteste:** integração `AnaliseWebSonnetTests.TempoUso_inclui_retirada_com_mais_de_6_meses_e_marca_vencido` PASS (seed Maria/Óculos de -190 dias marcado Vencido).
+
+### BUG-035 — Troca não aplicava regras da retirada no item novo — RESOLVIDO
+- **Descoberto em:** 2026-12-18 (análise web IA) · **Severidade:** Alta
+- **Sintoma/causa:** `RegistrarTrocaAsync` não checava situação, R01, R05, R03, R06, certificado/tamanho/estoque do produto novo — funcionário inativo/bloqueado podia receber item via troca.
+- **Correção:** troca monta `RetiradaInput` do lado novo e chama `ConstruirValidarAsync(validarR02: false)` (mesmas regras da retirada; R02 fica fora por decisão de negócio documentada; R03 bloqueia tamanho divergente).
+- **Reteste:** integração `Troca_rejeita_funcionario_inativo` PASS; validação compartilhada coberta pelos testes de retirada existentes.
+
+### BUG-036 — R07 com `RetiradaItemId` dava saldo 0 indevidamente — RESOLVIDO
+- **Descoberto em:** 2026-12-18 (análise web IA) · **Severidade:** Alta
+- **Sintoma/causa:** `QuantidadeRetiradaDisponivelAsync` filtrava o “retirado” pelo `RetiradaItemId` informado, mas somava devolvido/trocado de todo o funcionário; com duas retiradas do mesmo produto/tamanho, devolver a segunda zerava a disponibilidade da primeira.
+- **Correção:** disponibilidade sempre agregada por `(funcionário, produto, tamanho)`; `RetiradaItemId`, quando informado, apenas valida que o item pertence ao funcionário/produto/tamanho; validação R07 agrupa por produto/tamanho dentro da transação.
+- **Reteste:** integração `R07_agregado_por_produto_tamanho_e_idempotencia_de_retirada` PASS (devolve 2ª, devolve 1ª OK, 3ª rejeita R07).
+
+### BUG-037 — Concorrência em R07/EstoqueMotor e retirada web sem idempotência — RESOLVIDO
+- **Descoberto em:** 2026-12-18 (análise web IA) · **Severidade:** Alta
+- **Sintoma/causa:** R07 validada fora da transação (duas devoluções/trocas simultâneas podiam estourar o saldo devolvido); `EstoqueMotor` lia saldo antes do `UPDATE` (movimentações com anterior/posterior velhos e `AjustarAsync` com lost update; insert concorrente violava índice único/duplicava com `CertificadoId NULL`); retirada web sem chave de idempotência.
+- **Correção:** helper `AppLock` (`sp_getapplock` transacional) por funcionário em devolução/troca e por chave de saldo em `Baixar/Entrar/Ajustar/Transferir` (chaves ordenadas na transferência); R07 movida para dentro da transação/lock; `Retirada.ChaveIdempotencia` (+ índice único filtrado) e hidden `idempotencyKey` em `Retiradas/Nova` com retorno idempotente no `ExecutarRetiradaAsync`; `DbUpdateException`/`DbUpdateConcurrencyException` agora logados.
+- **Reteste:** integração 32/32 PASS (concorrência de estoque existente + novo teste de idempotência/agregado); migration `20261218054415_AjustesAnaliseWebSonnet`; `has-pending-model-changes` = No changes.
+
+### BUG-038 — Fallback de confirmação sem freio / supervisor podia ser o operador — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (análise web IA) · **Severidade:** Alta
+- **Sintoma/causa:** `/entrega/{id}/fallback` e `/confirmar` sem `EnableRateLimiting`; senhas do dispositivo/supervisor testáveis sem limite; supervisor validado por `VerifyHashedPassword` direto (ignorava lockout Identity) e podia ser o próprio operador.
+- **Correção:** policy `confirmacao` (60/min host+IP) nas duas rotas; `EntregaPendente.TentativasFallback` com consumo atômico e limite `Entrega:MaxTentativasFallback` (5); supervisor via `UserManager` (`IsLockedOutAsync`/`CheckPasswordAsync`/`AccessFailedAsync`/`ResetAccessFailedCountAsync`); supervisor obrigatoriamente diferente de `pendente.OperadorUsuarioId` e do usuário atual.
+- **Reteste:** build Release 0 erros; integração 32/32 (fluxos existentes de fallback/Ponto de Entrega continuam PASS); cenários novos específicos ainda sem teste dedicado.
+
+### BUG-039 — Permissões presas ao claim `nivel_id` do cookie — RESOLVIDO
+- **Descoberto em:** 2026-12-18 (análise web IA) · **Severidade:** Média
+- **Sintoma/causa:** `PermissionService` lia o nível do claim do cookie; middleware lia o nível atual no banco para setores; trocar `NivelAcessoId` (`ConfigControllers.cs:344`) sem security stamp mantinha permissões antigas até novo login.
+- **Correção:** `PermissionService` busca o `NivelAcessoId` atual no banco por usuário; ao alterar nível/funcionário/2FA, `UpdateSecurityStampAsync` (+ `RefreshSignInAsync` se o próprio usuário).
+- **Reteste:** integração `Permissoes_leem_nivel_atual_no_banco_e_nao_o_claim_do_cookie` PASS (claim antigo, banco novo → `PodeEditar("produtos")` vira false sem relogin).
+
+### BUG-040 — Auditoria: ruído por chamada de API, 2º SaveChanges e retenção — RESOLVIDO
+- **Descoberto em:** 2026-12-18 (análise web IA) · **Severidade:** Média
+- **Sintoma/causa:** cada chamada da API v1 atualizava `ApiChave.UltimoUsoEmUtc` via `SaveChanges` rastreado, gerando `AuditLog` (até 240/min/IP); o interceptor gravava a auditoria num segundo `SaveChanges` após o commit (não atômico); tabela imutável por trigger sem política de retenção; `ChaveHash` não era omitido do snapshot.
+- **Correção:** `UltimoUsoEmUtc` via `ExecuteUpdateAsync` com `AsNoTracking`; `AuditSaveChangesInterceptor` anexa os `AuditLog` ao **mesmo** `SaveChanges` (`SavingChanges`/`SavingChangesAsync`, removendo `SavedChanges`/`Gravar`); `ChaveHash` omitido do snapshot; `AppDbContext` com `ChaveHash` protegido no snapshot; migration atualiza `TR_AuditLogs_Imutavel` para permitir purge somente via `SESSION_CONTEXT('PermitirPurgaAuditoria')=1`; job diário purga quando `Auditoria:RetencaoDias>0` (default 0 = manter); `SqlSeguranca` atualizado para novos bancos.
+- **Reteste:** integração 32/32 PASS (auditoria/RLS/imutabilidade existentes + migration aplicada); `has-pending-model-changes` = No changes.
+
+### BUG-041 — Falhas silenciosas de startup, job recorrente sem retry e cron em UTC — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (análise web IA) · **Severidade:** Média
+- **Sintoma/causa:** `MigrarNoStartup=true` logava Fatal mas a app subia mesmo com migration falha; `RecurringJob.AddOrUpdate` em try/catch só logava warning (se o SQL não estivesse pronto, manutenção diária não era agendada); `ExecutarRetiradaAsync` engolia `DbUpdateException` sem log; `Cron.Daily(3)` com `TimeZoneInfo.Utc` rodava 00:00 BRT (docs diziam 03:00).
+- **Correção:** catch de migrate/seed sempre relança; novo hosted service `AgendadorJobsRecorrentes` com retry de 30s e fuso `IDateTimeProvider.TimeZone` (America/Sao_Paulo → 03:00 local); `TransacaoService` recebe `ILogger` e loga exceções de retirada.
+- **Reteste:** build Release 0 erros; integração 32/32; verificação do agendamento em runtime/VPS pendente.
+
+### BUG-042 — Estáticos sem versão e service worker cache-first fixo — RESOLVIDO
+- **Descoberto em:** 2026-12-18 (análise web IA) · **Severidade:** Média
+- **Sintoma/causa:** CSS/JS sem versionamento com Cache-Control de 24h; `sw.js` com cache fixo `newwebepi-ponto-v1`, cache-first, registrado com escopo `/` (controlava o app inteiro no tablet).
+- **Correção:** `asp-append-version="true"` em todos os layouts/views estáticos; `Cache-Control: no-cache` para `/sw.js` e `/manifest.webmanifest`; `<meta name="app-version">` + registro `/sw.js?v=<versao>` com escopo `/entrega`; `sw.js` com cache `newwebepi-ponto-<versao>`, stale-while-revalidate, pré-cache mínimo e limpeza de caches antigos; manifest com `scope: "/entrega"`.
+- **Reteste:** `node tests/e2e/pwa-camera-unit.mjs` 26/26 PASS (atualizado para a nova estratégia).
+
+### BUG-043 — Slug: regex aceitava 1/rejeitava 2; `admin`/`www` não reservados — RESOLVIDO
+- **Descoberto em:** 2026-12-18 (análise web IA) · **Severidade:** Baixa
+- **Sintoma/causa:** `Regras.SlugValido` aceitava 1 caractere e rejeitava 2 apesar da mensagem “3 a 40”; `admin`/`www` colidiam com hosts AdminRC; view do AdminRC usava `{1,30}`.
+- **Correção:** regex `^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$`; `Regras.SlugReservado` (`admin`, `www`); `EmpresaValidator` valida ambos; view alinhada (3–40). O endpoint `/internal/caddy/ask` usa `SlugValido`.
+- **Reteste:** unitários `SlugValido`/`SlugReservado` PASS (146 unitários no total).
+
+### BUG-044 — Deploy: AllowedHosts healthcheck, Caddy wildcard, XFF e X-Frame-Options — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (análise web IA) · **Severidade:** Alta
+- **Sintoma/causa:** compose prod com `AllowedHosts=BASE_DOMAIN,*.BASE_DOMAIN` e healthchecks chamando `localhost/127.0.0.1:8080` sem Host (400/unhealthy); Caddyfile prod usava `*.dominio` com `caddy:2` padrão sem DNS-01/plugin e `CADDY_EMAIL` não era usado; `KnownProxies.Clear()/KnownIPNetworks.Clear()` confiavam em qualquer `X-Forwarded-For`; Caddy sobrescrevia `X-Frame-Options` (`SAMEORIGIN` vs `DENY` do app).
+- **Correção:** `AllowedHosts` inclui `localhost,127.0.0.1,web`; Dockerfile/deploy-vps passam `Host` nos healthchecks; Caddy emite TLS on-demand por host via `/internal/caddy/ask` (endpoint valida domínio base/admin/www/slug ativo; middleware ignora `/internal/caddy`); `CADDY_EMAIL` exigido e usado; `ForwardedHeaders` configurável por `KnownProxies`/`KnownNetworks` (sub-redes fixas 172.28/172.29 nos composes); Caddyfiles sem `X-Frame-Options`; `$null` removido e `.dockerignore` com `**/App_Data`/`**/storage` + `sistemaEPI.zip`.
+- **Reteste:** `docker compose -f deploy/docker-compose.prod.yml config --quiet` e dev OK; build Release 0 erros; validação real na VPS pendente (healthcheck, certificado por subdomínio e XFF).
+
+### BUG-045 — Verificação pública de ficha sem rate limit e com código de 40 bits — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (análise web IA) · **Severidade:** Baixa
+- **Sintoma/causa:** `/fichas/verificar/{codigo}` anônima sem rate limit; código `EPI-` + 10 hex (40 bits) expondo nome/matrícula.
+- **Correção:** policy `publica` (30/min host+IP) e `[EnableRateLimiting("publica")]`; novos códigos com 16 hex (64 bits), lookup compatível com legados.
+- **Reteste:** build Release 0 erros; unitários/integração PASS; e2e de rajada (429) não executado.
+
+### BUG-046 — API v1 e exportações: IPv4 mapeado, tamanho, `ex.Message`, ownership — RESOLVIDO
+- **Descoberto em:** 2026-12-18 (análise web IA) · **Severidade:** Baixa
+- **Sintoma/causa:** `IpPermitido` não normalizava IPv4 mapeado (`::ffff:a.b.c.d` falhava); `retiradas` devolvia só `tamanhoId`; exportações filtravam `UsuarioId == null` (visível a todo o tenant, com condição duplicada no Download) e expunham `ex.Message` na tela/ZIP.
+- **Correção:** `IpRules` (Application) com normalização IPv4-mapeado/CIDR e testes; `retiradas` inclui `tamanho` (nome) + `tamanhoId`; `ExportacoesController` filtra só `UsuarioId == UserAtual.Id`; `ExportacaoDadosService` recebe `ILogger`, loga exceção e grava mensagem genérica (inclusive `relatorio-motivos.txt`).
+- **Reteste:** unitários `IpRulesTests` PASS; integração 32/32; build Release 0 erros.
+
+### BUG-047 — Login enumerava conta inativa; login com digitador dev logo; higiene do build — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (análise web IA) · **Severidade:** Baixa
+- **Sintoma/causa:** `AccountController.Login` devolvia “Usuário inativo” antes de validar a senha (enumeração); `.dockerignore` usava `App_Data`/`storage` sem `**/` (não excluía `src/NewWebEpi.Web/App_Data/storage`); `$null` e `sistemaEPI.zip` no contexto; `X-Frame-Options` divergente Caddy × app.
+- **Correção:** `PasswordSignInAsync` antes de checar `Ativo` (inativo → mensagem genérica, com `SignOutAsync` se houve sucesso/2FA e auditoria interna); `.dockerignore` corrigido; `$null` removido; `.gitignore`/`.dockerignore` com `sistemaEPI.zip`; Caddyfiles sem `X-Frame-Options` (app define DENY/SAMEORIGIN).
+- **Reteste:** build Release 0 erros; unitários/integração PASS; validação de headers/contexto Docker na VPS pendente.
+
+---
+
 ## Histórico de correções (sessões anteriores à retomada de 17/12/2026)
 
 Itens já registrados no `CHECKLIST.md` ("Correções aplicadas") e validados nas rodadas seguintes; incluídos aqui para rastreabilidade completa:
@@ -295,4 +410,5 @@ Itens já registrados no `CHECKLIST.md` ("Correções aplicadas") e validados na
 | 2026-12-17 ~03:45–03:52 | BUG-015 | salvar produto com imagem (multipart) → redirect `/produtos/detalhe/{id}` 200 + imagem servida | **PASS** (0 falhas) | `tests/e2e/bug015-produto-imagem.mjs` |
 | 2026-12-17 ~03:58–04:13 | BUG-016 | sidebar Relatórios/Fichas: exatamente 1 `active` por grupo (o da página) em 12 URLs | **PASS** (0 falhas) | `tests/e2e/bug016-sidebar-active.mjs` |
 | 2026-12-17 (correção da varredura) | BUG-018..031 | build Release 0 erros; unitários 87/87; integração 15/15; EF No changes; `regressao-varredura.mjs` 39/39; `regressao-webhooks.mjs` 13/13; `fluxos-http` 0; `ct-complementar` 34/34; bug015/016/017 PASS; verificação manual/banco das trocas/fichas | **PASS** | `tests/e2e/regressao-varredura.mjs`, `tests/e2e/regressao-webhooks.mjs`, `tests/NewWebEpi.Tests.Integration/FichaPdfGeneratorTests.cs`, `WebhookAssinaturaTests.cs`, logs desta sessão |
+| 2026-12-18 (análise web IA) | BUG-032..047 | build Release 0 erros; unitários 146/146; integração 32/32; `pwa-camera-unit.mjs` 26/26; `has-pending-model-changes` = No changes; `docker compose config` prod/dev OK | **PASS local; VPS pendente p/ BUG-032/033/038/041/044/045/047** | `tests/NewWebEpi.Tests.Integration/AnaliseWebSonnetTests.cs`, `tests/NewWebEpi.Tests.Unit/IpRulesTests.cs`, `FaceEngineCircuitBreakerTests.cs`, migration `20261218054415_AjustesAnaliseWebSonnet` |
 | _(próximas rodadas)_ | | | | |

@@ -81,7 +81,38 @@ public static class Fmt
         OrigemTransacao.Web => "Web",
         OrigemTransacao.Maquina => "Máquina",
         OrigemTransacao.Api => "API",
+        OrigemTransacao.PontoEntrega => "Ponto de Entrega",
+        StatusBiometria.Ativa => "Biometria ativa",
+        StatusBiometria.Revogada => "Biometria revogada",
+        StatusEntregaPendente.AguardandoConfirmacao => "Aguardando confirmação",
+        StatusEntregaPendente.Confirmada => "Confirmada",
+        StatusEntregaPendente.Cancelada => "Cancelada",
+        StatusEntregaPendente.Expirada => "Expirada",
+        ResultadoVerificacaoFacial.Pendente => "Pendente",
+        ResultadoVerificacaoFacial.Aprovada => "Aprovada",
+        ResultadoVerificacaoFacial.Recusada => "Recusada",
+        ResultadoVerificacaoFacial.Erro => "Erro",
+        MetodoConfirmacaoEntrega.BiometriaFacial => "Biometria facial",
+        MetodoConfirmacaoEntrega.SenhaDispositivo => "Senha do dispositivo",
+        MetodoConfirmacaoEntrega.AutorizacaoSupervisor => "Autorização do supervisor",
+        OrigemEntrega.Online => "Online",
+        OrigemEntrega.Offline => "Offline",
         _ => valor?.ToString() ?? ""
+    };
+
+    public static string BadgeStatusPendente(StatusEntregaPendente s) => s switch
+    {
+        StatusEntregaPendente.AguardandoConfirmacao => "amber",
+        StatusEntregaPendente.Confirmada => "green",
+        StatusEntregaPendente.Cancelada => "neutral",
+        _ => "red"
+    };
+    public static string BadgeResultadoFacial(ResultadoVerificacaoFacial r) => r switch
+    {
+        ResultadoVerificacaoFacial.Aprovada => "green",
+        ResultadoVerificacaoFacial.Recusada => "red",
+        ResultadoVerificacaoFacial.Erro => "amber",
+        _ => "neutral"
     };
 
     public static string BadgeStatusUso(StatusUsoEpi s) => s switch { StatusUsoEpi.Ok => "green", StatusUsoEpi.AVencer => "amber", _ => "red" };

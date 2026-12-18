@@ -1,0 +1,77 @@
+@using System.Security.Claims
+@inject ITenantContext Tenant
+@inject IConfiguration Cfg
+@{
+    var autenticado = User.Identity?.IsAuthenticated == true;
+    var nome = User.FindFirst("nome")?.Value ?? User.Identity?.Name ?? "Operador";
+    var iniciais = string.Concat(nome.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(x => char.ToUpperInvariant(x[0])));
+    if (string.IsNullOrEmpty(iniciais)) iniciais = "EP";
+    var ponto = Context.Items["PontoEntrega"] as PontoEntrega;
+    var titulo = (string)(ViewBag.PageTitle ?? "Ponto de Entrega");
+    var subtitulo = (string)(ViewBag.PageSub ?? "");
+    var versaoApp = Cfg["AppVersion"];
+    if (string.IsNullOrWhiteSpace(versaoApp))
+    {
+        try { versaoApp = System.IO.File.GetLastWriteTimeUtc(System.Reflection.Assembly.GetEntryAssembly()?.Location ?? AppContext.BaseDirectory).Ticks.ToString(); }
+        catch { versaoApp = "1"; }
+    }
+}
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#060d17" />
+    <meta name="app-version" content="@versaoApp" />
+    <title>@titulo · Ponto de Entrega · Gestão de EPI</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/img/pwa-icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="~/css/app.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/ponto-entrega.css" asp-append-version="true" />
+    <script>try { if (localStorage.getItem('epi_tema') === 'light') document.documentElement.setAttribute('data-theme', 'light'); } catch (_) { }</script>
+</head>
+<body class="pe-body">
+    <header class="pe-topbar">
+        <a class="pe-brand" href="@(autenticado ? "/entrega" : "/entrar")">
+            <span class="pe-mark" aria-hidden="true">EPI</span>
+            <span class="pe-brand-text">
+                <strong>@(ponto != null ? $"Ponto de entrega · {ponto.Nome}" : "Ponto de entrega")</strong>
+                <small>@(Tenant.NomeEmpresa ?? "Gestão de EPI")@(string.IsNullOrWhiteSpace(subtitulo) ? "" : $" · {subtitulo}")</small>
+            </span>
+        </a>
+        <div class="pe-operator">
+            @if (autenticado)
+            {
+                <span class="pe-online"><span class="pe-dot green"></span>Online</span>
+                <span class="avatar sm" aria-hidden="true">@iniciais</span>
+                <span class="pe-operator-name">@nome</span>
+                <form method="post" action="/sair" class="pe-sair">
+                    @Html.AntiForgeryToken()
+                    <button class="btn ghost xs" type="submit">Sair</button>
+                </form>
+            }
+            else
+            {
+                <a class="btn ghost xs" href="/entrar?returnUrl=%2Fentrega">Entrar</a>
+            }
+        </div>
+    </header>
+    <main class="pe-main">
+        @RenderBody()
+    </main>
+    <div class="toast-root">
+        @if (TempData["Sucesso"] is string sucesso)
+        {
+            <div class="toast success"><span>@sucesso</span><button type="button" aria-label="Fechar">✕</button></div>
+        }
+        @if (TempData["Erro"] is string erro)
+        {
+            <div class="toast error"><span>@erro</span><button type="button" aria-label="Fechar">✕</button></div>
+        }
+    </div>
+    <div id="pe-live" class="sr-only" role="status" aria-live="polite"></div>
+    <script src="~/js/camera.js" asp-append-version="true"></script>
+    <script src="~/js/ponto-entrega.js" asp-append-version="true"></script>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

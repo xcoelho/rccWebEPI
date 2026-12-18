@@ -35,3 +35,32 @@
         </tbody>
     </table>
 </div>
+@if (ViewBag.Confirmacao is ConfirmacaoEntrega conf)
+{
+    var ponto = ViewBag.ConfirmacaoPonto as string;
+    var operador = ViewBag.ConfirmacaoOperador as string;
+    var verif = ViewBag.ConfirmacaoVerificacao as VerificacaoFacial;
+    <div class="divider"></div>
+    <div class="section-title">Recebimento confirmado</div>
+    <dl class="kv">
+        <dt>Método</dt><dd>@Fmt.Rotulo(conf.Metodo)</dd>
+        <dt>Horário</dt><dd>@Fmt.DataHora(conf.ConfirmadoEmUtc, Dt.TimeZone)</dd>
+        <dt>Operador</dt><dd>@(operador ?? "—")</dd>
+        <dt>Posto</dt><dd>@(ponto ?? "—")</dd>
+        <dt>Código</dt><dd class="mono">@conf.CodigoVerificacao</dd>
+        @if (verif != null)
+        {
+            var score = (verif.ScoreSimilaridade ?? 0m).ToString("0.##", CultureInfo.GetCultureInfo("pt-BR"));
+            <dt>Biometria</dt>
+            <dd>Similaridade @score% · vivacidade @(verif.VivacidadeAprovada == true ? "aprovada" : "não aprovada")</dd>
+        }
+        @if (conf.Metodo == MetodoConfirmacaoEntrega.AutorizacaoSupervisor)
+        {
+            <dt>Supervisor</dt><dd>@(conf.SupervisorNome ?? "—") — @(conf.MotivoFallback ?? "—")</dd>
+        }
+        else if (conf.Metodo == MetodoConfirmacaoEntrega.SenhaDispositivo)
+        {
+            <dt>Fallback</dt><dd>Senha do dispositivo</dd>
+        }
+    </dl>
+}

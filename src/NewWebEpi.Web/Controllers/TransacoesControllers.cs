@@ -37,7 +37,7 @@ internal static class FiltrosHelper
 
     public static int ContarFiltros(RelatorioFiltro f) => new object?[]
     {
-        f.Texto, f.FuncionarioId, f.SetorId, f.CentroCustoId, f.CentroCusto2Id, f.ProdutoId, f.ArmazemId, f.GrupoId, f.TreinamentoId, f.Status, f.TipoEntrega, f.Inicio, f.Fim
+        f.Texto, f.FuncionarioId, f.SetorId, f.CentroCustoId, f.CentroCusto2Id, f.ProdutoId, f.ArmazemId, f.GrupoId, f.TreinamentoId, f.Status, f.TipoEntrega, f.Inicio, f.Fim, f.ComConfirmacao
     }.Count(v => v != null && !(v is string s && string.IsNullOrWhiteSpace(s)));
 
     /// <summary>Itens retirados pelo funcionário (líquidos de devoluções) que ainda podem ser devolvidos ou trocados (R07).</summary>
@@ -80,11 +80,12 @@ public class RetiradasController : BaseController
     private readonly ITransacaoService _transacao;
     private readonly ExportacaoDadosService _exportDados;
     private readonly IJobScheduler _jobs;
+    private readonly RetiradaPreparoService _preparo;
 
     public RetiradasController(AppDbContext db, ITenantContext tenant, ICurrentUser user, IDateTimeProvider dt, IAuditService audit,
-        PermissionService perm, IConfiguration cfg, ITransacaoService transacao, ExportacaoDadosService exportDados, IJobScheduler jobs)
+        PermissionService perm, IConfiguration cfg, ITransacaoService transacao, ExportacaoDadosService exportDados, IJobScheduler jobs, RetiradaPreparoService preparo)
         : base(db, tenant, user, dt, audit, perm, cfg)
-    { _transacao = transacao; _exportDados = exportDados; _jobs = jobs; }
+    { _transacao = transacao; _exportDados = exportDados; _jobs = jobs; _preparo = preparo; }
 
     private async Task<RetiradasListaVm> MontarListaAsync(RelatorioFiltro f, int pagina, bool relatorio, CancellationToken ct)
     {
@@ -99,6 +100,10 @@ public class RetiradasController : BaseController
         if (f.ProdutoId.HasValue) q = q.Where(r => r.Itens.Any(i => i.ProdutoId == f.ProdutoId.Value));
         if (f.Status.HasValue) q = q.Where(r => (int)r.Status == f.Status.Value);
         if (!string.IsNullOrWhiteSpace(f.TipoEntrega)) q = q.Where(r => r.TipoEntrega == f.TipoEntrega);
+        if (f.ComConfirmacao.HasValue)
+            q = f.ComConfirmacao.Value
+                ? q.Where(r => Db.ConfirmacoesEntrega.Any(c => c.EmpresaId == EmpresaId && c.RetiradaId == r.Id))
+                : q.Where(r => !Db.ConfirmacoesEntrega.Any(c => c.EmpresaId == EmpresaId && c.RetiradaId == r.Id));
         if (!string.IsNullOrWhiteSpace(f.Texto))
         {
             var t = f.Texto.Trim();
@@ -115,9 +120,15 @@ public class RetiradasController : BaseController
         var tp = Math.Max(1, (int)Math.Ceiling(total / 20.0));
         pagina = Math.Clamp(pagina, 1, tp);
         var itens = await q.OrderByDescending(r => r.DataEntrega).Skip((pagina - 1) * 20).Take(20).ToListAsync(ct);
+        var retiradaIds = itens.Select(i => i.Id).ToList();
+        var confirmacoes = retiradaIds.Count == 0
+            ? new List<ConfirmacaoEntrega>()
+            : await Db.ConfirmacoesEntrega.AsNoTracking().Where(c => c.EmpresaId == EmpresaId && retiradaIds.Contains(c.RetiradaId)).ToListAsync(ct);
         return new RetiradasListaVm
         {
-            Itens = itens, Filtro = f, Pagina = pagina, TotalPaginas = tp, Total = total,
+            Itens = itens,
+            Confirmacoes = confirmacoes.GroupBy(c => c.RetiradaId).ToDictionary(g => g.Key, g => g.First()),
+            Filtro = f, Pagina = pagina, TotalPaginas = tp, Total = total,
             Opcoes = await FiltrosHelper.OpcoesAsync(Db, EmpresaId, Tenant.SetoresPermitidos, ct),
             PodeEditar = await PodeEditar("retiradas"), EhRelatorio = relatorio, FilterCount = FiltrosHelper.ContarFiltros(f)
         };
@@ -143,87 +154,30 @@ public class RetiradasController : BaseController
     public async Task<IActionResult> Nova(Guid? funcionarioId, Guid? armazemId, CancellationToken ct)
     {
         if (!await PodeEditar("retiradas")) return Negar();
+        if (await Db.ConfiguracoesBiometria.AnyAsync(c => c.EmpresaId == EmpresaId && c.ExigirConfirmacao, ct))
+        {
+            Erro("Esta empresa exige confirmação no Ponto de Entrega. Use a tela Ponto de Entrega.");
+            return Redirect("/entrega");
+        }
         Pagina("Nova retirada", "Registre a entrega de EPIs para um funcionário", "retiradas");
         return View(await MontarNovaAsync(funcionarioId, armazemId, ct));
     }
 
     private async Task<RetiradaNovaVm> MontarNovaAsync(Guid? funcionarioId, Guid? armazemId, CancellationToken ct)
-    {
-        var funcs = Db.Funcionarios.Include(f => f.Setor).Where(f => f.EmpresaId == EmpresaId && f.Situacao == SituacaoFuncionario.Ativo);
-        if (Tenant.SetoresPermitidos is not null)
-        {
-            var ids = Tenant.SetoresPermitidos.ToList();
-            funcs = funcs.Where(f => f.SetorId != null && ids.Contains(f.SetorId.Value));
-        }
-        var vm = new RetiradaNovaVm
-        {
-            Funcionarios = await funcs.OrderBy(f => f.Nome).ToListAsync(ct),
-            Armazens = await Db.Armazens.Where(a => a.EmpresaId == EmpresaId).OrderBy(a => a.Nome).ToListAsync(ct),
-            FuncionarioId = funcionarioId, ArmazemId = armazemId
-        };
-        if (vm.ArmazemId == null && vm.Armazens.Count > 0)
-            vm.ArmazemId = vm.Armazens.FirstOrDefault(a => a.Tipo == TipoArmazem.PontoEntrega)?.Id ?? vm.Armazens[0].Id;
-        if (!funcionarioId.HasValue) return vm;
-        var func = await Db.Funcionarios.Include(f => f.TamanhosFixados).Include(f => f.ProdutosBloqueados).Include(f => f.Setor).Include(f => f.Grupo)
-            .FirstOrDefaultAsync(f => f.Id == funcionarioId.Value && f.EmpresaId == EmpresaId, ct);
-        if (func == null) { vm.Erro = "Funcionário não encontrado."; return vm; }
-        if (!SetorPermitido(func.SetorId)) { vm.Erro = "Funcionário fora dos setores permitidos para o seu nível de acesso."; return vm; }
-        vm.Funcionario = func;
-        if (func.GrupoId == null) { vm.Erro = "Funcionário não possui grupo de EPI definido. Vincule um grupo no cadastro do funcionário."; return vm; }
-        var regras = (await ObterGuiaAsync()).Regras;
-        var gps = await Db.GrupoProdutos.Include(g => g.Produto!).ThenInclude(p => p.Tamanhos).Include(g => g.Produto!).ThenInclude(p => p.Certificados)
-            .Where(g => g.EmpresaId == EmpresaId && g.GrupoId == func.GrupoId).ToListAsync(ct);
-        if (gps.Count == 0) { vm.Erro = "O grupo do funcionário não possui produtos previstos."; return vm; }
-        var bloqueados = func.ProdutosBloqueados.Where(b => b.Bloqueado).Select(b => b.ProdutoId).ToHashSet();
-        var hist = await (from r in Db.Retiradas
-                          join it in Db.RetiradaItens on r.Id equals it.RetiradaId
-                          where r.FuncionarioId == func.Id && r.Status == StatusRetirada.Entregue
-                          select new { it.ProdutoId, r.DataEntrega }).ToListAsync(ct);
-        foreach (var gp in gps)
-        {
-            if (gp.Produto == null) continue;
-            var fix = func.TamanhosFixados.FirstOrDefault(x => x.ProdutoId == gp.ProdutoId);
-            var ultima = hist.Where(h => h.ProdutoId == gp.ProdutoId).Select(h => (DateTimeOffset?)h.DataEntrega).Max();
-            StatusUsoEpi? status = null; int? dias = null;
-            var periodo = gp.PeriodoDias > 0 ? gp.PeriodoDias : gp.Produto.TempoMaximoUsoDias;
-            if (ultima.HasValue)
-            {
-                var venc = DataDe(ultima.Value).AddDays(periodo);
-                var (st, dr) = Regras.CalcularStatusUso(venc, Dt.Hoje, regras.JanelaAvisoVencimentoDias);
-                status = st; dias = dr;
-            }
-            vm.Itens.Add(new ItemRetiradaVm
-            {
-                Produto = gp.Produto, QuantidadeSugerida = gp.Quantidade, PeriodoDias = periodo,
-                TamanhoFixoId = fix?.TamanhoId, RegraBloqueio = fix?.RegraBloqueio ?? 0, StatusUso = status, DiasRestantes = dias,
-                RetiradaObrigatoria = Regras.ExigeReposicao(gp.Produto.RetiradaObrigatoria, regras.RetiradaObrigatoria),
-                Bloqueado = bloqueados.Contains(gp.ProdutoId), UltimaRetirada = ultima
-            });
-        }
-        return vm;
-    }
+        => (await _preparo.PrepararAsync(funcionarioId, armazemId, ct)).ParaVm();
 
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Registrar(Guid funcionarioId, Guid armazemId, string? observacao, IFormCollection form, CancellationToken ct)
     {
         if (!await PodeEditar("retiradas")) return Negar();
-        if (!await FuncionarioNoEscopoAsync(funcionarioId, ct)) return Negar();
-        var input = new RetiradaInput { FuncionarioId = funcionarioId, ArmazemId = armazemId, Observacao = string.IsNullOrWhiteSpace(observacao) ? null : observacao.Trim(), TipoEntrega = "Normal" };
-        foreach (var selecionado in form["item"].Where(v => !string.IsNullOrWhiteSpace(v)))
+        if (await Db.ConfiguracoesBiometria.AnyAsync(c => c.EmpresaId == EmpresaId && c.ExigirConfirmacao, ct))
         {
-            if (!Guid.TryParse(selecionado, out var produtoId)) continue;
-            var tamanhoId = Guid.TryParse(form[$"tamanho_{produtoId}"], out var t) ? t : Guid.Empty;
-            Guid? certId = Guid.TryParse(form[$"certificado_{produtoId}"], out var c) ? c : null;
-            var qtd = decimal.TryParse(form[$"quantidade_{produtoId}"], NumberStyles.Any, CultureInfo.InvariantCulture, out var q) ? q : 1m;
-            var aut = form[$"autorizado_{produtoId}"].ToString();
-            var autorizado = aut is "true" or "on" or "1";
-            input.Itens.Add(new RetiradaItemInput
-            {
-                ProdutoId = produtoId, TamanhoId = tamanhoId, CertificadoId = certId, Quantidade = qtd, TamanhoAutorizado = autorizado,
-                AutorizadoPor = form[$"autorizadoPor_{produtoId}"], MotivoAutorizacao = form[$"motivo_{produtoId}"]
-            });
+            Erro("Esta empresa exige confirmação no Ponto de Entrega.");
+            return Redirect("/entrega");
         }
+        if (!await FuncionarioNoEscopoAsync(funcionarioId, ct)) return Negar();
+        var input = RetiradaFormHelper.Montar(funcionarioId, armazemId, observacao, form);
         if (input.Itens.Count == 0) { Erro("Selecione ao menos um item para retirada."); return Redirect($"/retiradas/nova?funcionarioId={funcionarioId}&armazemId={armazemId}"); }
         var resultado = await _transacao.RegistrarRetiradaAsync(input, ct);
         if (resultado.Ok)
@@ -245,23 +199,36 @@ public class RetiradasController : BaseController
             .Include(x => x.Itens).ThenInclude(i => i.Produto).Include(x => x.Itens).ThenInclude(i => i.Tamanho).Include(x => x.Itens).ThenInclude(i => i.Certificado)
             .FirstOrDefaultAsync(x => x.Id == id && x.EmpresaId == EmpresaId, ct);
         if (r == null) return NotFound();
+        var confirmacao = await Db.ConfirmacoesEntrega.AsNoTracking().FirstOrDefaultAsync(c => c.EmpresaId == EmpresaId && c.RetiradaId == id, ct);
+        if (confirmacao != null)
+        {
+            ViewBag.Confirmacao = confirmacao;
+            ViewBag.ConfirmacaoPonto = await Db.PontosEntrega.IgnoreQueryFilters()
+                .Where(p => p.Id == confirmacao.PontoEntregaId && p.EmpresaId == EmpresaId).Select(p => p.Nome).FirstOrDefaultAsync(ct);
+            ViewBag.ConfirmacaoOperador = await Db.Users.AsNoTracking()
+                .Where(u => u.Id == confirmacao.OperadorUsuarioId).Select(u => u.NomeExibicao ?? u.Email ?? u.UserName).FirstOrDefaultAsync(ct);
+            ViewBag.ConfirmacaoVerificacao = confirmacao.VerificacaoFacialId.HasValue
+                ? await Db.VerificacoesFaciais.AsNoTracking().FirstOrDefaultAsync(v => v.Id == confirmacao.VerificacaoFacialId.Value && v.EmpresaId == EmpresaId, ct)
+                : null;
+        }
         return PartialView("_Detalhes", r);
     }
 
-    private RelatorioFiltro FiltroExport(Guid? funcionarioId, Guid? setorId, Guid? centroCustoId, Guid? produtoId, Guid? armazemId, int? status, string? tipoEntrega, string? texto, DateOnly? inicio, DateOnly? fim, int formato)
+    private RelatorioFiltro FiltroExport(Guid? funcionarioId, Guid? setorId, Guid? centroCustoId, Guid? produtoId, Guid? armazemId, int? status, string? tipoEntrega, string? texto, DateOnly? inicio, DateOnly? fim, int formato, bool? comConfirmacao = null)
         => new()
         {
             FuncionarioId = funcionarioId, SetorId = setorId, CentroCustoId = centroCustoId, ProdutoId = produtoId, ArmazemId = armazemId,
             Status = status, TipoEntrega = string.IsNullOrWhiteSpace(tipoEntrega) ? null : tipoEntrega, Texto = texto, Inicio = inicio, Fim = fim,
+            ComConfirmacao = comConfirmacao,
             Formato = formato, SetoresPermitidos = Tenant.SetoresPermitidos?.ToList()
         };
 
     [HttpGet]
     public async Task<IActionResult> Exportar(int formato = 1, Guid? funcionarioId = null, Guid? setorId = null, Guid? centroCustoId = null, Guid? produtoId = null,
-        Guid? armazemId = null, int? status = null, string? tipoEntrega = null, string? texto = null, DateOnly? inicio = null, DateOnly? fim = null, CancellationToken ct = default)
+        Guid? armazemId = null, int? status = null, string? tipoEntrega = null, string? texto = null, DateOnly? inicio = null, DateOnly? fim = null, bool? comConfirmacao = null, CancellationToken ct = default)
     {
         if (!await PodeVer("retiradas") && !await PodeVer("relatorios")) return Negar();
-        var f = FiltroExport(funcionarioId, setorId, centroCustoId, produtoId, armazemId, status, tipoEntrega, texto, inicio, fim, formato);
+        var f = FiltroExport(funcionarioId, setorId, centroCustoId, produtoId, armazemId, status, tipoEntrega, texto, inicio, fim, formato, comConfirmacao);
         var arquivo = await _exportDados.ExportarAsync(EmpresaId, "retiradas", f, ct);
         await Audit.RegistrarAsync("Exportar", "Retiradas", null, $"Exportação de retiradas ({arquivo.NomeArquivo}).");
         return File(arquivo.Bytes, arquivo.ContentType, arquivo.NomeArquivo);

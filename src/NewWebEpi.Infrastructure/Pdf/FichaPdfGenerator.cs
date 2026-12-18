@@ -245,6 +245,7 @@ public sealed class FichaPdfGenerator : IPdfFichaGenerator
         ["total"] = ("Total", 0.8f),
         ["tipo_entrega"] = ("Tipo de entrega", 1.2f),
         ["status"] = ("Status", 1.1f),
+        ["confirmado_por"] = ("Confirmado por", 1.6f),
         ["observacao"] = ("Observação", 1.8f),
     };
 
@@ -332,6 +333,7 @@ public sealed class FichaPdfGenerator : IPdfFichaGenerator
                 "total" => linha.Total,
                 "tipo_entrega" => linha.TipoEntrega,
                 "status" => linha.Status,
+                "confirmado_por" => linha.ConfirmadoPor,
                 "observacao" => linha.Observacao,
                 _ => ""
             };

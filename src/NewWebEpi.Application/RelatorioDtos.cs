@@ -22,6 +22,7 @@ public sealed class RelatorioFiltro
     public bool IncluirInativos { get; set; }
     public bool GerarSemMovimentacoes { get; set; }
     public string? Texto { get; set; }
+    public bool? ComConfirmacao { get; set; }
     public string? Tipo { get; set; }
     public string? Categoria { get; set; }
     public string? Acao { get; set; }

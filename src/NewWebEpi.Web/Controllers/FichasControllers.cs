@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using NewWebEpi.Application;
 using NewWebEpi.Domain;
@@ -404,6 +405,7 @@ public class FichasPublicController : Controller
     public FichasPublicController(AppDbContext db, ITenantContext tenant) { _db = db; _tenant = tenant; }
 
     [HttpGet("/fichas/verificar/{codigo}")]
+    [EnableRateLimiting("publica")]
     public async Task<IActionResult> Verificar(string codigo, CancellationToken ct)
     {
         ViewBag.Empresa = _tenant.NomeEmpresa;
@@ -428,7 +430,7 @@ public class ExportacoesController : BaseController
     public async Task<IActionResult> Index(CancellationToken ct)
     {
         Pagina("Exportações", "Arquivos gerados em segundo plano (relatórios e fichas em lote)", "exportacoes");
-        var itens = await Db.Exportacoes.AsNoTracking().Where(e => e.EmpresaId == EmpresaId && (e.UsuarioId == UserAtual.Id || e.UsuarioId == null))
+        var itens = await Db.Exportacoes.AsNoTracking().Where(e => e.EmpresaId == EmpresaId && e.UsuarioId == UserAtual.Id)
             .OrderByDescending(e => e.CriadoEmUtc).Take(50).ToListAsync(ct);
         var vm = new ExportacoesVm
         {
@@ -445,7 +447,7 @@ public class ExportacoesController : BaseController
         static string Rotulo(StatusExportacao s) => s switch { StatusExportacao.Pendente => "Na fila", StatusExportacao.Processando => "Processando", StatusExportacao.Concluida => "Concluída", _ => "Falha" };
         if (id.HasValue)
         {
-            var e = await Db.Exportacoes.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id.Value && x.EmpresaId == EmpresaId && (x.UsuarioId == UserAtual.Id || x.UsuarioId == null), ct);
+            var e = await Db.Exportacoes.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id.Value && x.EmpresaId == EmpresaId && x.UsuarioId == UserAtual.Id, ct);
             if (e == null) return NotFound(new { error = "Exportação não encontrada." });
             return Json(new
             {
@@ -455,7 +457,7 @@ public class ExportacoesController : BaseController
             });
         }
         var itens = await Db.Exportacoes.AsNoTracking()
-            .Where(x => x.EmpresaId == EmpresaId && (x.UsuarioId == UserAtual.Id || x.UsuarioId == null))
+            .Where(x => x.EmpresaId == EmpresaId && x.UsuarioId == UserAtual.Id)
             .OrderByDescending(x => x.CriadoEmUtc).Take(50).ToListAsync(ct);
         return Json(new
         {
@@ -472,7 +474,7 @@ public class ExportacoesController : BaseController
     [HttpGet]
     public async Task<IActionResult> Download(Guid id, CancellationToken ct)
     {
-        var e = await Db.Exportacoes.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.EmpresaId == EmpresaId && (x.UsuarioId == UserAtual.Id || x.UsuarioId == null || x.UsuarioId == null), ct);
+        var e = await Db.Exportacoes.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.EmpresaId == EmpresaId && x.UsuarioId == UserAtual.Id, ct);
         if (e == null) return NotFound();
         if (e.Status != StatusExportacao.Concluida || string.IsNullOrWhiteSpace(e.StorageKey) || !await _storage.ExisteAsync(e.StorageKey, ct)) { Erro("Arquivo indisponível."); return Redirect("/exportacoes"); }
         var bytes = await _storage.LerAsync(e.StorageKey, ct);

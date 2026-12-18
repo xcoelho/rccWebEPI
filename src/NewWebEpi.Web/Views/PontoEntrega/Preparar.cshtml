@@ -1,0 +1,147 @@
+@model RetiradaNovaVm
+@{
+    ViewBag.PageTitle = "Preparar entrega";
+    var marcarPadrao = (ItemRetiradaVm item) => !item.Bloqueado && (item.StatusUso == null || item.StatusUso != StatusUsoEpi.Ok);
+}
+<section class="pe-screen">
+    <div class="pe-screen-head">
+        <div>
+            <h1 class="pe-screen-title" tabindex="-1">Preparar entrega</h1>
+            <p class="pe-screen-lead">Selecione o funcionário e confira os EPIs previstos antes de chamar para a confirmação de identidade.</p>
+        </div>
+        <a class="btn ghost" href="/entrega">@Html.Raw(Icons.Get("back")) Voltar à fila</a>
+    </div>
+
+    <div class="card">
+        <div class="card-head"><h2>1. Funcionário e ponto de entrega</h2></div>
+        <div class="card-pad">
+            <form method="get" action="/entrega/preparar" class="form-grid" style="align-items:end">
+                <label class="field">
+                    <span>Funcionário</span>
+                    <select name="funcionarioId" data-auto-submit required>
+                        <option value="">Selecione…</option>
+                        @foreach (var f in Model.Funcionarios)
+                        {
+                            <option value="@f.Id" selected="@(Model.FuncionarioId == f.Id ? "selected" : null)">@f.Nome (@f.Matricula)@(f.Setor != null ? " · " + f.Setor.Nome : "")</option>
+                        }
+                    </select>
+                </label>
+                <div class="field">
+                    <span>Armazém do posto</span>
+                    <div class="pe-fixed-value">@(ViewBag.ArmazemNome ?? Model.Armazens.FirstOrDefault()?.Nome ?? "—")</div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(Model.Erro))
+    {
+        <div class="alert danger" role="alert">@Html.Raw(Icons.Get("alert")) <span>@Model.Erro</span></div>
+    }
+    @if (!Model.FuncionarioId.HasValue)
+    {
+        <div class="alert">Selecione um funcionário para carregar os EPIs previstos no grupo dele.</div>
+    }
+    else if (Model.Funcionario != null && Model.Itens.Count > 0)
+    {
+        <div class="card card-pad">
+            <div class="flex-between">
+                <div>
+                    <strong>@Model.Funcionario.Nome</strong>
+                    <div class="muted small">Matrícula @Model.Funcionario.Matricula · Setor @(Model.Funcionario.Setor?.Nome ?? "—") · Grupo @(Model.Funcionario.Grupo?.Nome ?? "—")</div>
+                </div>
+                <a class="btn ghost xs" href="/funcionarios/editar/@Model.Funcionario.Id?tab=tamanhos">Tamanhos e regras</a>
+            </div>
+        </div>
+
+        <form method="post" action="/entrega/preparar" class="pe-stack">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="funcionarioId" value="@Model.FuncionarioId" />
+            <div class="card">
+                <div class="card-head">
+                    <h2>2. Itens da entrega</h2>
+                    <span class="muted small">A pré-validação usa as mesmas regras da retirada antes de abrir a câmera.</span>
+                </div>
+                <div class="card-pad">
+                    <div class="form-grid mb-2">
+                        <label class="field">
+                            <span>Observação (opcional)</span>
+                            <input name="observacao" maxlength="500" placeholder="Ex.: entrega programada" />
+                        </label>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="table pe-items-table">
+                            <thead>
+                                <tr>
+                                    <th>Item</th>
+                                    <th>Tamanho</th>
+                                    <th>Certificado</th>
+                                    <th>Quantidade</th>
+                                    <th>Autorização de tamanho</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var item in Model.Itens)
+                                {
+                                    var pid = item.Produto.Id;
+                                    var tamanhoSelecionado = item.TamanhoFixoId ?? (item.Produto.Tamanhos.Count == 1 ? item.Produto.Tamanhos[0].Id : (Guid?)null);
+                                    var certSelecionado = item.Produto.Certificados.Count == 1 ? item.Produto.Certificados[0].Id : (Guid?)null;
+                                    <tr>
+                                        <td>
+                                            <label class="flex" style="align-items:flex-start">
+                                                <input type="checkbox" name="item" value="@pid" checked="@marcarPadrao(item)" style="margin-top:3px" />
+                                                <span>
+                                                    <span class="cell-main">@item.Produto.Nome</span>
+                                                    <span class="cell-sub">Período: @item.PeriodoDias dias · Sugerido: @Fmt.Qtd(item.QuantidadeSugerida)</span>
+                                                    <span class="cell-sub">
+                                                        @if (item.Bloqueado) { <span class="badge red">Bloqueado (R05)</span> }
+                                                        @if (item.StatusUso.HasValue)
+                                                        {
+                                                            <span class="badge @Fmt.BadgeStatusUso(item.StatusUso.Value)">@Fmt.Rotulo(item.StatusUso.Value)@(item.DiasRestantes.HasValue ? $" ({item.DiasRestantes} dias)" : "")</span>
+                                                        }
+                                                        @if (item.RetiradaObrigatoria) { <span class="badge blue">Retirada obrigatória</span> }
+                                                    </span>
+                                                </span>
+                                            </label>
+                                        </td>
+                                        <td style="min-width:150px">
+                                            <select class="input" name="tamanho_@pid" required>
+                                                <option value="">Selecione…</option>
+                                                @foreach (var t in item.Produto.Tamanhos.OrderBy(x => x.Nome))
+                                                {
+                                                    <option value="@t.Id" selected="@(tamanhoSelecionado == t.Id ? "selected" : null)">@t.Nome (@t.Codigo)</option>
+                                                }
+                                            </select>
+                                            @if (item.TamanhoFixoId.HasValue) { <span class="field-hint">Tamanho fixado (R03)</span> }
+                                        </td>
+                                        <td style="min-width:150px">
+                                            <select class="input" name="certificado_@pid">
+                                                <option value="">Nenhum</option>
+                                                @foreach (var c in item.Produto.Certificados)
+                                                {
+                                                    <option value="@c.Id" selected="@(certSelecionado == c.Id ? "selected" : null)">@c.Numero</option>
+                                                }
+                                            </select>
+                                        </td>
+                                        <td style="width:120px">
+                                            <input class="input" type="number" step="0.0001" min="0.0001" name="quantidade_@pid" value="@Fmt.Num(item.QuantidadeSugerida)" />
+                                        </td>
+                                        <td style="min-width:220px">
+                                            <label class="check-field" style="margin-bottom:6px"><input type="checkbox" name="autorizado_@pid" value="true" /> Autorizado</label>
+                                            <input class="input" name="autorizadoPor_@pid" placeholder="Autorizado por" style="margin-bottom:6px" />
+                                            <input class="input" name="motivo_@pid" placeholder="Motivo (se tamanho divergente)" />
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="pe-action-bar">
+                        <a class="btn ghost" href="/entrega">Cancelar</a>
+                        <button class="btn primary" type="submit">@Html.Raw(Icons.Get("check")) Iniciar conferência</button>
+                    </div>
+                </div>
+            </div>
+        </form>
+    }
+</section>

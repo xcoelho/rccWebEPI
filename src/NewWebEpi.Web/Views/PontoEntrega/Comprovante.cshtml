@@ -1,0 +1,100 @@
+@model ComprovanteEntregaVm
+@inject IDateTimeProvider Dt
+@{
+    ViewBag.PageTitle = "Comprovante de entrega";
+    var e = Model.Entrega;
+    var c = Model.Confirmacao;
+    var nome = e.Funcionario?.Nome ?? "Funcionário";
+    var itens = Model.Retirada?.Itens.ToList() ?? new();
+    var total = itens.Count > 0 ? itens.Sum(i => i.Quantidade) : e.Itens.Sum(i => i.Quantidade);
+}
+<section class="pe-screen">
+    <div class="pe-stepper" aria-label="Etapas da entrega">
+        <div class="step done"><span class="step-num" aria-hidden="true">✓</span><span>Conferência</span></div>
+        <span class="step-line" aria-hidden="true"></span>
+        <div class="step done"><span class="step-num" aria-hidden="true">✓</span><span>Identidade facial</span></div>
+        <span class="step-line" aria-hidden="true"></span>
+        <div class="step current" aria-current="step"><span class="step-num" aria-hidden="true">3</span><span>Comprovante</span></div>
+    </div>
+
+    <div class="pe-receipt-layout">
+        <div class="pe-receipt-head">
+            <span class="pe-check-badge" aria-hidden="true">✓</span>
+            <div>
+                <h1 class="pe-screen-title" tabindex="-1">Entrega confirmada</h1>
+                <p class="pe-screen-lead">@nome recebeu @Fmt.Qtd(total) EPI(s) em @Fmt.DataHora(c.ConfirmadoEmUtc, Dt.TimeZone). O comprovante está vinculado à retirada e à auditoria.</p>
+            </div>
+        </div>
+
+        <div class="pe-receipt-grid">
+            <section aria-label="Itens entregues">
+                <table class="pe-items-table">
+                    <thead><tr><th scope="col">EPI</th><th scope="col">Tamanho</th><th scope="col">Certificado</th><th scope="col" class="right">Qtd</th></tr></thead>
+                    <tbody>
+                        @if (itens.Count > 0)
+                        {
+                            foreach (var i in itens)
+                            {
+                                <tr>
+                                    <td><div class="pe-item-name">@(i.Produto?.Nome ?? "—")</div></td>
+                                    <td>@(i.Tamanho?.Nome ?? "—")</td>
+                                    <td class="mono">@(i.CaNumero ?? i.Certificado?.Numero ?? "—")</td>
+                                    <td class="right mono">@Fmt.Qtd(i.Quantidade)</td>
+                                </tr>
+                            }
+                        }
+                        else
+                        {
+                            foreach (var i in e.Itens)
+                            {
+                                <tr>
+                                    <td><div class="pe-item-name">@(i.Produto?.Nome ?? "—")</div></td>
+                                    <td>@(i.Tamanho?.Nome ?? "—")</td>
+                                    <td class="mono">@(i.Certificado?.Numero ?? "—")</td>
+                                    <td class="right mono">@Fmt.Qtd(i.Quantidade)</td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+                <p class="pe-receipt-note">A retirada entra no histórico do funcionário e aparece na ficha de EPI e nos relatórios com a indicação de recebimento confirmado.</p>
+            </section>
+            <aside class="pe-evidence-box" aria-label="Dados do comprovante">
+                <div class="pe-rail-title">Comprovante de recebimento</div>
+                <dl class="pe-evidence-list">
+                    <div><dt>Funcionário</dt><dd>@nome · @e.Funcionario?.Matricula</dd></div>
+                    <div><dt>Data e hora</dt><dd>@Fmt.DataHora(c.ConfirmadoEmUtc, Dt.TimeZone)</dd></div>
+                    <div><dt>Método</dt><dd>@Fmt.Rotulo(c.Metodo)</dd></div>
+                    <div>
+                        <dt>Evidência</dt>
+                        <dd>
+                            @if (c.Metodo == MetodoConfirmacaoEntrega.BiometriaFacial && Model.Verificacao != null)
+                            {
+                                <span>Similaridade @((Model.Verificacao.ScoreSimilaridade ?? 0m).ToString("0.##", CultureInfo.GetCultureInfo("pt-BR")))% · vivacidade @(Model.Verificacao.VivacidadeAprovada == true ? "aprovada" : "não aprovada")</span>
+                            }
+                            else if (c.Metodo == MetodoConfirmacaoEntrega.AutorizacaoSupervisor)
+                            {
+                                <span>@(c.SupervisorNome ?? "Supervisor") — @(c.MotivoFallback ?? "sem motivo")</span>
+                            }
+                            else
+                            {
+                                <span>Senha do dispositivo validada</span>
+                            }
+                        </dd>
+                    </div>
+                    <div><dt>Posto</dt><dd>@(Model.Ponto?.Nome ?? "—")</dd></div>
+                    <div><dt>Operador</dt><dd>@Model.OperadorNome</dd></div>
+                    <div><dt>Código</dt><dd class="mono">@c.CodigoVerificacao</dd></div>
+                </dl>
+            </aside>
+        </div>
+
+        <div class="pe-action-bar pe-no-print">
+            <a class="btn ghost" href="/entrega">Voltar à fila</a>
+            <div class="pe-action-right">
+                <button type="button" class="btn ghost" id="pe-btn-print">@Html.Raw(Icons.Get("print")) Imprimir comprovante</button>
+                <a class="btn primary" href="/entrega">Iniciar próxima entrega</a>
+            </div>
+        </div>
+    </div>
+</section>

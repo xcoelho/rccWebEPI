@@ -64,13 +64,14 @@ public class AccountController : Controller
             model.Erro = "Usuário ou senha inválidos.";
             return View(model);
         }
+        var result = await _signIn.PasswordSignInAsync(user, model.Senha, model.Lembrar, lockoutOnFailure: true);
         if (!user.Ativo)
         {
+            if (result.Succeeded || result.RequiresTwoFactor) await _signIn.SignOutAsync();
             await _audit.RegistrarAsync("Login falhou", "Conta", user.Id.ToString(), "Usuário inativo.", empresaId: empresaId);
-            model.Erro = "Usuário inativo. Fale com o administrador.";
+            model.Erro = "Usuário ou senha inválidos.";
             return View(model);
         }
-        var result = await _signIn.PasswordSignInAsync(user, model.Senha, model.Lembrar, lockoutOnFailure: true);
         if (result.IsLockedOut)
         {
             await _audit.RegistrarAsync("Login bloqueado", "Conta", user.Id.ToString(), "Conta bloqueada por tentativas inválidas.", empresaId: empresaId);

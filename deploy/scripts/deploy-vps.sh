@@ -17,6 +17,8 @@ if [[ ! -f .env ]]; then
 fi
 # shellcheck disable=SC1091
 set -a; source .env; set +a
+: "${FACE_ENGINE_API_KEY:?defina FACE_ENGINE_API_KEY no .env (chave interna do face-engine)}"
+: "${CADDY_EMAIL:?defina CADDY_EMAIL no .env (e-mail para ACME/TLS)}"
 
 rollback() {
   local tag="$1"
@@ -46,6 +48,10 @@ bash deploy/scripts/backup-db-e-arquivos.sh
 # 2) Pull da imagem por tag SHA
 docker compose -f "${COMPOSE_FILE}" pull web migrate
 
+# 2b) face-engine interno (sem portas públicas; build local do contexto deploy/face-engine)
+echo "Subindo face-engine (serviço interno)..."
+docker compose -f "${COMPOSE_FILE}" up -d --build face-engine
+
 # 3) Migrate one-shot (login de migração via WEB_IMAGE; escola: sa neste MVP — ver criar-login-aplicacao.sh)
 echo "Aplicando migrations (one-shot)..."
 docker compose -f "${COMPOSE_FILE}" run --rm migrate
@@ -57,7 +63,7 @@ BASE_DOMAIN="${BASE_DOMAIN:?defina BASE_DOMAIN no .env}"
 OK=0
 for i in $(seq 1 60); do
   # health dentro da rede do compose (web:8080)
-  if docker compose -f "${COMPOSE_FILE}" exec -T web curl -sf http://127.0.0.1:8080/health/ready >/dev/null 2>&1; then
+  if docker compose -f "${COMPOSE_FILE}" exec -T web curl -sf -H "Host: ${BASE_DOMAIN}" http://127.0.0.1:8080/health/ready >/dev/null 2>&1; then
     OK=1; break
   fi
   sleep 3

@@ -214,6 +214,7 @@ public class FiltroOpcoes
 public class RetiradasListaVm
 {
     public List<Retirada> Itens { get; set; } = new();
+    public Dictionary<Guid, ConfirmacaoEntrega> Confirmacoes { get; set; } = new();
     public RelatorioFiltro Filtro { get; set; } = new();
     public FiltroOpcoes Opcoes { get; set; } = new();
     public int Pagina { get; set; } = 1;
@@ -361,4 +362,90 @@ public class ExportacoesVm
     public List<Exportacao> Itens { get; set; } = new();
     public List<ModeloFicha> Modelos { get; set; } = new();
     public bool TemAtivos { get; set; }
+}
+
+public static class RetiradaVmMap
+{
+    public static RetiradaNovaVm ParaVm(this RetiradaPreparoResultado r) => new()
+    {
+        Funcionarios = r.Funcionarios,
+        Armazens = r.Armazens,
+        FuncionarioId = r.FuncionarioId,
+        ArmazemId = r.ArmazemId,
+        Funcionario = r.Funcionario,
+        Erro = r.Erro,
+        Itens = r.Itens.Select(i => new ItemRetiradaVm
+        {
+            Produto = i.Produto,
+            QuantidadeSugerida = i.QuantidadeSugerida,
+            PeriodoDias = i.PeriodoDias,
+            TamanhoFixoId = i.TamanhoFixoId,
+            RegraBloqueio = i.RegraBloqueio,
+            StatusUso = i.StatusUso,
+            DiasRestantes = i.DiasRestantes,
+            RetiradaObrigatoria = i.RetiradaObrigatoria,
+            Bloqueado = i.Bloqueado,
+            UltimaRetirada = i.UltimaRetirada
+        }).ToList()
+    };
+}
+
+public class PontoEntregaFilaVm
+{
+    public List<EntregaPendente> Entregas { get; set; } = new();
+    public HashSet<Guid> BiometriaAtiva { get; set; } = new();
+    public bool HttpsOk { get; set; }
+    public bool ExigirConfirmacao { get; set; }
+}
+
+public class ConfirmarEntregaVm
+{
+    public EntregaPendente Entrega { get; set; } = null!;
+    public PontoEntrega Ponto { get; set; } = null!;
+    public ConfiguracaoBiometria Config { get; set; } = null!;
+    public bool PodeFacial { get; set; }
+    public bool ExigirVivacidade { get; set; }
+    public bool PodeFallbackSenha { get; set; }
+    public bool PodeFallbackSupervisor { get; set; }
+    public Guid? DesafioId { get; set; }
+    public Guid? VerificacaoId { get; set; }
+    public DateTimeOffset DesafioExpiraEmUtc { get; set; }
+    public string FuncionarioPrimeiroNome { get; set; } = "";
+}
+
+public class ComprovanteEntregaVm
+{
+    public EntregaPendente Entrega { get; set; } = null!;
+    public ConfirmacaoEntrega Confirmacao { get; set; } = null!;
+    public PontoEntrega? Ponto { get; set; }
+    public Retirada? Retirada { get; set; }
+    public string OperadorNome { get; set; } = "";
+    public VerificacaoFacial? Verificacao { get; set; }
+}
+
+public class ParearVm
+{
+    public string? Erro { get; set; }
+    public bool Pareado { get; set; }
+}
+
+public class BiometriaFuncionarioVm
+{
+    public Funcionario Funcionario { get; set; } = null!;
+    public FuncionarioBiometria? BiometriaAtiva { get; set; }
+    public FuncionarioBiometria? Ultima { get; set; }
+}
+
+public class BiometriaVm
+{
+    public List<BiometriaFuncionarioVm> Funcionarios { get; set; } = new();
+    public Guid? FuncionarioSelecionadoId { get; set; }
+    public BiometriaFuncionarioVm? Selecionado { get; set; }
+    public ConfiguracaoBiometria Config { get; set; } = new();
+    public List<PontoEntrega> Pontos { get; set; } = new();
+    public List<Armazem> Armazens { get; set; } = new();
+    public Dictionary<Guid, string> ArmazensNomes { get; set; } = new();
+    public string? CodigoPareamento { get; set; }
+    public string? CodigoPareamentoPontoNome { get; set; }
+    public DateTimeOffset? CodigoPareamentoExpiraEmUtc { get; set; }
 }

@@ -59,6 +59,17 @@ public sealed class TesteJobScheduler : IJobScheduler
     public void AgendarWebhook(Guid entregaId) { }
 }
 
+public sealed class TesteTemplateProtector : IBiometriaTemplateProtector
+{
+    public string Protect(string template) => "test:" + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(template));
+    public string Unprotect(string protegido)
+    {
+        if (string.IsNullOrWhiteSpace(protegido) || !protegido.StartsWith("test:", StringComparison.Ordinal))
+            throw new System.Security.Cryptography.CryptographicException("Template inválido.");
+        return System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(protegido["test:".Length..]));
+    }
+}
+
 /// <summary>
 /// Fixture compartilhada: SQL Server real via Testcontainers, migrations aplicadas,
 /// RLS/triggers aplicados e seed completo (empresas A e B).
@@ -120,6 +131,11 @@ public sealed class SqlServerFixture : IAsyncLifetime
         services.AddScoped<WebhookDispatcher>();
         services.AddScoped<IEstoqueService, EstoqueService>();
         services.AddScoped<ITransacaoService, TransacaoService>();
+        services.AddScoped<IAuditService, AuditService>();
+        services.AddSingleton<IFaceBiometriaService, DevFaceBiometriaService>();
+        services.AddSingleton<IBiometriaTemplateProtector, TesteTemplateProtector>();
+        services.AddScoped<IBiometriaService, BiometriaService>();
+        services.AddScoped<RetiradaPreparoService>();
         services.AddScoped<FichaService>();
         services.AddScoped<SeedService>();
 

@@ -1,0 +1,78 @@
+@model PontoEntregaFilaVm
+@inject IDateTimeProvider Dt
+<div id="pe-https-warn" class="alert warn mb-2" @(Model.HttpsOk ? "hidden" : null)>
+    @Html.Raw(Icons.Get("alert"))
+    <span>Câmera exige HTTPS. Em produção use o endereço seguro da empresa; em desenvolvimento, configure certificado local para testar no tablet.</span>
+</div>
+<section class="pe-screen">
+    <div class="pe-screen-head">
+        <div>
+            <h1 class="pe-screen-title" tabindex="-1">Entregas pendentes</h1>
+            <p class="pe-screen-lead">Selecione o funcionário, confira os EPIs e só confirme a entrega após a validação da identidade.</p>
+        </div>
+        <div class="pe-head-actions">
+            <span class="pe-tag ok">@Model.Entregas.Count aguardando</span>
+            <a class="btn primary" href="/entrega/preparar">@Html.Raw(Icons.Get("plus")) Preparar nova entrega</a>
+        </div>
+    </div>
+
+    <div class="pe-queue-layout">
+        <section aria-label="Fila de entregas">
+            @if (Model.Entregas.Count == 0)
+            {
+                <div class="pe-empty">
+                    <span class="pe-status-icon success">@Html.Raw(Icons.Get("check"))</span>
+                    <h2>Nenhuma entrega pendente</h2>
+                    <p>Prepare uma nova entrega ou aguarde o aparecimento de sessões preparadas neste posto.</p>
+                    <a class="btn secondary" href="/entrega/preparar">Preparar nova entrega</a>
+                </div>
+            }
+            else
+            {
+                <ul class="pe-queue-list">
+                    @foreach (var e in Model.Entregas)
+                    {
+                        var nome = e.Funcionario?.Nome ?? "Funcionário";
+                        var iniciais = string.Concat(nome.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(x => char.ToUpperInvariant(x[0])));
+                        var itens = string.Join(" + ", e.Itens.Select(i => $"{i.Produto?.Nome} ({i.Tamanho?.Nome})"));
+                        var bioAtiva = Model.BiometriaAtiva.Contains(e.FuncionarioId);
+                        <li class="pe-queue-row" data-expira-utc="@e.ExpiraEmUtc.ToString("O")">
+                            <span class="pe-avatar-lg" aria-hidden="true">@iniciais</span>
+                            <div class="pe-queue-main">
+                                <div class="pe-queue-title">
+                                    <span class="pe-name">@nome</span>
+                                    <span class="mono muted">@e.Funcionario?.Matricula</span>
+                                </div>
+                                <div class="pe-meta">@(e.Funcionario?.Setor?.Nome ?? "—")@(e.Funcionario?.Grupo != null ? $" · {e.Funcionario.Grupo.Nome}" : "")</div>
+                                <div class="pe-items-line">@itens</div>
+                                <div class="pe-row-tags">
+                                    <span class="tag @(bioAtiva ? "ok" : "warn")">@(bioAtiva ? "Biometria ativa" : "Biometria pendente")</span>
+                                    <span class="tag neutral">Preparada às @Fmt.DataHora(e.CriadaEmUtc, Dt.TimeZone).Split(' ').Last()</span>
+                                    <span class="tag neutral pe-expira">expira em @Math.Max(0, (int)Math.Ceiling((e.ExpiraEmUtc - Dt.UtcNow).TotalMinutes)) min</span>
+                                </div>
+                            </div>
+                            <div class="pe-queue-action">
+                                <a class="btn primary" href="/entrega/@e.Id/confirmar">Iniciar entrega</a>
+                            </div>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+        <aside class="pe-rail" aria-label="Informações do posto">
+            <div>
+                <div class="pe-rail-title">Posto de entrega</div>
+                <div class="pe-rail-value">@(Context.Items["PontoEntrega"] is PontoEntrega p ? p.Nome : "Tablet")</div>
+            </div>
+            <div class="pe-rail-list">
+                <div class="pe-rail-row"><span class="pe-dot green"></span>Câmera frontal na tela de confirmação</div>
+                <div class="pe-rail-row"><span class="pe-dot amber"></span>@Model.Entregas.Count(e => !Model.BiometriaAtiva.Contains(e.FuncionarioId)) funcionário(s) sem biometria ativa</div>
+                @if (!Model.ExigirConfirmacao)
+                {
+                    <div class="pe-rail-row"><span class="pe-dot amber"></span>Confirmação obrigatória desligada nesta empresa</div>
+                }
+            </div>
+            <p class="pe-rail-note">O operador confere os itens. A retirada só é registrada depois que o funcionário confirma a identidade ou um fallback autorizado é validado.</p>
+        </aside>
+    </div>
+</section>

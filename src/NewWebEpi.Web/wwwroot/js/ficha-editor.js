@@ -19,7 +19,7 @@
     ['produto', 'Produto'], ['codigo', 'Código'], ['tamanho', 'Tamanho'], ['certificado', 'Certificado'],
     ['data', 'Data de entrega'], ['tempo_max', 'Tempo máx. de uso'], ['local', 'Local de solicitação'],
     ['autorizacao', 'Autorização'], ['qtd', 'Qtd'], ['total', 'Total'], ['tipo_entrega', 'Tipo de entrega'],
-    ['status', 'Status'], ['observacao', 'Observação']
+    ['status', 'Status'], ['confirmado_por', 'Confirmado por'], ['observacao', 'Observação']
   ];
   const TIPOS_TRANS = [['retirada', 'Retiradas'], ['devolucao', 'Devoluções'], ['troca', 'Trocas']];
   const TIPOS = {
@@ -41,9 +41,9 @@
   };
 
   const MOV_EXEMPLO = [
-    { tipo: 'retirada', produto: 'Capacete de Segurança Classe B', codigo: 'T01', tamanho: 'Único', certificado: 'CA 31.470', quando: '10/03/2026 08:15', tempo_max: '730 dias', local: 'Portaria Central', autorizacao: '-', qtd: '1', total: '1', tipo_entrega: 'Normal', status: 'Entregue', observacao: '' },
-    { tipo: 'retirada', produto: 'Luva de Vaqueta', codigo: 'T02', tamanho: 'M', certificado: 'CA 27.894', quando: '10/03/2026 08:15', tempo_max: '90 dias', local: 'Portaria Central', autorizacao: 'Supervisor — tamanho diferente', qtd: '2', total: '2', tipo_entrega: 'Normal', status: 'Entregue', observacao: '' },
-    { tipo: 'troca', produto: 'Botina de Segurança Bico Composite', codigo: 'T05', tamanho: '41', certificado: '-', quando: '18/04/2026 10:40', tempo_max: '-', local: 'Portaria Central', autorizacao: '-', qtd: '1', total: '1', tipo_entrega: '-', status: 'Entregue', observacao: 'Devolvido: Botina (40)' },
+    { tipo: 'retirada', produto: 'Capacete de Segurança Classe B', codigo: 'T01', tamanho: 'Único', certificado: 'CA 31.470', quando: '10/03/2026 08:15', tempo_max: '730 dias', local: 'Portaria Central', autorizacao: '-', qtd: '1', total: '1', tipo_entrega: 'Normal', status: 'Entregue', confirmado_por: 'Biometria facial — Operador', observacao: '' },
+    { tipo: 'retirada', produto: 'Luva de Vaqueta', codigo: 'T02', tamanho: 'M', certificado: 'CA 27.894', quando: '10/03/2026 08:15', tempo_max: '90 dias', local: 'Portaria Central', autorizacao: 'Supervisor — tamanho diferente', qtd: '2', total: '2', tipo_entrega: 'Normal', status: 'Entregue', confirmado_por: '-', observacao: '' },
+    { tipo: 'troca', produto: 'Botina de Segurança Bico Composite', codigo: 'T05', tamanho: '41', certificado: '-', quando: '18/04/2026 10:40', tempo_max: '-', local: 'Portaria Central', autorizacao: '-', qtd: '1', total: '1', tipo_entrega: '-', status: 'Entregue', confirmado_por: '-', observacao: 'Devolvido: Botina (40)' },
     { tipo: 'devolucao', produto: 'Óculos de Proteção Incolor', codigo: 'T01', tamanho: 'Único', certificado: '-', quando: '02/05/2026 14:05', tempo_max: '-', local: 'Portaria Central', autorizacao: '-', qtd: '1', total: '1', tipo_entrega: '-', status: 'Entregue', observacao: '' }
   ];
 

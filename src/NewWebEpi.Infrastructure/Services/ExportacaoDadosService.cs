@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using NewWebEpi.Application;
 using NewWebEpi.Domain;
 using NewWebEpi.Infrastructure.Persistence;
@@ -21,9 +22,10 @@ public sealed class ExportacaoDadosService
     private readonly ITenantContext _tenant;
     private readonly ICurrentUser _user;
     private readonly WebhookDispatcher _webhooks;
+    private readonly ILogger<ExportacaoDadosService> _log;
 
-    public ExportacaoDadosService(AppDbContext db, IExportService export, IFileStorageService storage, IDateTimeProvider dt, FichaService fichas, ITenantContext tenant, ICurrentUser user, WebhookDispatcher webhooks)
-    { _db = db; _export = export; _storage = storage; _dt = dt; _fichas = fichas; _tenant = tenant; _user = user; _webhooks = webhooks; }
+    public ExportacaoDadosService(AppDbContext db, IExportService export, IFileStorageService storage, IDateTimeProvider dt, FichaService fichas, ITenantContext tenant, ICurrentUser user, WebhookDispatcher webhooks, ILogger<ExportacaoDadosService> log)
+    { _db = db; _export = export; _storage = storage; _dt = dt; _fichas = fichas; _tenant = tenant; _user = user; _webhooks = webhooks; _log = log; }
 
     private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
 
@@ -219,6 +221,10 @@ public sealed class ExportacaoDadosService
         if (f.ArmazemId.HasValue) q = q.Where(r => r.ArmazemId == f.ArmazemId.Value);
         if (f.ProdutoId.HasValue) q = q.Where(r => r.Itens.Any(i => i.ProdutoId == f.ProdutoId.Value));
         if (f.Status.HasValue) q = q.Where(r => (int)r.Status == f.Status.Value);
+        if (f.ComConfirmacao.HasValue)
+            q = f.ComConfirmacao.Value
+                ? q.Where(r => _db.ConfirmacoesEntrega.Any(c => c.EmpresaId == empresaId && c.RetiradaId == r.Id))
+                : q.Where(r => !_db.ConfirmacoesEntrega.Any(c => c.EmpresaId == empresaId && c.RetiradaId == r.Id));
         if (!string.IsNullOrWhiteSpace(f.StatusAprovacao)) q = q.Where(r => r.StatusAprovacao == f.StatusAprovacao);
         if (!string.IsNullOrWhiteSpace(f.TipoEntrega)) q = q.Where(r => r.TipoEntrega == f.TipoEntrega);
         if (f.SetoresPermitidos is not null) { var ids = f.SetoresPermitidos; q = q.Where(r => r.Funcionario!.SetorId != null && ids.Contains(r.Funcionario.SetorId.Value)); }
@@ -230,6 +236,17 @@ public sealed class ExportacaoDadosService
     private async Task<ExportTable> TabelaRetiradas(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
     {
         var dados = await QueryRetiradas(empresaId, f, ct);
+        var ids = dados.Select(r => r.Id).ToList();
+        var confirmacoes = ids.Count == 0
+            ? new Dictionary<Guid, ConfirmacaoEntrega>()
+            : (await _db.ConfirmacoesEntrega.AsNoTracking().Where(c => c.EmpresaId == empresaId && ids.Contains(c.RetiradaId)).ToListAsync(ct))
+                .GroupBy(c => c.RetiradaId).ToDictionary(g => g.Key, g => g.First());
+        static string RotuloConfirmacao(ConfirmacaoEntrega? c) => c == null ? "" : c.Metodo switch
+        {
+            MetodoConfirmacaoEntrega.BiometriaFacial => $"Biometria facial ({c.CodigoVerificacao})",
+            MetodoConfirmacaoEntrega.SenhaDispositivo => $"Senha do dispositivo ({c.CodigoVerificacao})",
+            _ => $"Autorização do supervisor ({c.CodigoVerificacao})"
+        };
         if ((TipoExportacao)f.Formato == TipoExportacao.CsvLegado)
         {
             var linhasLegado = new List<object?[]>();
@@ -239,16 +256,16 @@ public sealed class ExportacaoDadosService
                     {
                         r.Funcionario?.Nome, r.Funcionario?.Matricula, i.Produto?.Nome, i.Tamanho?.Nome, i.CodigoTamanho,
                         i.CaNumero ?? i.Certificado?.Numero, r.Armazem?.Nome, i.Quantidade, i.TotalUnidades, r.Status.ToString(),
-                        DataLocal(r.DataEntrega), r.TipoEntrega, r.Observacao
+                        DataLocal(r.DataEntrega), r.TipoEntrega, r.Observacao, RotuloConfirmacao(confirmacoes.GetValueOrDefault(r.Id))
                     });
-            return new ExportTable(new[] { "Funcionario", "Matricula", "Produto", "Tamanho", "Codigo", "Certificado", "Ponto de Entrega", "Quantidade", "Total de Unidades", "Status", "Data Entrega", "Tipo Entrega", "Observacao" }, linhasLegado);
+            return new ExportTable(new[] { "Funcionario", "Matricula", "Produto", "Tamanho", "Codigo", "Certificado", "Ponto de Entrega", "Quantidade", "Total de Unidades", "Status", "Data Entrega", "Tipo Entrega", "Observacao", "Confirmacao" }, linhasLegado);
         }
         var linhas = new List<object?[]>();
         foreach (var r in dados)
         {
             if (r.Itens.Count == 0)
             {
-                linhas.Add(new object?[] { r.Funcionario?.Nome, r.Funcionario?.Matricula, "", "", "", r.Armazem?.Nome, 0, 0, r.Status.ToString(), r.TipoEntrega, DataLocal(r.DataEntrega), r.Observacao });
+                linhas.Add(new object?[] { r.Funcionario?.Nome, r.Funcionario?.Matricula, "", "", "", r.Armazem?.Nome, 0, 0, r.Status.ToString(), r.TipoEntrega, DataLocal(r.DataEntrega), r.Observacao, RotuloConfirmacao(confirmacoes.GetValueOrDefault(r.Id)) });
                 continue;
             }
             foreach (var i in r.Itens)
@@ -256,10 +273,10 @@ public sealed class ExportacaoDadosService
                 {
                     r.Funcionario?.Nome, r.Funcionario?.Matricula, i.Produto?.Nome, $"{i.Tamanho?.Nome} ({i.CodigoTamanho ?? i.Tamanho?.Codigo})",
                     i.CaNumero ?? i.Certificado?.Numero ?? "", r.Armazem?.Nome, i.Quantidade, i.TotalUnidades, r.Status.ToString(),
-                    r.TipoEntrega, DataLocal(r.DataEntrega), r.Observacao
+                    r.TipoEntrega, DataLocal(r.DataEntrega), r.Observacao, RotuloConfirmacao(confirmacoes.GetValueOrDefault(r.Id))
                 });
         }
-        return new ExportTable(new[] { "Funcionário", "Matrícula", "Produto", "Tamanho", "Certificado", "Ponto de Entrega", "Qtd", "Total de Unidades", "Status", "Tipo de Entrega", "Data/Hora", "Observação" }, linhas);
+        return new ExportTable(new[] { "Funcionário", "Matrícula", "Produto", "Tamanho", "Certificado", "Ponto de Entrega", "Qtd", "Total de Unidades", "Status", "Tipo de Entrega", "Data/Hora", "Observação", "Confirmação" }, linhas);
     }
 
     private async Task<ExportTable> TabelaDevolucoes(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
@@ -405,8 +422,9 @@ public sealed class ExportacaoDadosService
         }
         catch (Exception ex)
         {
+            _log.LogError(ex, "Falha ao gerar exportação {ExportacaoId} do tipo {Tipo}.", exp.Id, exp.Tipo);
             exp.Status = StatusExportacao.Falha;
-            exp.MensagemErro = ex.Message.Length > 1000 ? ex.Message[..1000] : ex.Message;
+            exp.MensagemErro = "Não foi possível gerar a exportação. Tente novamente ou fale com o administrador.";
             exp.ConcluidoEmUtc = _dt.UtcNow;
         }
         await _db.SaveChangesAsync(ct);
@@ -458,7 +476,8 @@ public sealed class ExportacaoDadosService
                 }
                 catch (Exception ex)
                 {
-                    motivos.Add($"{fn.Matricula} - {fn.Nome}: {ex.Message}");
+                    _log.LogError(ex, "Falha ao gerar ficha do funcionário {Matricula} na exportação {ExportacaoId}.", fn.Matricula, exp.Id);
+                    motivos.Add($"{fn.Matricula} - {fn.Nome}: falha ao gerar ficha (consulte os logs).");
                 }
                 processados++;
                 exp.Progresso = (int)(processados * 100.0 / Math.Max(1, funcs.Count));

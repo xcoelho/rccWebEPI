@@ -1,7 +1,10 @@
 using System.Text.Json;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using NewWebEpi.Application;
 using NewWebEpi.Domain;
+using NewWebEpi.Infrastructure.Identity;
 using NewWebEpi.Infrastructure.Persistence;
 
 namespace NewWebEpi.Infrastructure.Services;
@@ -15,31 +18,58 @@ public sealed class TransacaoService : ITransacaoService
     private readonly INotificacaoService _notificacoes;
     private readonly WebhookDispatcher _webhooks;
     private readonly ICurrentUser _user;
-    public TransacaoService(AppDbContext db, EstoqueMotor motor, ITenantContext tenant, IDateTimeProvider dt, INotificacaoService notificacoes, WebhookDispatcher webhooks, ICurrentUser user)
+    private readonly UserManager<ApplicationUser> _users;
+    private readonly ILogger<TransacaoService> _log;
+    public TransacaoService(AppDbContext db, EstoqueMotor motor, ITenantContext tenant, IDateTimeProvider dt, INotificacaoService notificacoes, WebhookDispatcher webhooks, ICurrentUser user, UserManager<ApplicationUser> users, ILogger<TransacaoService> log)
     {
-        _db = db; _motor = motor; _tenant = tenant; _dt = dt; _notificacoes = notificacoes; _webhooks = webhooks; _user = user;
+        _db = db; _motor = motor; _tenant = tenant; _dt = dt; _notificacoes = notificacoes; _webhooks = webhooks; _user = user; _users = users; _log = log;
     }
 
-    public async Task<OperacaoResultado> RegistrarRetiradaAsync(RetiradaInput input, CancellationToken ct = default)
+    private sealed class ContextoValidacao
+    {
+        public Guid EmpresaId { get; init; }
+        public Funcionario Func { get; init; } = null!;
+        public RegraNegocio Regras { get; init; } = null!;
+        public List<GrupoProduto> GrupoProdutos { get; init; } = new();
+        public HashSet<Guid> Bloqueados { get; init; } = new();
+        public RetiradaInput Input { get; init; } = null!;
+    }
+
+    private static RetiradaInput CopiarInput(RetiradaInput input) => new()
+    {
+        FuncionarioId = input.FuncionarioId,
+        ArmazemId = input.ArmazemId,
+        Observacao = input.Observacao,
+        TipoEntrega = input.TipoEntrega,
+        ChaveIdempotencia = input.ChaveIdempotencia,
+        Itens = (input.Itens ?? new()).Select(i => new RetiradaItemInput
+        {
+            ProdutoId = i.ProdutoId, TamanhoId = i.TamanhoId, CertificadoId = i.CertificadoId,
+            Quantidade = i.Quantidade, TamanhoAutorizado = i.TamanhoAutorizado,
+            AutorizadoPor = i.AutorizadoPor, MotivoAutorizacao = i.MotivoAutorizacao
+        }).ToList()
+    };
+
+    private async Task<(ContextoValidacao? Contexto, OperacaoResultado? Falha)> ConstruirValidarAsync(RetiradaInput input, bool validarEstoque, CancellationToken ct, bool validarR02 = true)
     {
         var empresaId = _tenant.EmpresaId;
-        if (empresaId == null) return OperacaoResultado.Falha("Empresa não identificada.");
-        if (input.Itens == null || input.Itens.Count == 0) return OperacaoResultado.Falha("Adicione ao menos um item à retirada.");
-        if (input.Itens.Any(i => i.Quantidade <= 0)) return OperacaoResultado.Falha("A quantidade dos itens deve ser maior que zero.");
+        if (empresaId == null) return (null, OperacaoResultado.Falha("Empresa não identificada."));
+        if (input.Itens == null || input.Itens.Count == 0) return (null, OperacaoResultado.Falha("Adicione ao menos um item à retirada."));
+        if (input.Itens.Any(i => i.Quantidade <= 0)) return (null, OperacaoResultado.Falha("A quantidade dos itens deve ser maior que zero."));
 
-        var func = await _db.Funcionarios.Include(f => f.TamanhosFixados).FirstOrDefaultAsync(f => f.Id == input.FuncionarioId, ct);
-        if (func == null) return OperacaoResultado.Falha("Funcionário não encontrado.");
+        var func = await _db.Funcionarios.Include(f => f.TamanhosFixados).FirstOrDefaultAsync(f => f.Id == input.FuncionarioId && f.EmpresaId == empresaId, ct);
+        if (func == null) return (null, OperacaoResultado.Falha("Funcionário não encontrado."));
         if (_tenant.SetoresPermitidos is { } permitidosRet && (func.SetorId == null || !permitidosRet.Contains(func.SetorId.Value)))
-            return OperacaoResultado.Falha("Funcionário fora dos setores permitidos para o seu nível de acesso.");
-        if (func.Situacao != SituacaoFuncionario.Ativo) return OperacaoResultado.Falha("Funcionário inativo ou desligado não pode participar de retiradas.");
-        if (!await _db.Armazens.AnyAsync(a => a.Id == input.ArmazemId, ct)) return OperacaoResultado.Falha("Armazém não encontrado.");
-        if (func.GrupoId == null) return OperacaoResultado.Falha("Funcionário não possui grupo de EPI definido.");
+            return (null, OperacaoResultado.Falha("Funcionário fora dos setores permitidos para o seu nível de acesso."));
+        if (func.Situacao != SituacaoFuncionario.Ativo) return (null, OperacaoResultado.Falha("Funcionário inativo ou desligado não pode participar de retiradas."));
+        if (!await _db.Armazens.AnyAsync(a => a.Id == input.ArmazemId && a.EmpresaId == empresaId, ct)) return (null, OperacaoResultado.Falha("Armazém não encontrado."));
+        if (func.GrupoId == null) return (null, OperacaoResultado.Falha("Funcionário não possui grupo de EPI definido."));
 
         var regras = await _db.RegrasNegocio.FirstOrDefaultAsync(r => r.EmpresaId == empresaId, ct) ?? new RegraNegocio();
         var grupoProdutos = await _db.GrupoProdutos.Include(g => g.Produto!).ThenInclude(p => p.Tamanhos)
             .Include(g => g.Produto!).ThenInclude(p => p.Certificados)
             .Where(g => g.GrupoId == func.GrupoId).ToListAsync(ct);
-        if (grupoProdutos.Count == 0) return OperacaoResultado.Falha("O grupo do funcionário não possui produtos previstos.");
+        if (grupoProdutos.Count == 0) return (null, OperacaoResultado.Falha("O grupo do funcionário não possui produtos previstos."));
 
         var bloqueados = (await _db.FuncionarioProdutosBloqueados.Where(b => b.FuncionarioId == func.Id && b.Bloqueado).Select(b => b.ProdutoId).ToListAsync(ct)).ToHashSet();
 
@@ -73,20 +103,204 @@ public sealed class TransacaoService : ITransacaoService
         }
 
         // R02 — EPI vencido com retirada obrigatória precisa ser reposto na mesma retirada.
-        foreach (var gp in grupoProdutos)
+        if (validarR02)
         {
-            if (gp.Produto == null) continue;
-            if (bloqueados.Contains(gp.ProdutoId)) continue;
-            if (!Regras.ExigeReposicao(gp.Produto.RetiradaObrigatoria, regras.RetiradaObrigatoria)) continue;
-            if (!ultimaPorProduto.TryGetValue(gp.ProdutoId, out var ultima)) continue;
-            var dataUltima = DateOnly.FromDateTime(_dt.ParaLocal(ultima).DateTime);
-            var vencimento = dataUltima.AddDays(gp.PeriodoDias);
-            var (status, _) = Regras.CalcularStatusUso(vencimento, _dt.Hoje, regras.JanelaAvisoVencimentoDias);
-            if (status == StatusUsoEpi.Vencido && !input.Itens.Any(i => i.ProdutoId == gp.ProdutoId && i.Quantidade > 0))
-                erros.Add($"Retirada obrigatória (R02): o EPI \"{gp.Produto.Nome}\" está vencido e deve ser reposto nesta retirada.");
+            foreach (var gp in grupoProdutos)
+            {
+                if (gp.Produto == null) continue;
+                if (bloqueados.Contains(gp.ProdutoId)) continue;
+                if (!Regras.ExigeReposicao(gp.Produto.RetiradaObrigatoria, regras.RetiradaObrigatoria)) continue;
+                if (!ultimaPorProduto.TryGetValue(gp.ProdutoId, out var ultima)) continue;
+                var dataUltima = DateOnly.FromDateTime(_dt.ParaLocal(ultima).DateTime);
+                var vencimento = dataUltima.AddDays(gp.PeriodoDias);
+                var (status, _) = Regras.CalcularStatusUso(vencimento, _dt.Hoje, regras.JanelaAvisoVencimentoDias);
+                if (status == StatusUsoEpi.Vencido && !input.Itens.Any(i => i.ProdutoId == gp.ProdutoId && i.Quantidade > 0))
+                    erros.Add($"Retirada obrigatória (R02): o EPI \"{gp.Produto.Nome}\" está vencido e deve ser reposto nesta retirada.");
+            }
         }
 
-        if (erros.Count > 0) return OperacaoResultado.Falha(erros);
+        // Pré-validação de estoque (mesma condição do EstoqueMotor).
+        if (validarEstoque && erros.Count == 0)
+        {
+            foreach (var item in input.Itens)
+            {
+                var gp = grupoProdutos.FirstOrDefault(g => g.ProdutoId == item.ProdutoId);
+                if (gp?.Produto == null) continue;
+                var tam = gp.Produto.Tamanhos.FirstOrDefault(t => t.Id == item.TamanhoId);
+                if (tam == null) continue;
+                var temSaldo = await _db.SaldosEstoque.AsNoTracking().AnyAsync(s => s.EmpresaId == empresaId
+                    && s.ArmazemId == input.ArmazemId && s.ProdutoId == item.ProdutoId && s.TamanhoId == item.TamanhoId
+                    && s.CertificadoId == item.CertificadoId && s.Quantidade >= item.Quantidade, ct);
+                if (!temSaldo)
+                    erros.Add($"Estoque insuficiente para \"{gp.Produto.Nome}\" ({tam.Nome}) no armazém selecionado (R06).");
+            }
+        }
+
+        if (erros.Count > 0) return (null, OperacaoResultado.Falha(erros));
+        return (new ContextoValidacao
+        {
+            EmpresaId = empresaId.Value, Func = func, Regras = regras, GrupoProdutos = grupoProdutos,
+            Bloqueados = bloqueados, Input = input
+        }, null);
+    }
+
+    public async Task<OperacaoResultado> ValidarRetiradaAsync(RetiradaInput input, CancellationToken ct = default)
+    {
+        var (contexto, falha) = await ConstruirValidarAsync(CopiarInput(input), validarEstoque: true, ct);
+        if (falha != null || contexto == null) return falha ?? OperacaoResultado.Falha("Não foi possível validar a retirada.");
+        return OperacaoResultado.Sucesso(mensagem: "Pré-validação concluída.");
+    }
+
+    public async Task<OperacaoResultado> RegistrarRetiradaAsync(RetiradaInput input, CancellationToken ct = default)
+    {
+        var empresaId = _tenant.EmpresaId;
+        if (empresaId == null) return OperacaoResultado.Falha("Empresa não identificada.");
+        var config = await _db.ConfiguracoesBiometria.AsNoTracking().FirstOrDefaultAsync(c => c.EmpresaId == empresaId, ct);
+        if (config?.ExigirConfirmacao == true)
+            return OperacaoResultado.Falha("Esta empresa exige confirmação no Ponto de Entrega.");
+        return await ExecutarRetiradaAsync(input, null, ct);
+    }
+
+    public async Task<OperacaoResultado> RegistrarRetiradaConfirmadaAsync(RetiradaInput input, ConfirmacaoRetiradaInput confirmacao, CancellationToken ct = default)
+    {
+        if (confirmacao == null) return await ExecutarRetiradaAsync(input, null, ct);
+        return await ExecutarRetiradaAsync(input, confirmacao, ct);
+    }
+
+    private async Task<OperacaoResultado> ExecutarRetiradaAsync(RetiradaInput inputOriginal, ConfirmacaoRetiradaInput? confirmacao, CancellationToken ct)
+    {
+        var empresaId = _tenant.EmpresaId;
+        if (empresaId == null) return OperacaoResultado.Falha("Empresa não identificada.");
+        if (inputOriginal.ChaveIdempotencia.HasValue)
+        {
+            var existente = await _db.Retiradas.AsNoTracking().FirstOrDefaultAsync(r =>
+                r.EmpresaId == empresaId && r.ChaveIdempotencia == inputOriginal.ChaveIdempotencia, ct);
+            if (existente != null) return OperacaoResultado.Sucesso(existente.Id, "Retirada já registrada.");
+        }
+        var agora = _dt.UtcNow;
+        var config = await _db.ConfiguracoesBiometria.AsNoTracking().FirstOrDefaultAsync(c => c.EmpresaId == empresaId, ct)
+            ?? new ConfiguracaoBiometria { EmpresaId = empresaId.Value, LimiarSimilaridade = RegrasBiometria.LimiarPadrao, ExigirVivacidade = true, ExigirConfirmacao = false };
+
+        EntregaPendente? pendente = null;
+        VerificacaoFacial? verificacao = null;
+        Guid? supervisorId = null;
+        string? supervisorNome = null;
+        string? motivoFallback = null;
+        var input = CopiarInput(inputOriginal);
+
+        if (confirmacao != null)
+        {
+            if (!confirmacao.EntregaPendenteId.HasValue) return OperacaoResultado.Falha("Sessão de entrega inválida.");
+            pendente = await _db.EntregasPendentes.Include(p => p.Itens)
+                .FirstOrDefaultAsync(p => p.Id == confirmacao.EntregaPendenteId.Value && p.EmpresaId == empresaId.Value, ct);
+            if (pendente == null) return OperacaoResultado.Falha("Sessão de entrega não encontrada.");
+            if (pendente.Status == StatusEntregaPendente.Confirmada)
+            {
+                var existente = await _db.ConfirmacoesEntrega.AsNoTracking().FirstOrDefaultAsync(c => c.EmpresaId == empresaId && c.EntregaId == pendente.Id, ct);
+                return OperacaoResultado.Sucesso(existente?.RetiradaId ?? pendente.RetiradaId, "Entrega já confirmada.");
+            }
+            if (pendente.Status != StatusEntregaPendente.AguardandoConfirmacao)
+                return OperacaoResultado.Falha("Esta sessão de entrega não está mais aguardando confirmação.");
+            if (pendente.ExpiraEmUtc <= agora)
+            {
+                pendente.Status = StatusEntregaPendente.Expirada;
+                await _db.SaveChangesAsync(ct);
+                return OperacaoResultado.Falha("Sessão de entrega expirada. Prepare a entrega novamente.");
+            }
+            if (pendente.FuncionarioId != inputOriginal.FuncionarioId || pendente.ArmazemId != inputOriginal.ArmazemId)
+                return OperacaoResultado.Falha("A sessão de entrega não corresponde ao funcionário ou armazém informado.");
+            if (confirmacao.PontoEntregaId.HasValue && confirmacao.PontoEntregaId.Value != pendente.PontoEntregaId)
+                return OperacaoResultado.Falha("Sessão de entrega de outro ponto de entrega.");
+            var ponto = await _db.PontosEntrega.AsNoTracking().FirstOrDefaultAsync(p => p.Id == pendente.PontoEntregaId
+                && p.EmpresaId == empresaId.Value && p.Ativo && p.RevogadoEmUtc == null, ct);
+            if (ponto == null) return OperacaoResultado.Falha("Ponto de entrega inativo ou revogado.");
+
+            // A sessão preparada é a fonte de verdade dos itens.
+            input.FuncionarioId = pendente.FuncionarioId;
+            input.ArmazemId = pendente.ArmazemId;
+            input.Observacao = pendente.Observacao;
+            input.Itens = pendente.Itens.Select(i => new RetiradaItemInput
+            {
+                ProdutoId = i.ProdutoId, TamanhoId = i.TamanhoId, CertificadoId = i.CertificadoId, Quantidade = i.Quantidade,
+                TamanhoAutorizado = i.TamanhoAutorizado, AutorizadoPor = i.AutorizadoPor, MotivoAutorizacao = i.MotivoAutorizacao
+            }).ToList();
+
+            switch (confirmacao.Metodo)
+            {
+                case MetodoConfirmacaoEntrega.BiometriaFacial:
+                    if (!confirmacao.VerificacaoFacialId.HasValue) return OperacaoResultado.Falha("Verificação facial obrigatória para confirmar a entrega.");
+                    verificacao = await _db.VerificacoesFaciais.FirstOrDefaultAsync(v => v.Id == confirmacao.VerificacaoFacialId.Value && v.EmpresaId == empresaId.Value, ct);
+                    if (verificacao == null) return OperacaoResultado.Falha("Verificação facial não encontrada.");
+                    if (verificacao.EntregaId != pendente.Id) return OperacaoResultado.Falha("Verificação facial pertence a outra entrega.");
+                    if (verificacao.FuncionarioId != input.FuncionarioId) return OperacaoResultado.Falha("Verificação facial de outro funcionário.");
+                    if (verificacao.PontoEntregaId != pendente.PontoEntregaId) return OperacaoResultado.Falha("Verificação facial de outro ponto de entrega.");
+                    if (!RegrasBiometria.VerificacaoConfirmavel(verificacao.Resultado, verificacao.ExpiraEmUtc, verificacao.UsadaEmUtc, agora))
+                        return OperacaoResultado.Falha("A verificação facial não está aprovada, expirou ou já foi utilizada.");
+                    if (!RegrasBiometria.ScoreAprovado(verificacao.ScoreSimilaridade ?? 0m, config.LimiarSimilaridade))
+                        return OperacaoResultado.Falha("Similaridade facial abaixo do limiar configurado.");
+                    if (!RegrasBiometria.LivenessAprovada(verificacao.VivacidadeAprovada ?? false, config.ExigirVivacidade))
+                        return OperacaoResultado.Falha("Vivacidade facial não aprovada.");
+                    var biometriaAtiva = await _db.FuncionarioBiometrias.AnyAsync(b => b.EmpresaId == empresaId.Value && b.FuncionarioId == input.FuncionarioId && b.Status == StatusBiometria.Ativa, ct);
+                    if (!biometriaAtiva) return OperacaoResultado.Falha("Biometria facial do funcionário não está ativa.");
+                    if (verificacao.FuncionarioBiometriaId.HasValue)
+                    {
+                        var bioUsadaAtiva = await _db.FuncionarioBiometrias.AnyAsync(b => b.Id == verificacao.FuncionarioBiometriaId.Value && b.EmpresaId == empresaId.Value && b.Status == StatusBiometria.Ativa, ct);
+                        if (!bioUsadaAtiva) return OperacaoResultado.Falha("O template biométrico usado na verificação foi revogado.");
+                    }
+                    break;
+
+                case MetodoConfirmacaoEntrega.SenhaDispositivo:
+                {
+                    if (!config.PermitirFallbackSenha) return OperacaoResultado.Falha("O fallback por senha do dispositivo não está habilitado para esta empresa.");
+                    var funcSenha = await _db.Funcionarios.AsNoTracking().FirstOrDefaultAsync(f => f.Id == input.FuncionarioId && f.EmpresaId == empresaId, ct);
+                    if (funcSenha == null) return OperacaoResultado.Falha("Funcionário não encontrado.");
+                    if (!RegrasBiometria.PodeUsarFallbackSenha(config.PermitirFallbackSenha, funcSenha.SenhaDispositivoHash))
+                        return OperacaoResultado.Falha("Este funcionário não possui senha do dispositivo cadastrada.");
+                    if (!SenhaDispositivo.Verificar(confirmacao.SenhaDispositivo, funcSenha.SenhaDispositivoHash))
+                        return OperacaoResultado.Falha("Senha do dispositivo inválida.");
+                    motivoFallback = "Senha do dispositivo";
+                    break;
+                }
+
+                case MetodoConfirmacaoEntrega.AutorizacaoSupervisor:
+                {
+                    if (!config.PermitirFallbackSupervisor) return OperacaoResultado.Falha("A autorização por supervisor não está habilitada para esta empresa.");
+                    if (!confirmacao.SupervisorUsuarioId.HasValue) return OperacaoResultado.Falha("Informe o supervisor autorizador.");
+                    motivoFallback = (confirmacao.MotivoFallback ?? "").Trim();
+                    if (motivoFallback.Length == 0) return OperacaoResultado.Falha("Informe o motivo da autorização do supervisor.");
+                    var supervisor = await _db.Users.FirstOrDefaultAsync(u => u.Id == confirmacao.SupervisorUsuarioId.Value
+                        && u.EmpresaId == empresaId && u.Ativo && u.TipoEscopo == TipoEscopoUsuario.Empresa, ct);
+                    if (supervisor == null) return OperacaoResultado.Falha("Supervisor não encontrado ou inativo nesta empresa.");
+                    if (pendente.OperadorUsuarioId == supervisor.Id || (_user.Id.HasValue && _user.Id.Value == supervisor.Id))
+                        return OperacaoResultado.Falha("O supervisor autorizador deve ser diferente do operador da entrega.");
+                    if (string.IsNullOrWhiteSpace(confirmacao.SupervisorSenha)) return OperacaoResultado.Falha("Informe a senha do supervisor.");
+                    var temPermissao = supervisor.NivelAcessoId.HasValue && await _db.NiveisAcessoPermissoes.AnyAsync(p =>
+                        p.EmpresaId == empresaId && p.NivelAcessoId == supervisor.NivelAcessoId.Value && p.Entidade == "ponto_entrega" && p.Editar, ct);
+                    if (!temPermissao) return OperacaoResultado.Falha("O usuário informado não tem permissão de Ponto de Entrega.");
+                    if (await _users.IsLockedOutAsync(supervisor))
+                        return OperacaoResultado.Falha("Supervisor temporariamente bloqueado por tentativas inválidas. Tente novamente em 15 minutos.");
+                    if (!await _users.CheckPasswordAsync(supervisor, confirmacao.SupervisorSenha))
+                    {
+                        await _users.AccessFailedAsync(supervisor);
+                        return OperacaoResultado.Falha("Credenciais do supervisor inválidas.");
+                    }
+                    await _users.ResetAccessFailedCountAsync(supervisor);
+                    supervisorId = supervisor.Id;
+                    supervisorNome = supervisor.NomeExibicao ?? supervisor.Email ?? supervisor.UserName;
+                    break;
+                }
+            }
+        }
+        else if (config.ExigirConfirmacao)
+        {
+            return OperacaoResultado.Falha("Esta empresa exige confirmação no Ponto de Entrega.");
+        }
+
+        var (contexto, falhaValidacao) = await ConstruirValidarAsync(input, validarEstoque: true, ct);
+        if (falhaValidacao != null || contexto == null) return falhaValidacao ?? OperacaoResultado.Falha("Não foi possível validar a retirada.");
+        var func = contexto.Func;
+        var regras = contexto.Regras;
+        var grupoProdutos = contexto.GrupoProdutos;
 
         var retirada = new Retirada
         {
@@ -96,12 +310,13 @@ public sealed class TransacaoService : ITransacaoService
             Status = StatusRetirada.Entregue,
             TipoEntrega = string.IsNullOrWhiteSpace(input.TipoEntrega) ? "Normal" : input.TipoEntrega,
             StatusAprovacao = "Aprovada",
-            Origem = OrigemTransacao.Web,
+            Origem = confirmacao != null ? OrigemTransacao.PontoEntrega : OrigemTransacao.Web,
             StatusEntrega = StatusEntrega.Sucesso,
-            DataEntrega = _dt.UtcNow,
+            DataEntrega = agora,
             Observacao = input.Observacao,
             UsuarioRegistroId = _user.Id,
-            CriadoEmUtc = _dt.UtcNow
+            ChaveIdempotencia = input.ChaveIdempotencia,
+            CriadoEmUtc = agora
         };
 
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
@@ -153,7 +368,7 @@ public sealed class TransacaoService : ITransacaoService
                         var novo = new FuncionarioTamanhoFixado
                         {
                             EmpresaId = empresaId.Value, FuncionarioId = func.Id, ProdutoId = item.ProdutoId,
-                            TamanhoId = item.TamanhoId, TamanhoSugeridoId = item.TamanhoId, RegraBloqueio = 0, AtualizadoEmUtc = _dt.UtcNow
+                            TamanhoId = item.TamanhoId, TamanhoSugeridoId = item.TamanhoId, RegraBloqueio = 0, AtualizadoEmUtc = agora
                         };
                         func.TamanhosFixados.Add(novo);
                         _db.FuncionarioTamanhosFixados.Add(novo);
@@ -161,9 +376,63 @@ public sealed class TransacaoService : ITransacaoService
                     else if (fix.TamanhoId == null && fix.RegraBloqueio != 2)
                     {
                         fix.TamanhoId = item.TamanhoId;
-                        fix.AtualizadoEmUtc = _dt.UtcNow;
+                        fix.AtualizadoEmUtc = agora;
                     }
                 }
+            }
+
+            if (confirmacao != null && pendente != null)
+            {
+                string codigo;
+                do { codigo = CodigoEntrega.Gerar(); }
+                while (await _db.ConfirmacoesEntrega.AnyAsync(c => c.EmpresaId == empresaId && c.CodigoVerificacao == codigo, ct));
+
+                _db.ConfirmacoesEntrega.Add(new ConfirmacaoEntrega
+                {
+                    EmpresaId = empresaId.Value, EntregaId = pendente.Id, RetiradaId = retirada.Id, FuncionarioId = func.Id,
+                    PontoEntregaId = pendente.PontoEntregaId, OperadorUsuarioId = _user.Id ?? pendente.OperadorUsuarioId,
+                    Metodo = confirmacao.Metodo, VerificacaoFacialId = verificacao?.Id, SupervisorUsuarioId = supervisorId,
+                    SupervisorNome = supervisorNome, MotivoFallback = motivoFallback, CodigoVerificacao = codigo,
+                    ConfirmadoEmUtc = agora, Ip = _user.Ip, UserAgent = _user.UserAgent,
+                    Origem = pendente.Origem, ClientId = pendente.ClientId ?? confirmacao.ClientId
+                });
+                pendente.Status = StatusEntregaPendente.Confirmada;
+                pendente.ConfirmadaEmUtc = agora;
+                pendente.RetiradaId = retirada.Id;
+                if (verificacao != null) verificacao.UsadaEmUtc = agora;
+
+                _db.LogsOperacionais.Add(new LogOperacional
+                {
+                    EmpresaId = empresaId.Value, Categoria = "Entrega", Acao = "ConfirmarEntrega",
+                    Titulo = $"Entrega confirmada para {func.Nome}",
+                    Descricao = $"{retirada.Itens.Count} item(ns) entregue(s) via {confirmacao.Metodo}.",
+                    Origem = OrigemLog.Usuario, UsuarioId = _user.Id,
+                    DetalhesJson = JsonSerializer.Serialize(new
+                    {
+                        entregaId = pendente.Id, retiradaId = retirada.Id, metodo = confirmacao.Metodo.ToString(),
+                        codigoVerificacao = codigo, verificacaoFacialId = verificacao?.Id,
+                        score = verificacao?.ScoreSimilaridade, vivacidade = verificacao?.VivacidadeAprovada,
+                        engine = verificacao?.Engine, modeloVersao = verificacao?.ModeloVersao,
+                        supervisorUsuarioId = supervisorId, motivoFallback
+                    }),
+                    CriadoEmUtc = agora
+                });
+                _db.AuditLogs.Add(new AuditLog
+                {
+                    EmpresaId = empresaId.Value, UsuarioId = _user.Id, UsuarioNome = _user.Nome ?? "Sistema",
+                    UsuarioEmail = _user.Email, Origem = _user.IsAdminRC ? "AdminRC" : (_user.Id.HasValue ? "Web" : "Sistema"),
+                    Acao = "ConfirmarEntrega", Entidade = "Retirada", EntidadeId = retirada.Id.ToString(),
+                    Descricao = $"Recebimento confirmado via {confirmacao.Metodo} (código {codigo}).",
+                    DadosDepois = JsonSerializer.Serialize(new
+                    {
+                        entregaId = pendente.Id, retiradaId = retirada.Id, pontoEntregaId = pendente.PontoEntregaId,
+                        metodo = confirmacao.Metodo.ToString(), verificacaoFacialId = verificacao?.Id,
+                        score = verificacao?.ScoreSimilaridade, vivacidade = verificacao?.VivacidadeAprovada,
+                        engine = verificacao?.Engine, modeloVersao = verificacao?.ModeloVersao,
+                        supervisorUsuarioId = supervisorId, motivoFallback, codigoVerificacao = codigo
+                    }),
+                    Ip = _user.Ip, UserAgent = _user.UserAgent, CriadoEmUtc = agora
+                });
             }
 
             _db.LogsOperacionais.Add(new LogOperacional
@@ -176,11 +445,35 @@ public sealed class TransacaoService : ITransacaoService
                 Origem = OrigemLog.Usuario,
                 UsuarioId = _user.Id,
                 DetalhesJson = JsonSerializer.Serialize(new { retiradaId = retirada.Id, funcionarioId = func.Id, itens = retirada.Itens.Count }),
-                CriadoEmUtc = _dt.UtcNow
+                CriadoEmUtc = agora
             });
 
             await _db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            _log.LogError(ex, "Conflito de concorrência ao confirmar retirada da empresa {EmpresaId} para o funcionário {FuncionarioId}.", empresaId, inputOriginal.FuncionarioId);
+            await tx.RollbackAsync(ct);
+            _db.ChangeTracker.Clear();
+            var existente = pendente == null ? null : await _db.ConfirmacoesEntrega.AsNoTracking().FirstOrDefaultAsync(c => c.EmpresaId == empresaId && c.EntregaId == pendente.Id, ct);
+            if (existente != null) return OperacaoResultado.Sucesso(existente.RetiradaId, "Entrega já confirmada.");
+            return OperacaoResultado.Falha("Não foi possível confirmar a entrega por conflito de concorrência. Tente novamente.");
+        }
+        catch (DbUpdateException ex)
+        {
+            _log.LogError(ex, "Falha ao salvar retirada da empresa {EmpresaId} para o funcionário {FuncionarioId}.", empresaId, inputOriginal.FuncionarioId);
+            await tx.RollbackAsync(ct);
+            _db.ChangeTracker.Clear();
+            var existente = pendente == null ? null : await _db.ConfirmacoesEntrega.AsNoTracking().FirstOrDefaultAsync(c => c.EmpresaId == empresaId && c.EntregaId == pendente.Id, ct);
+            if (existente != null) return OperacaoResultado.Sucesso(existente.RetiradaId, "Entrega já confirmada.");
+            if (inputOriginal.ChaveIdempotencia.HasValue)
+            {
+                var porChave = await _db.Retiradas.AsNoTracking().FirstOrDefaultAsync(r =>
+                    r.EmpresaId == empresaId && r.ChaveIdempotencia == inputOriginal.ChaveIdempotencia, ct);
+                if (porChave != null) return OperacaoResultado.Sucesso(porChave.Id, "Retirada já registrada.");
+            }
+            return OperacaoResultado.Falha("Não foi possível confirmar a entrega (conflito de dados). Tente novamente.");
         }
         catch
         {
@@ -189,7 +482,7 @@ public sealed class TransacaoService : ITransacaoService
         }
 
         await DispararPosRetiradaAsync(empresaId.Value, retirada, func.Nome, ct);
-        return OperacaoResultado.Sucesso(retirada.Id, "Retirada registrada com sucesso.");
+        return OperacaoResultado.Sucesso(retirada.Id, confirmacao != null ? "Entrega confirmada com sucesso." : "Retirada registrada com sucesso.");
     }
 
     private async Task DispararPosRetiradaAsync(Guid empresaId, Retirada retirada, string nomeFuncionario, CancellationToken ct)
@@ -211,14 +504,28 @@ public sealed class TransacaoService : ITransacaoService
         }
     }
 
+    private async Task<bool> RetiradaItemPertenceAsync(Guid funcionarioId, Guid produtoId, Guid tamanhoId, Guid retiradaItemId, CancellationToken ct) =>
+        await (
+            from r in _db.Retiradas
+            join it in _db.RetiradaItens on r.Id equals it.RetiradaId
+            where r.FuncionarioId == funcionarioId && r.Status == StatusRetirada.Entregue
+                  && it.Id == retiradaItemId && it.ProdutoId == produtoId && it.TamanhoId == tamanhoId
+            select it.Id).AnyAsync(ct);
+
     private async Task<decimal> QuantidadeRetiradaDisponivelAsync(Guid funcionarioId, Guid produtoId, Guid tamanhoId, Guid? retiradaItemId, CancellationToken ct)
     {
+        // O disponível é sempre agregado por funcionário/produto/tamanho: é assim que a baixa e a
+        // elegibilidade funcionam. O RetiradaItemId, quando informado, serve para conferir que o item
+        // existe e pertence ao funcionário — filtrar só o "retirado" por ele causava falso 0 quando
+        // outra retirada do mesmo produto/tamanho já tinha sido devolvida ou trocada.
+        if (retiradaItemId.HasValue && !await RetiradaItemPertenceAsync(funcionarioId, produtoId, tamanhoId, retiradaItemId.Value, ct))
+            return 0m;
+
         var retirado = await (
             from r in _db.Retiradas
             join it in _db.RetiradaItens on r.Id equals it.RetiradaId
             where r.FuncionarioId == funcionarioId && r.Status == StatusRetirada.Entregue
                   && it.ProdutoId == produtoId && it.TamanhoId == tamanhoId
-                  && (retiradaItemId == null || it.Id == retiradaItemId)
             select it.Quantidade).SumAsync(ct);
         var devolvido = await _db.DevolucaoItens.Where(di => di.ProdutoId == produtoId && di.TamanhoId == tamanhoId
                 && _db.Devolucoes.Any(d => d.Id == di.DevolucaoId && d.FuncionarioId == funcionarioId && d.Status == StatusRetirada.Entregue))
@@ -254,14 +561,6 @@ public sealed class TransacaoService : ITransacaoService
             { erros.Add($"Certificado inválido para \"{produto.Nome}\"."); continue; }
             produtos[produto.Id] = produto;
         }
-        foreach (var grupo in input.Itens.Where(i => produtos.ContainsKey(i.ProdutoId)).GroupBy(i => new { i.ProdutoId, i.TamanhoId, i.RetiradaItemId }))
-        {
-            var produto = produtos[grupo.Key.ProdutoId];
-            var disponivel = await QuantidadeRetiradaDisponivelAsync(func.Id, grupo.Key.ProdutoId, grupo.Key.TamanhoId, grupo.Key.RetiradaItemId, ct);
-            var total = grupo.Sum(i => i.Quantidade);
-            if (total > disponivel)
-                erros.Add($"Quantidade devolvida de \"{produto.Nome}\" excede a quantidade retirada ({disponivel:0.####}) (R07).");
-        }
         if (erros.Count > 0) return OperacaoResultado.Falha(erros);
 
         var devolucao = new Devolucao
@@ -272,6 +571,32 @@ public sealed class TransacaoService : ITransacaoService
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
         try
         {
+            if (!await AppLock.TentarLockAsync(_db, AppLock.RecursoFuncionario(empresaId.Value, func.Id), ct))
+            {
+                await tx.RollbackAsync(ct);
+                return OperacaoResultado.Falha("Não foi possível bloquear as transações deste funcionário. Tente novamente.");
+            }
+
+            // R07 dentro da transação e serializado por funcionário (evita duas devoluções simultâneas).
+            foreach (var grupo in input.Itens.Where(i => produtos.ContainsKey(i.ProdutoId)).GroupBy(i => new { i.ProdutoId, i.TamanhoId }))
+            {
+                var produto = produtos[grupo.Key.ProdutoId];
+                foreach (var retiradaItemId in grupo.Select(i => i.RetiradaItemId).Where(id => id.HasValue).Select(id => id!.Value).Distinct())
+                {
+                    if (!await RetiradaItemPertenceAsync(func.Id, grupo.Key.ProdutoId, grupo.Key.TamanhoId, retiradaItemId, ct))
+                        erros.Add($"Item de retirada inválido para \"{produto.Nome}\".");
+                }
+                var disponivel = await QuantidadeRetiradaDisponivelAsync(func.Id, grupo.Key.ProdutoId, grupo.Key.TamanhoId, null, ct);
+                var total = grupo.Sum(i => i.Quantidade);
+                if (total > disponivel)
+                    erros.Add($"Quantidade devolvida de \"{produto.Nome}\" excede a quantidade retirada ({disponivel:0.####}) (R07).");
+            }
+            if (erros.Count > 0)
+            {
+                await tx.RollbackAsync(ct);
+                return OperacaoResultado.Falha(erros);
+            }
+
             foreach (var item in input.Itens)
             {
                 var produto = produtos[item.ProdutoId];
@@ -314,11 +639,6 @@ public sealed class TransacaoService : ITransacaoService
         if (empresaId == null) return OperacaoResultado.Falha("Empresa não identificada.");
         if (input.Itens == null || input.Itens.Count == 0) return OperacaoResultado.Falha("Adicione ao menos um item à troca.");
         if (input.Itens.Any(i => i.Quantidade <= 0)) return OperacaoResultado.Falha("A quantidade deve ser maior que zero.");
-        var func = await _db.Funcionarios.FirstOrDefaultAsync(f => f.Id == input.FuncionarioId, ct);
-        if (func == null) return OperacaoResultado.Falha("Funcionário não encontrado.");
-        if (_tenant.SetoresPermitidos is { } permitidosTroca && (func.SetorId == null || !permitidosTroca.Contains(func.SetorId.Value)))
-            return OperacaoResultado.Falha("Funcionário fora dos setores permitidos para o seu nível de acesso.");
-        if (!await _db.Armazens.AnyAsync(a => a.Id == input.ArmazemId, ct)) return OperacaoResultado.Falha("Armazém não encontrado.");
 
         var erros = new List<string>();
         var produtos = new Dictionary<Guid, Produto>();
@@ -335,15 +655,25 @@ public sealed class TransacaoService : ITransacaoService
             { erros.Add($"Certificado novo inválido para \"{novo.Nome}\"."); continue; }
             produtos[dev.Id] = dev; produtos[novo.Id] = novo;
         }
-        foreach (var grupo in input.Itens.Where(i => produtos.ContainsKey(i.ProdutoDevolvidoId) && produtos.ContainsKey(i.ProdutoNovoId)).GroupBy(i => new { i.ProdutoDevolvidoId, i.TamanhoDevolvidoId }))
-        {
-            var dev = produtos[grupo.Key.ProdutoDevolvidoId];
-            var disponivel = await QuantidadeRetiradaDisponivelAsync(func.Id, grupo.Key.ProdutoDevolvidoId, grupo.Key.TamanhoDevolvidoId, null, ct);
-            var total = grupo.Sum(i => i.Quantidade);
-            if (total > disponivel)
-                erros.Add($"Quantidade devolvida de \"{dev.Nome}\" excede a quantidade retirada ({disponivel:0.####}) (R07).");
-        }
         if (erros.Count > 0) return OperacaoResultado.Falha(erros);
+
+        // O item novo da troca passa pelas mesmas regras da retirada:
+        // situação do funcionário, R01 (grupo), R05 (bloqueio), R03 (tamanho fixado),
+        // R06 (duplicidade), certificado/tamanho e estoque. R02 (reposição de todos os
+        // vencidos) fica fora: a troca substitui um item, não é uma retirada completa.
+        var novoInput = new RetiradaInput
+        {
+            FuncionarioId = input.FuncionarioId,
+            ArmazemId = input.ArmazemId,
+            Itens = input.Itens.Select(i => new RetiradaItemInput
+            {
+                ProdutoId = i.ProdutoNovoId, TamanhoId = i.TamanhoNovoId,
+                CertificadoId = i.CertificadoNovoId, Quantidade = i.Quantidade
+            }).ToList()
+        };
+        var (contexto, falhaValidacao) = await ConstruirValidarAsync(novoInput, validarEstoque: true, ct, validarR02: false);
+        if (falhaValidacao != null || contexto == null) return falhaValidacao ?? OperacaoResultado.Falha("Não foi possível validar a troca.");
+        var func = contexto.Func;
 
         var troca = new Troca
         {
@@ -353,6 +683,27 @@ public sealed class TransacaoService : ITransacaoService
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
         try
         {
+            if (!await AppLock.TentarLockAsync(_db, AppLock.RecursoFuncionario(empresaId.Value, func.Id), ct))
+            {
+                await tx.RollbackAsync(ct);
+                return OperacaoResultado.Falha("Não foi possível bloquear as transações deste funcionário. Tente novamente.");
+            }
+
+            var errosR07 = new List<string>();
+            foreach (var grupo in input.Itens.GroupBy(i => new { i.ProdutoDevolvidoId, i.TamanhoDevolvidoId }))
+            {
+                var dev = produtos[grupo.Key.ProdutoDevolvidoId];
+                var disponivel = await QuantidadeRetiradaDisponivelAsync(func.Id, grupo.Key.ProdutoDevolvidoId, grupo.Key.TamanhoDevolvidoId, null, ct);
+                var total = grupo.Sum(i => i.Quantidade);
+                if (total > disponivel)
+                    errosR07.Add($"Quantidade devolvida de \"{dev.Nome}\" excede a quantidade retirada ({disponivel:0.####}) (R07).");
+            }
+            if (errosR07.Count > 0)
+            {
+                await tx.RollbackAsync(ct);
+                return OperacaoResultado.Falha(errosR07);
+            }
+
             foreach (var item in input.Itens)
             {
                 var dev = produtos[item.ProdutoDevolvidoId];
@@ -408,14 +759,16 @@ public sealed class TransacaoService : ITransacaoService
             .Select(f => new { f.Id, f.GrupoId }).ToListAsync(ct);
         var grupoProdutos = await _db.GrupoProdutos.Where(g => g.EmpresaId == empresaId).ToListAsync(ct);
         var produtos = await _db.Produtos.IgnoreQueryFilters().Where(p => p.EmpresaId == empresaId).Select(p => new { p.Id, p.TempoMaximoUsoDias }).ToListAsync(ct);
-        var cutoff = _dt.UtcNow.AddMonths(-6);
-        var retiradas = await _db.Retiradas.Where(r => r.EmpresaId == empresaId && r.Status == StatusRetirada.Entregue && r.DataEntrega >= cutoff)
-            .Select(r => new { r.Id, r.FuncionarioId, r.DataEntrega }).ToListAsync(ct);
-        var retIds = retiradas.Select(r => r.Id).ToList();
-        var itens = retIds.Count == 0
-            ? new List<RetiradaItem>()
-            : await _db.RetiradaItens.Where(i => retIds.Contains(i.RetiradaId)).Select(i => new RetiradaItem { RetiradaId = i.RetiradaId, ProdutoId = i.ProdutoId }).ToListAsync(ct);
-        var retMap = retiradas.ToDictionary(r => r.Id);
+        // Histórico completo (sem corte de 6 meses): o período do grupo aceita até 3650 dias,
+        // então EPIs de vida longa precisam continuar no snapshot e virar "Vencido" quando aplicável.
+        var ultimasPorProduto = await (
+            from r in _db.Retiradas
+            join it in _db.RetiradaItens on r.Id equals it.RetiradaId
+            where r.EmpresaId == empresaId && r.Status == StatusRetirada.Entregue
+            group new { r, it } by new { r.FuncionarioId, it.ProdutoId } into g
+            select new { g.Key.FuncionarioId, g.Key.ProdutoId, Ultima = g.Max(x => x.r.DataEntrega) }).ToListAsync(ct);
+        var mapaUltimas = ultimasPorProduto.ToDictionary(x => (x.FuncionarioId, x.ProdutoId), x => x.Ultima);
+        var ultimaGeral = ultimasPorProduto.GroupBy(x => x.FuncionarioId).ToDictionary(g => g.Key, g => g.Max(x => x.Ultima));
 
         var resultado = new List<TempoUsoEpiSnapshot>();
         var agora = _dt.UtcNow;
@@ -424,21 +777,18 @@ public sealed class TransacaoService : ITransacaoService
         {
             var gpFunc = grupoProdutos.Where(g => g.GrupoId == func.GrupoId).ToList();
             if (gpFunc.Count == 0) continue;
-            var retiradasFunc = itens.Where(i => retMap.ContainsKey(i.RetiradaId) && retMap[i.RetiradaId].FuncionarioId == func.Id).ToList();
-            if (retiradasFunc.Count == 0) continue;
-            var ultimaGeral = retiradasFunc.Max(i => retMap[i.RetiradaId].DataEntrega);
+            if (!ultimaGeral.TryGetValue(func.Id, out var ultimaFunc)) continue;
             foreach (var gp in gpFunc)
             {
-                var ultimaProduto = retiradasFunc.Where(i => i.ProdutoId == gp.ProdutoId).Select(i => (DateTimeOffset?)retMap[i.RetiradaId].DataEntrega).Max();
-                if (ultimaProduto == null) continue;
+                if (!mapaUltimas.TryGetValue((func.Id, gp.ProdutoId), out var ultimaProduto)) continue;
                 var periodo = gp.PeriodoDias > 0 ? gp.PeriodoDias : (produtos.FirstOrDefault(p => p.Id == gp.ProdutoId)?.TempoMaximoUsoDias ?? 30);
-                var vencimento = DateOnly.FromDateTime(_dt.ParaLocal(ultimaProduto.Value).DateTime).AddDays(periodo);
+                var vencimento = DateOnly.FromDateTime(_dt.ParaLocal(ultimaProduto).DateTime).AddDays(periodo);
                 var (status, dias) = Regras.CalcularStatusUso(vencimento, hoje, regras.JanelaAvisoVencimentoDias);
                 resultado.Add(new TempoUsoEpiSnapshot
                 {
                     EmpresaId = empresaId, FuncionarioId = func.Id, ProdutoId = gp.ProdutoId, Status = status,
                     DataVencimento = vencimento, DiasRestantes = dias, UltimaRetiradaProdutoEmUtc = ultimaProduto,
-                    UltimaRetiradaEmUtc = ultimaGeral, CalculadoEmUtc = agora
+                    UltimaRetiradaEmUtc = ultimaFunc, CalculadoEmUtc = agora
                 });
             }
         }

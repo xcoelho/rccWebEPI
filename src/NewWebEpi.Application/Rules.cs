@@ -101,5 +101,9 @@ public static class Regras
         return s;
     }
 
-    public static bool SlugValido(string? slug) => !string.IsNullOrWhiteSpace(slug) && Regex.IsMatch(slug, "^[a-z0-9]([a-z0-9-]{1,38}[a-z0-9])?$");
+    private static readonly HashSet<string> SlugsReservados = new(StringComparer.OrdinalIgnoreCase) { "admin", "www" };
+
+    public static bool SlugValido(string? slug) => !string.IsNullOrWhiteSpace(slug) && Regex.IsMatch(slug, "^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$");
+
+    public static bool SlugReservado(string? slug) => !string.IsNullOrWhiteSpace(slug) && SlugsReservados.Contains(slug.Trim());
 }

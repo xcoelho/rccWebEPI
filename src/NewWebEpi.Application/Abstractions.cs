@@ -95,6 +95,8 @@ public interface IEstoqueService
 public interface ITransacaoService
 {
     Task<OperacaoResultado> RegistrarRetiradaAsync(RetiradaInput input, CancellationToken ct = default);
+    Task<OperacaoResultado> ValidarRetiradaAsync(RetiradaInput input, CancellationToken ct = default);
+    Task<OperacaoResultado> RegistrarRetiradaConfirmadaAsync(RetiradaInput input, ConfirmacaoRetiradaInput confirmacao, CancellationToken ct = default);
     Task<OperacaoResultado> RegistrarDevolucaoAsync(DevolucaoInput input, CancellationToken ct = default);
     Task<OperacaoResultado> RegistrarTrocaAsync(TrocaInput input, CancellationToken ct = default);
     Task<int> RecalcularTempoUsoAsync(Guid empresaId, CancellationToken ct = default);

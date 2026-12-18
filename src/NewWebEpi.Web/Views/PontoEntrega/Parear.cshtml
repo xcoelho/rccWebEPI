@@ -1,0 +1,25 @@
+@model ParearVm
+@{
+    ViewBag.PageTitle = "Parear tablet";
+}
+<section class="pe-screen pe-screen-narrow">
+    <div class="pe-screen-head">
+        <div>
+            <h1 class="pe-screen-title">Parear este tablet</h1>
+            <p class="pe-screen-lead">Informe o código de pareamento gerado pelo administrador em <strong>Biometria facial › Pontos de entrega</strong>. O código vale por 15 minutos e só pode ser usado uma vez.</p>
+        </div>
+    </div>
+    @if (!string.IsNullOrWhiteSpace(Model.Erro))
+    {
+        <div class="alert danger" role="alert">@Html.Raw(Icons.Get("alert")) <span>@Model.Erro</span></div>
+    }
+    <form method="post" action="/entrega/parear" class="pe-pair-form">
+        @Html.AntiForgeryToken()
+        <label class="field">
+            <span>Código de pareamento</span>
+            <input id="codigo-pareamento" name="codigo" class="pe-code-input" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-1234" required maxlength="20" />
+        </label>
+        <button class="btn primary" type="submit">@Html.Raw(Icons.Get("check")) Parear tablet</button>
+    </form>
+    <p class="pe-note">Após o pareamento, faça login com o usuário operador autorizado. A câmera exige conexão HTTPS.</p>
+</section>

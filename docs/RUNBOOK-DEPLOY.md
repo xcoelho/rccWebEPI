@@ -12,7 +12,14 @@ cp .env.example .env                        # preencher segredos (chmod 600 .env
 
 DNS: `sistema.seudominio.com.br` e `*.sistema.seudominio.com.br` → IP da VPS. SMTP (587 STARTTLS ou 465) com SPF/DKIM configurados no provedor.
 
-Variáveis-chave do `.env`: `MSSQL_SA_PASSWORD`, `DB_NAME`, `BASE_DOMAIN`, `SEED_ENABLED=false`, `EMAIL_*`, `WEB_IMAGE` (GHCR por SHA), opcionais `WEBEPI_APP_PASSWORD`/`WEBEPI_MIGRACAO_PASSWORD`, `BACKUP_OFFSITE_REMOTE`, `ALERT_WEBHOOK_URL`.
+Variáveis-chave do `.env`: `MSSQL_SA_PASSWORD` (forte), `DB_NAME`, `BASE_DOMAIN`, `CADDY_EMAIL`, `SEED_ENABLED=false`, `SEED_ADMINRC_PASSWORD` (somente no bootstrap), `FACE_ENGINE_API_KEY`, `FACE_ENGINE_NAME`, `FACE_ENGINE_MODEL_VERSION`, `EMAIL_*`, `WEB_IMAGE` (GHCR por SHA), opcionais `WEBEPI_APP_PASSWORD`/`WEBEPI_MIGRACAO_PASSWORD`, `BACKUP_OFFSITE_REMOTE`, `ALERT_WEBHOOK_URL`.
+
+> **Bootstrap do AdminRC (primeiro deploy, banco vazio):** antes de subir, defina `SEED_ENABLED=true`
+> e `SEED_ADMINRC_PASSWORD` (senha forte, mínimo 10 com maiúscula/minúscula/número/símbolo).
+> Com banco vazio, o seed de Production cria **apenas o AdminRC** (não cria empresas/usuários demo).
+> Depois do primeiro login, volte `SEED_ENABLED=false` e remova a senha do `.env`.
+> O motor facial em Production deve reportar engine/modelo homologados; o web recusa subir se
+> o `/health` do `face-engine` indicar `placeholder` (escape consciente: `FACE_ENGINE_PERMITIR_PLACEHOLDER=true`).
 
 ## 1. Logins dedicados do banco (Etapa 13)
 
@@ -96,6 +103,6 @@ CI (`.github/workflows/ci.yml`): build + testes + vulneráveis (bloqueante) + im
 |---|---|
 | `migrate` falha | Ver `docker compose logs migrate`; confira credenciais/senha do `sa` e saúde do `mssql`. |
 | `/health/ready` 503 | Banco ou storage indisponível — `docker compose ps` + logs do `web`. |
-| TLS não emite | DNS raiz + wildcard apontando para a VPS; portas 80/443 livres; `CADDY_EMAIL` válido. |
+| TLS não emite | DNS do host apontando para a VPS; portas 80/443 livres; `CADDY_EMAIL` válido. O Caddy emite **on-demand por host** (HTTP-01) após consultar `/internal/caddy/ask` (empresa ativa); ver `docker compose logs caddy`. Certificado wildcard DNS-01 exigiria imagem Caddy customizada com plugin DNS. |
 | Login 429 | Rate-limit de login (10/min por tenant+IP) — aguardar a janela. |
 | Disco/teto Express | Acionar `monitoramento.sh`; avaliar arquivamento/backup e upgrade do plano. |

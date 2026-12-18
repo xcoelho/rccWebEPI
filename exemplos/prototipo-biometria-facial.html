@@ -1,0 +1,1297 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Protótipo · Ponto de entrega com biometria facial · NewWebEpi</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  :root {
+    --bg: #060d17;
+    --panel: #0b1a2b;
+    --panel-2: #0e2136;
+    --panel-3: #122a42;
+    --line: rgba(148, 180, 214, .16);
+    --line-strong: rgba(148, 180, 214, .3);
+    --text: #e8f2fb;
+    --muted: #aec3d9;
+    --muted-2: #a6bcd3;
+    --green: #8dff4d;
+    --green-2: #6ae62c;
+    --green-ink: #06220c;
+    --green-dim: rgba(141, 255, 77, .12);
+    --amber: #fbbf24;
+    --red: #ff93a4;
+    --red-dim: rgba(255, 147, 164, .12);
+    --radius: 14px;
+    --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+    --shadow-device: 0 1px 0 rgba(255, 255, 255, .05) inset, 0 28px 70px rgba(0, 0, 0, .5);
+  }
+  html, body { margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 15px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    padding: 24px 20px 32px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  h1, h2, h3, p, ul, ol, dl, dd, dt { margin: 0; }
+  ul { padding: 0; list-style: none; }
+  button, input, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  .mono { font-family: var(--mono); font-size: .88em; letter-spacing: 0; }
+  .muted { color: var(--muted); }
+  .meta { color: var(--muted); font-size: 13px; }
+  .right { text-align: right; }
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+  :focus-visible { outline: 2px dashed var(--green); outline-offset: 3px; }
+  button:focus:not(:focus-visible), input:focus:not(:focus-visible), textarea:focus:not(:focus-visible) { outline: none; }
+
+  .app-root { width: 100%; max-width: 1160px; }
+  .proto-top {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 16px; flex-wrap: wrap; margin-bottom: 18px;
+  }
+  .proto-brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .proto-mark {
+    width: 38px; height: 38px; border-radius: 10px; flex: none;
+    background: var(--green); color: var(--green-ink);
+    display: grid; place-items: center; font-family: var(--mono); font-weight: 800; font-size: 17px;
+  }
+  .proto-brand h1 { font-size: 18px; font-weight: 700; letter-spacing: -.01em; }
+  .proto-brand p { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+  .proto-tabs {
+    display: inline-flex; gap: 4px; padding: 4px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 11px;
+  }
+  .proto-tabs button {
+    border: 0; background: transparent; color: var(--muted);
+    min-height: 44px; padding: 0 16px; border-radius: 8px;
+    font-weight: 600; font-size: 14px; white-space: nowrap;
+    transition: background .16s ease, color .16s ease;
+  }
+  .proto-tabs button:hover { background: var(--panel-2); color: var(--text); }
+  .proto-tabs button[aria-selected="true"] { background: var(--panel-3); color: var(--green); }
+
+  .tab-panel { width: 100%; }
+
+  /* Tablet / posto de entrega */
+  .tablet { width: 100%; max-width: 1080px; margin: 0 auto; background: var(--panel);
+    border: 1px solid var(--line-strong); border-radius: 18px; box-shadow: var(--shadow-device);
+    overflow: hidden; display: flex; flex-direction: column; min-height: 690px; }
+  .station-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+    padding: 13px 22px; background: var(--panel-2); border-bottom: 1px solid var(--line);
+  }
+  .station-brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
+  .station-mark {
+    width: 32px; height: 32px; border-radius: 8px; background: var(--green-dim);
+    border: 1px solid rgba(141, 255, 77, .35); color: var(--green);
+    display: grid; place-items: center; font-family: var(--mono); font-weight: 700; font-size: 13px; flex: none;
+  }
+  .station-name { font-weight: 700; font-size: 14px; line-height: 1.2; }
+  .station-sub { color: var(--muted); font-size: 12px; margin-top: 1px; }
+  .operator { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .operator .avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--panel-3); border: 1px solid var(--line-strong);
+    color: var(--green); display: grid; place-items: center; font-weight: 700; font-size: 12px; flex: none; }
+  .operator-name { font-size: 13px; font-weight: 600; line-height: 1.2; }
+  .operator-role { color: var(--muted); font-size: 11.5px; margin-top: 1px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; background: var(--muted-2); }
+  .dot.green { background: var(--green); }
+  .dot.amber { background: var(--amber); }
+  .dot.red { background: var(--red); }
+  .dot.blue { background: #38bdf8; }
+  .online { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+
+  .screen { display: flex; flex-direction: column; gap: 18px; padding: 22px 26px 24px; flex: 1; min-height: 0; }
+  .screen-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+  .screen-title { font-size: 25px; font-weight: 700; letter-spacing: -.015em; line-height: 1.18; }
+  .screen-lead { color: var(--muted); font-size: 14.5px; margin-top: 5px; max-width: 62ch; }
+  .screen-title:focus { outline: none; }
+
+  .stepper { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .step { display: inline-flex; align-items: center; gap: 8px; color: var(--muted-2); font-size: 12.5px; font-weight: 600; }
+  .step-num { width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--line-strong); display: grid; place-items: center;
+    font-family: var(--mono); font-size: 11px; font-weight: 700; background: transparent; }
+  .step.current { color: var(--text); }
+  .step.current .step-num { border-color: var(--green); color: var(--green); background: var(--green-dim); }
+  .step.done { color: var(--muted); }
+  .step.done .step-num { border-color: rgba(141, 255, 77, .4); color: var(--green); background: var(--green-dim); }
+  .step-line { height: 1px; background: var(--line); min-width: 18px; flex: 1 1 18px; }
+
+  .queue-layout { display: grid; grid-template-columns: minmax(0, 1fr) 276px; gap: 24px; flex: 1; align-items: start; }
+  .queue-list { border-top: 1px solid var(--line); }
+  .queue-row {
+    display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 14px; align-items: center;
+    padding: 15px 6px; border-bottom: 1px solid var(--line);
+    transition: background .18s ease, transform .18s ease;
+  }
+  .queue-row:hover { background: var(--panel-2); }
+  .queue-row.is-done { opacity: .72; }
+  .avatar-lg { width: 44px; height: 44px; border-radius: 50%; background: var(--panel-2); border: 1px solid var(--line-strong);
+    color: var(--green); display: grid; place-items: center; font-weight: 700; font-size: 14px; flex: none; }
+  .queue-main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .queue-title { display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap; }
+  .queue-title .name { font-weight: 650; font-size: 16.5px; }
+  .queue-title .mono { color: var(--muted); font-size: 12.5px; }
+  .items-line { font-size: 13.5px; color: var(--text); overflow-wrap: anywhere; }
+  .row-tags { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 3px; }
+  .tag { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .tag::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .tag.ok { color: var(--green); }
+  .tag.warn { color: var(--amber); }
+  .tag.neutral { color: var(--muted); }
+  .tag.bad { color: var(--red); }
+  .done-label { font-size: 12.5px; font-weight: 600; color: var(--green); }
+  .queue-action { display: flex; justify-content: flex-end; }
+
+  .station-rail { border-left: 1px solid var(--line); padding-left: 22px; display: flex; flex-direction: column; gap: 18px; }
+  .rail-title { font-size: 12px; font-weight: 700; color: var(--muted); letter-spacing: .02em; }
+  .rail-value { font-size: 15px; font-weight: 650; margin-top: 4px; }
+  .rail-list { display: flex; flex-direction: column; gap: 9px; }
+  .rail-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); }
+  .rail-note { font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+  .rail-foot { font-size: 11.5px; color: var(--muted-2); margin-top: auto; }
+
+  .empty-state { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 38px 0 16px; max-width: 52ch; }
+  .empty-state h3 { font-size: 19px; font-weight: 700; }
+  .empty-state p { color: var(--muted); font-size: 14px; }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    min-height: 48px; padding: 0 18px; border-radius: 10px;
+    border: 1px solid transparent; font-weight: 650; font-size: 14.5px; line-height: 1.2;
+    text-align: center; transition: background .16s ease, border-color .16s ease, transform .12s ease;
+  }
+  .btn:active { transform: scale(.985); }
+  .btn.primary { background: var(--green); border-color: var(--green); color: var(--green-ink); }
+  .btn.primary:hover { background: var(--green-2); border-color: var(--green-2); }
+  .btn.secondary { background: var(--panel-2); border-color: var(--line-strong); color: var(--text); }
+  .btn.secondary:hover { background: var(--panel-3); }
+  .btn.ghost { background: transparent; border-color: var(--line); color: var(--text); }
+  .btn.ghost:hover { border-color: var(--line-strong); background: var(--panel-2); }
+  .btn.danger { background: transparent; border-color: rgba(251, 113, 133, .38); color: var(--red); }
+  .btn.danger:hover { background: var(--red-dim); }
+  .btn.small { min-height: 44px; padding: 0 14px; font-size: 13.5px; }
+
+  .checkout-grid { display: grid; grid-template-columns: minmax(0, 1fr) 296px; gap: 24px; flex: 1; align-items: start; }
+  .employee-band { display: flex; align-items: center; gap: 14px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+  .employee-band .band-main { min-width: 0; flex: 1; }
+  .name-lg { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
+  .band-tag { flex: none; }
+
+  .items-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .items-table th { text-align: left; font-size: 11.5px; font-weight: 650; color: var(--muted); letter-spacing: .02em; padding: 12px 8px 8px 0; border-bottom: 1px solid var(--line); }
+  .items-table th:last-child, .items-table td:last-child { padding-right: 0; }
+  .items-table td { padding: 13px 8px 13px 0; border-bottom: 1px solid var(--line); vertical-align: top; font-size: 14px; overflow-wrap: anywhere; }
+  .items-table .item-name { font-weight: 600; font-size: 15px; }
+  .items-table .item-sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .items-table th:nth-child(1) { width: 44%; }
+  .items-table th:nth-child(2) { width: 16%; }
+  .items-table th:nth-child(3) { width: 26%; }
+  .items-table th:nth-child(4) { width: 14%; }
+  .items-table .right { text-align: right; }
+
+  .summary-panel { border-left: 1px solid var(--line); padding-left: 22px; display: flex; flex-direction: column; gap: 16px; }
+  .summary-rows { display: flex; flex-direction: column; gap: 9px; }
+  .summary-row { display: flex; justify-content: space-between; gap: 12px; font-size: 13.5px; padding-bottom: 9px; border-bottom: 1px solid var(--line); }
+  .summary-row span:first-child { color: var(--muted); }
+  .summary-row span:last-child { text-align: right; font-weight: 600; }
+
+  .action-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-top: 16px; border-top: 1px solid var(--line); margin-top: auto; }
+  .action-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+  .action-note { font-size: 12.5px; color: var(--muted); }
+
+  /* Biometria */
+  .bio-layout { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 24px; flex: 1; min-height: 0; }
+  .bio-info { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .bio-kicker { font-size: 12px; font-weight: 700; color: var(--green); letter-spacing: .02em; margin-bottom: 5px; }
+  .bio-info .screen-title { font-size: 25px; }
+  .receive-box { border-top: 1px solid var(--line); padding-top: 13px; }
+  .receive-list { margin-top: 8px; }
+  .receive-list li { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .receive-list li span:last-child { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+  .instruction { display: flex; gap: 10px; align-items: flex-start; color: var(--muted); font-size: 13px; line-height: 1.5; }
+  .instruction-mark { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line-strong); display: grid; place-items: center; color: var(--green); font-size: 12px; font-family: var(--mono); flex: none; margin-top: 1px; }
+  .instruction-mark svg { width: 13px; height: 13px; }
+
+  .bio-stage { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; }
+  .camera-view {
+    position: relative; flex: 1; min-height: 318px; border: 1px solid var(--line-strong); border-radius: var(--radius);
+    background: #07121f; overflow: hidden; display: grid; place-items: center;
+  }
+  .camera-view.success { border-color: rgba(141, 255, 77, .55); }
+  .camera-view.error { border-color: rgba(251, 113, 133, .55); }
+  .camera-view.warn { border-color: rgba(251, 191, 36, .55); }
+  .camera-top { position: absolute; top: 12px; left: 14px; right: 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 11.5px; color: var(--muted); z-index: 2; }
+  .camera-top .live { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-weight: 600; }
+  .camera-bottom { position: absolute; bottom: 11px; left: 14px; right: 14px; display: flex; justify-content: space-between; gap: 10px; font-size: 11px; color: var(--muted-2); z-index: 2; }
+  .camera-corner { position: absolute; width: 24px; height: 24px; border: 2px solid var(--green); opacity: .75; z-index: 1; }
+  .camera-corner.tl { top: 38px; left: 18px; border-right: 0; border-bottom: 0; }
+  .camera-corner.tr { top: 38px; right: 18px; border-left: 0; border-bottom: 0; }
+  .camera-corner.bl { bottom: 38px; left: 18px; border-right: 0; border-top: 0; }
+  .camera-corner.br { bottom: 38px; right: 18px; border-left: 0; border-top: 0; }
+  .camera-view.error .camera-corner { border-color: var(--red); }
+  .camera-view.warn .camera-corner { border-color: var(--amber); }
+  .camera-subject { width: 190px; max-width: 46%; display: grid; place-items: center; opacity: .92; }
+  .camera-subject svg { width: 100%; height: auto; display: block; }
+  .scan-line {
+    position: absolute; left: 12%; right: 12%; top: 18%; height: 2px; z-index: 1;
+    background: var(--green); box-shadow: 0 0 16px rgba(141, 255, 77, .55);
+    animation: scan 1.9s cubic-bezier(.45, 0, .55, 1) infinite alternate;
+  }
+  @keyframes scan {
+    from { transform: translateY(-34px); opacity: .25; }
+    35% { opacity: 1; }
+    to { transform: translateY(190px); opacity: .25; }
+  }
+  .bio-feedback { border-top: 1px solid var(--line); padding-top: 13px; display: flex; gap: 13px; align-items: flex-start; flex-wrap: wrap; }
+  .bio-feedback > div:first-child { min-width: 0; flex: 1 1 260px; }
+  .bio-feedback h3 { font-size: 16px; font-weight: 700; margin-bottom: 3px; }
+  .bio-feedback p { color: var(--muted); font-size: 13px; line-height: 1.5; max-width: 58ch; }
+  .status-icon { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; flex: none; border: 1px solid var(--line-strong); color: var(--muted); }
+  .status-icon.success { background: var(--green-dim); border-color: rgba(141, 255, 77, .4); color: var(--green); }
+  .status-icon.error { background: var(--red-dim); border-color: rgba(251, 113, 133, .4); color: var(--red); }
+  .status-icon.warn { background: rgba(251, 191, 36, .1); border-color: rgba(251, 191, 36, .4); color: var(--amber); }
+  .status-icon svg { width: 18px; height: 18px; }
+  .scan-spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--green); animation: spin .9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .bio-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .metrics { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 6px; }
+  .metric { font-size: 12.5px; color: var(--muted); }
+  .metric strong { display: block; color: var(--text); font-family: var(--mono); font-size: 13px; font-weight: 600; margin-top: 1px; }
+
+  /* Comprovante */
+  .receipt-layout { max-width: 850px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+  .receipt-head { display: flex; align-items: flex-start; gap: 15px; }
+  .check-badge { width: 54px; height: 54px; border-radius: 50%; flex: none; background: var(--green-dim); border: 1px solid rgba(141, 255, 77, .45);
+    display: grid; place-items: center; color: var(--green); }
+  .check-badge svg { width: 26px; height: 26px; }
+  .receipt-grid { display: grid; grid-template-columns: minmax(0, 1fr) 292px; gap: 24px; align-items: start; }
+  .evidence-box { border-left: 1px solid var(--line); padding-left: 22px; display: flex; flex-direction: column; gap: 12px; }
+  .evidence-list { display: flex; flex-direction: column; gap: 10px; }
+  .evidence-list div { display: flex; flex-direction: column; gap: 2px; }
+  .evidence-list dt { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+  .evidence-list dd { font-size: 13.5px; color: var(--text); overflow-wrap: anywhere; }
+  .receipt-note { border-top: 1px solid var(--line); padding-top: 13px; color: var(--muted); font-size: 12.5px; line-height: 1.55; }
+
+  /* Admin: cadastro biométrico */
+  .admin-surface { width: 100%; max-width: 1080px; margin: 0 auto; background: var(--panel); border: 1px solid var(--line-strong);
+    border-radius: 18px; padding: 24px 26px; display: flex; flex-direction: column; gap: 20px; }
+  .admin-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+  .admin-head h2 { font-size: 23px; font-weight: 700; letter-spacing: -.01em; }
+  .admin-head p { color: var(--muted); font-size: 14px; margin-top: 4px; max-width: 65ch; }
+  .admin-grid { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 26px; align-items: start; }
+  .bio-list { border-right: 1px solid var(--line); padding-right: 20px; display: flex; flex-direction: column; gap: 4px; }
+  .bio-list .rail-title { margin-bottom: 8px; }
+  .bio-person-btn {
+    display: flex; align-items: center; gap: 10px; width: 100%; min-height: 54px; padding: 8px 10px;
+    background: transparent; border: 1px solid transparent; border-radius: 10px; text-align: left;
+    transition: background .16s ease, border-color .16s ease;
+  }
+  .bio-person-btn:hover { background: var(--panel-2); }
+  .bio-person-btn[aria-pressed="true"] { background: var(--panel-2); border-color: var(--line-strong); }
+  .bio-person-btn .avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--panel-3); border: 1px solid var(--line-strong);
+    color: var(--green); display: grid; place-items: center; font-weight: 700; font-size: 11.5px; flex: none; }
+  .bio-person-text { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .bio-person-text strong { font-size: 13.5px; font-weight: 650; }
+  .bio-person-text span { font-size: 11.5px; color: var(--muted); }
+  .bio-detail { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+  .detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+  .detail-head h2 { font-size: 21px; font-weight: 700; }
+  .section-block { border-top: 1px solid var(--line); padding-top: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .section-title { font-size: 13px; font-weight: 700; color: var(--text); }
+  .kv-grid { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 7px 16px; font-size: 13.5px; }
+  .kv-grid dt { color: var(--muted); }
+  .kv-grid dd { color: var(--text); overflow-wrap: anywhere; }
+  .capture-row { display: flex; gap: 12px; flex-wrap: wrap; }
+  .capture { width: 118px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); padding: 10px; display: flex; flex-direction: column; gap: 6px; align-items: center; }
+  .capture svg { width: 66px; height: 76px; }
+  .capture span { font-size: 11.5px; color: var(--muted); text-align: center; }
+  .quality { display: flex; flex-direction: column; gap: 5px; max-width: 320px; font-size: 12.5px; color: var(--muted); }
+  .quality-track { height: 6px; border-radius: 3px; background: var(--panel-3); overflow: hidden; }
+  .quality-track span { display: block; height: 100%; background: var(--green); border-radius: 3px; }
+  .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+  .setting-row:last-child { border-bottom: 0; }
+  .setting-copy { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .setting-copy strong { font-size: 13.5px; font-weight: 600; }
+  .setting-copy span { font-size: 12px; color: var(--muted); }
+  .setting-control { flex: none; display: flex; align-items: center; gap: 10px; font-size: 13px; font-family: var(--mono); color: var(--green); }
+  input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--green); cursor: pointer; }
+  input[type="range"] { width: 150px; accent-color: var(--green); cursor: pointer; }
+  .admin-actions { display: flex; gap: 10px; flex-wrap: wrap; padding-top: 16px; border-top: 1px solid var(--line); }
+  .status-note { font-size: 12.5px; color: var(--green); min-height: 18px; display: block; }
+
+  .device-meta { text-align: center; color: var(--muted-2); font-size: 12px; margin-top: 10px; }
+  .demo-strip { max-width: 1080px; margin: 14px auto 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 12px; border-top: 1px dashed var(--line); }
+  .demo-label { font-size: 11.5px; font-weight: 700; color: var(--muted-2); margin-right: 4px; }
+  .demo-strip .btn { min-height: 44px; padding: 0 12px; font-size: 13px; background: var(--panel); border-color: var(--line); color: var(--muted); }
+  .demo-strip .btn:hover { background: var(--panel-2); color: var(--text); border-color: var(--line-strong); }
+  .proto-foot { max-width: 1080px; margin: 16px auto 0; color: var(--muted-2); font-size: 11.5px; line-height: 1.5; text-align: center; }
+
+  /* Modal fallback */
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(3, 8, 15, .78); display: grid; place-items: center; padding: 20px; z-index: 50; }
+  .modal-backdrop[hidden] { display: none; }
+  .modal { width: 100%; max-width: 500px; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 16px;
+    box-shadow: 0 18px 36px rgba(0, 0, 0, .6); padding: 22px; display: flex; flex-direction: column; gap: 16px; max-height: calc(100vh - 40px); overflow: auto; }
+  .modal h2 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
+  .modal-desc { color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+  .field-group { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+  .field-group legend { font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 2px; padding: 0; }
+  .choice { display: flex; gap: 10px; align-items: flex-start; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); cursor: pointer; }
+  .choice:hover { border-color: var(--line-strong); }
+  .choice input { margin-top: 2px; width: 18px; height: 18px; accent-color: var(--green); flex: none; }
+  .choice-text { display: flex; flex-direction: column; gap: 2px; }
+  .choice-text strong { font-size: 13.5px; font-weight: 650; }
+  .choice-text small { color: var(--muted); font-size: 12px; }
+  .field-stack { display: flex; flex-direction: column; gap: 11px; }
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field span { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+  .field input, .field textarea {
+    width: 100%; min-height: 46px; background: var(--panel-2); border: 1px solid var(--line-strong);
+    border-radius: 9px; padding: 10px 12px; color: var(--text); font-size: 14px;
+  }
+  .field textarea { min-height: 74px; resize: vertical; }
+  .field input::placeholder, .field textarea::placeholder { color: var(--muted-2); }
+  .form-error { color: var(--red); font-size: 13px; background: var(--red-dim); border: 1px solid rgba(251, 113, 133, .35); border-radius: 8px; padding: 9px 11px; }
+  .form-error[hidden] { display: none; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; padding-top: 4px; }
+
+  @media (max-width: 900px) {
+    body { padding: 16px 12px 26px; }
+    .tablet { min-height: auto; border-radius: 14px; }
+    .station-bar { padding: 11px 14px; }
+    .screen { padding: 18px 14px 18px; }
+    .screen-title { font-size: 22px; }
+    .queue-layout, .checkout-grid, .bio-layout, .receipt-grid, .admin-grid { grid-template-columns: 1fr; gap: 18px; }
+    .station-rail, .summary-panel, .evidence-box, .bio-list { border-left: 0; border-right: 0; border-top: 1px solid var(--line); padding-left: 0; padding-right: 0; padding-top: 16px; }
+    .queue-row { grid-template-columns: 40px minmax(0, 1fr); }
+    .queue-action { grid-column: 1 / -1; justify-content: stretch; }
+    .queue-action .btn { width: 100%; }
+    .avatar-lg { width: 40px; height: 40px; }
+    .camera-view { min-height: 280px; }
+    .admin-surface { padding: 18px 14px; border-radius: 14px; }
+    .kv-grid { grid-template-columns: 1fr; gap: 2px 0; }
+    .kv-grid dd { margin-bottom: 9px; }
+    .action-bar { align-items: stretch; }
+    .action-right { width: 100%; }
+    .action-right .btn { flex: 1 1 180px; }
+    .proto-tabs { width: 100%; }
+    .proto-tabs button { flex: 1; padding: 0 10px; white-space: normal; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+    .scan-line { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="appRoot" class="app-root">
+  <header class="proto-top">
+    <div class="proto-brand">
+      <div class="proto-mark" aria-hidden="true">N</div>
+      <div>
+        <h1>NewWebEpi</h1>
+        <p>Protótipo · Entrega de EPI com confirmação facial</p>
+      </div>
+    </div>
+    <div class="proto-tabs" role="tablist" aria-label="Telas do protótipo">
+      <button type="button" role="tab" id="tab-entrega" data-tab="entrega" aria-controls="panel-entrega" aria-selected="true">Ponto de entrega</button>
+      <button type="button" role="tab" id="tab-cadastro" data-tab="cadastro" aria-controls="panel-cadastro" aria-selected="false" tabindex="-1">Cadastro biométrico</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="panel-entrega" class="tab-panel" role="tabpanel" aria-labelledby="tab-entrega" data-tab="entrega">
+      <div class="tablet">
+        <div class="station-bar">
+          <div class="station-brand">
+            <div class="station-mark" aria-hidden="true">EPI</div>
+            <div>
+              <div class="station-name">Ponto de entrega · Portaria 01</div>
+              <div class="station-sub">Almoxarifado Central · Tablet 10"</div>
+            </div>
+          </div>
+          <div class="operator">
+            <span class="online"><span class="dot green"></span>Online</span>
+            <span class="avatar" aria-hidden="true">AS</span>
+            <div>
+              <div class="operator-name">Ana Souza</div>
+              <div class="operator-role">Operadora responsável</div>
+            </div>
+          </div>
+        </div>
+        <div id="screenBody"></div>
+      </div>
+      <div class="device-meta">PWA em tela cheia no tablet · câmera frontal · bloqueio por estação e sessão do operador</div>
+      <div class="demo-strip" role="group" aria-label="Controles de simulação do protótipo">
+        <span class="demo-label">Simulação</span>
+        <button type="button" class="btn" data-demo="success">Rosto reconhecido</button>
+        <button type="button" class="btn" data-demo="liveness">Falha de vivacidade</button>
+        <button type="button" class="btn" data-demo="noenroll">Sem cadastro</button>
+        <button type="button" class="btn" data-demo="fallback">Outras formas</button>
+        <button type="button" class="btn" data-demo="reset">Reiniciar</button>
+      </div>
+    </section>
+
+    <section id="panel-cadastro" class="tab-panel" role="tabpanel" aria-labelledby="tab-cadastro" data-tab="cadastro" hidden>
+      <div class="admin-surface">
+        <div class="admin-head">
+          <div>
+            <h2>Biometria facial</h2>
+            <p>Cadastro de referência, consentimento e parâmetros usados na confirmação de recebimento de EPI.</p>
+          </div>
+          <span class="tag neutral">Configuração da empresa</span>
+        </div>
+        <div id="adminContent"></div>
+      </div>
+      <div class="proto-foot">Protótipo de interface com dados fictícios. Nenhuma imagem é capturada, enviada ou armazenada nesta página.</div>
+    </section>
+  </main>
+
+  <div class="proto-foot" id="footEntrega">Protótipo de interface com dados fictícios. Nenhuma imagem é capturada, enviada ou armazenada nesta página.</div>
+  <div id="liveStatus" class="sr-only" role="status" aria-live="polite"></div>
+</div>
+
+<div class="modal-backdrop" id="fallbackModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="fallbackTitle" aria-describedby="fallbackDesc" tabindex="-1">
+    <div>
+      <h2 id="fallbackTitle">Confirmar sem biometria</h2>
+      <p class="modal-desc" id="fallbackDesc">A identidade de <strong id="fallbackName"></strong> será confirmada por outro método. O registro e o motivo ficam na auditoria da entrega.</p>
+    </div>
+    <form id="fallbackForm" novalidate>
+      <fieldset class="field-group">
+        <legend>Método de confirmação</legend>
+        <label class="choice">
+          <input type="radio" name="metodo" value="senha" checked>
+          <span class="choice-text"><strong>Senha do dispositivo</strong><small>Usa a senha já cadastrada no perfil do funcionário.</small></span>
+        </label>
+        <label class="choice">
+          <input type="radio" name="metodo" value="supervisor">
+          <span class="choice-text"><strong>Autorização do supervisor</strong><small>Exige nome do supervisor e motivo da exceção.</small></span>
+        </label>
+      </fieldset>
+      <div class="field-group" style="margin-top:12px">
+        <div id="senhaFields" class="field-stack">
+          <label class="field"><span>Senha do dispositivo</span><input type="password" id="senhaDispositivo" autocomplete="off" inputmode="numeric" placeholder="Digite a senha do funcionário"></label>
+        </div>
+        <div id="supervisorFields" class="field-stack" hidden>
+          <label class="field"><span>Nome do supervisor</span><input type="text" id="nomeSupervisor" autocomplete="off" placeholder="Ex.: Roberta Lima"></label>
+          <label class="field"><span>Motivo</span><textarea id="motivoSupervisor" rows="2" placeholder="Ex.: funcionário com lesão temporária no rosto"></textarea></label>
+        </div>
+      </div>
+      <p class="form-error" id="fallbackError" role="alert" hidden></p>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" id="fallbackCancel">Cancelar</button>
+        <button type="submit" class="btn primary">Registrar confirmação</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  const EMPLOYEES = {
+    carlos: {
+      id: "carlos", nome: "Carlos Eduardo", primeiro: "Carlos", matricula: "1003",
+      setor: "Manutenção", funcao: "Mecânico de Manutenção", iniciais: "CE",
+      enrolled: true, consent: true, consentDate: "12/12/2026", quality: 92, solicitacao: "14:17",
+      itens: [
+        { produto: "Botina de Segurança", tamanho: "42", ca: "CA 42.318", qtd: 1 },
+        { produto: "Protetor Auricular Plug", tamanho: "Único", ca: "CA 38.902", qtd: 1 }
+      ]
+    },
+    mariana: {
+      id: "mariana", nome: "Mariana Alves", primeiro: "Mariana", matricula: "1005",
+      setor: "Produção", funcao: "Auxiliar de Produção", iniciais: "MA",
+      enrolled: false, consent: false, consentDate: "", quality: 0, solicitacao: "14:21",
+      itens: [
+        { produto: "Luva de Vaqueta", tamanho: "M", ca: "CA 31.420", qtd: 1 },
+        { produto: "Máscara Respiratória PFF2", tamanho: "Único", ca: "CA 39.214", qtd: 2 }
+      ]
+    },
+    joao: {
+      id: "joao", nome: "João Pedro", primeiro: "João", matricula: "1001",
+      setor: "Produção", funcao: "Operador de Máquina", iniciais: "JP",
+      enrolled: true, consent: true, consentDate: "12/12/2026", quality: 95, solicitacao: "14:24",
+      itens: [
+        { produto: "Máscara Respiratória PFF2", tamanho: "Único", ca: "CA 39.214", qtd: 1 },
+        { produto: "Óculos de Proteção", tamanho: "Único", ca: "CA 22.130", qtd: 1 }
+      ]
+    }
+  };
+
+  const state = {
+    tab: "entrega",
+    screen: "queue",
+    selectedId: null,
+    bioStatus: "idle",
+    result: null,
+    completed: new Map(),
+    adminSelected: "carlos",
+    settings: { threshold: 85, liveness: true, fallback: true, requireAll: true },
+    adminMessage: "",
+    lastFocus: null
+  };
+  let scanTimer = null;
+  const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const icons = {
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
+    alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.7 2.6 17a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 3.7a2 2 0 0 0-3.4 0Z"/></svg>',
+    face: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2"/><path d="M16 4h2a2 2 0 0 1 2 2v2"/><path d="M20 16v2a2 2 0 0 1-2 2h-2"/><path d="M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M8 10h.01"/><path d="M16 10h.01"/><path d="M9 15c.8.7 1.8 1 3 1s2.2-.3 3-1"/></svg>',
+    info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></svg>'
+  };
+
+  function esc(value) {
+    return String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+  function totalItems(emp) { return emp.itens.reduce((sum, item) => sum + item.qtd, 0); }
+  function nowParts() {
+    const d = new Date();
+    return {
+      data: d.toLocaleDateString("pt-BR"),
+      hora: d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
+    };
+  }
+  function announce(message) {
+    const el = document.getElementById("liveStatus");
+    el.textContent = "";
+    window.setTimeout(() => { el.textContent = message; }, 20);
+  }
+  function focusTitle() {
+    window.setTimeout(() => {
+      const el = document.querySelector("#screenBody .screen-title, #adminContent .screen-title");
+      if (el) el.focus({ preventScroll: true });
+    }, 30);
+  }
+  function stepNumber(n) { return n === 1 || n === 2 || n === 3 ? n : 1; }
+  function stepper(active) {
+    const steps = ["Conferência", "Identidade facial", "Comprovante"];
+    return steps.map((label, index) => {
+      const n = index + 1;
+      const cls = n < active ? "done" : n === active ? "current" : "";
+      const mark = n < active ? icons.check : String(n);
+      return `<div class="step ${cls}" ${n === active ? 'aria-current="step"' : ""}><span class="step-num" aria-hidden="true">${mark}</span><span>${label}</span></div>${n < steps.length ? '<span class="step-line" aria-hidden="true"></span>' : ""}`;
+    }).join("");
+  }
+  function silhouette(className) {
+    return `<svg class="${className || ""}" viewBox="0 0 240 280" aria-hidden="true">
+      <path d="M120 28c-37 0-63 29-63 70 0 43 26 81 63 81s63-38 63-81c0-41-26-70-63-70Z" fill="#1a3852"/>
+      <path d="M39 280c3-46 34-70 81-70s78 24 81 70Z" fill="#173249"/>
+      <path d="M76 99c7-22 25-35 44-35s37 13 44 35" fill="none" stroke="#224664" stroke-width="7" stroke-linecap="round"/>
+    </svg>`;
+  }
+  function getSelected() { return state.selectedId ? EMPLOYEES[state.selectedId] : null; }
+
+  function renderTablet() {
+    const body = document.getElementById("screenBody");
+    if (state.screen === "queue") body.innerHTML = renderQueue();
+    else if (state.screen === "conferencia") body.innerHTML = renderConferencia();
+    else if (state.screen === "biometria") body.innerHTML = renderBiometria();
+    else if (state.screen === "comprovante") body.innerHTML = renderComprovante();
+    if (state.screen === "biometria" && state.bioStatus === "scanning") startScan();
+  }
+
+  function renderQueue() {
+    const all = Object.values(EMPLOYEES);
+    const pending = all.filter(e => !state.completed.has(e.id));
+    if (all.every(e => state.completed.has(e.id))) {
+      return `<div class="screen">
+        <div class="stepper">${stepper(0)}</div>
+        <div class="empty-state">
+          <span class="status-icon success">${icons.check}</span>
+          <h2 class="screen-title" tabindex="-1">Nenhuma entrega pendente</h2>
+          <p>As ${all.length} entregas deste posto foram confirmadas. Novas solicitações aparecem aqui assim que forem preparadas no sistema.</p>
+          <button type="button" class="btn secondary" data-action="reset-demo">Reiniciar demonstração</button>
+        </div>
+      </div>`;
+    }
+    const rows = all.map(emp => {
+      const done = state.completed.get(emp.id);
+      const items = emp.itens.map(i => `${i.produto} (${i.tamanho})`).join(" + ");
+      const tags = [
+        emp.enrolled ? "" : '<span class="tag warn">Biometria pendente</span>',
+        done ? `<span class="tag ok">${esc(done.method)} · ${esc(done.hora)}</span>` : `<span class="tag neutral">Solicitada às ${esc(emp.solicitacao)}</span>`
+      ].join("");
+      const action = done
+        ? '<span class="done-label">Concluída</span>'
+        : `<button type="button" class="btn primary" data-action="start" data-emp="${esc(emp.id)}">Iniciar entrega</button>`;
+      return `<li class="queue-row ${done ? "is-done" : ""}">
+        <span class="avatar-lg" aria-hidden="true">${esc(emp.iniciais)}</span>
+        <div class="queue-main">
+          <div class="queue-title"><span class="name">${esc(emp.nome)}</span><span class="mono">${esc(emp.matricula)}</span></div>
+          <div class="meta">${esc(emp.setor)} · ${esc(emp.funcao)}</div>
+          <div class="items-line">${esc(items)}</div>
+          <div class="row-tags">${tags}</div>
+        </div>
+        <div class="queue-action">${action}</div>
+      </li>`;
+    }).join("");
+    return `<div class="screen">
+      <div class="screen-head">
+        <div>
+          <h2 class="screen-title" tabindex="-1">Entregas pendentes</h2>
+          <p class="screen-lead">Selecione o funcionário, confira os EPIs e só confirme a entrega após a validação da identidade.</p>
+        </div>
+        <span class="tag ok">${pending.length} ${pending.length === 1 ? "aguardando" : "aguardando"}</span>
+      </div>
+      <div class="queue-layout">
+        <section aria-label="Fila de entregas">
+          <ul class="queue-list">${rows}</ul>
+        </section>
+        <aside class="station-rail" aria-label="Informações do posto">
+          <div>
+            <div class="rail-title">Posto de entrega</div>
+            <div class="rail-value">Tablet Portaria 01</div>
+            <div class="meta">Almoxarifado Central</div>
+          </div>
+          <div class="rail-list">
+            <div class="rail-row"><span class="dot green"></span>Câmera frontal pronta</div>
+            <div class="rail-row"><span class="dot green"></span>Conectado ao Wi-Fi corporativo</div>
+            <div class="rail-row"><span class="dot amber"></span>${all.filter(e => !e.enrolled).length} funcionário sem biometria ativa</div>
+          </div>
+          <p class="rail-note">O operador confere os itens. A retirada só é registrada depois que o funcionário confirma a identidade no tablet.</p>
+          <div class="rail-foot">Sessão de Ana Souza · expira em 22 min</div>
+        </aside>
+      </div>
+    </div>`;
+  }
+
+  function renderConferencia() {
+    const emp = getSelected();
+    if (!emp) return renderQueue();
+    const rows = emp.itens.map(item => `<tr>
+      <td><div class="item-name">${esc(item.produto)}</div></td>
+      <td>${esc(item.tamanho)}</td>
+      <td class="mono">${esc(item.ca)}</td>
+      <td class="right mono">${item.qtd}</td>
+    </tr>`).join("");
+    return `<div class="screen">
+      <div class="stepper" aria-label="Etapas da entrega">${stepper(1)}</div>
+      <div class="screen-head">
+        <div>
+          <h2 class="screen-title" tabindex="-1">Conferência da entrega</h2>
+          <p class="screen-lead">Confira o funcionário e os EPIs antes de chamá-lo para confirmar a identidade.</p>
+        </div>
+      </div>
+      <div class="checkout-grid">
+        <section aria-label="Funcionário e itens">
+          <div class="employee-band">
+            <span class="avatar-lg" aria-hidden="true">${esc(emp.iniciais)}</span>
+            <div class="band-main">
+              <div class="name-lg">${esc(emp.nome)}</div>
+              <div class="meta">${esc(emp.matricula)} · ${esc(emp.setor)} · ${esc(emp.funcao)}</div>
+            </div>
+            <span class="band-tag tag ${emp.enrolled ? "ok" : "warn"}">${emp.enrolled ? "Biometria ativa" : "Sem biometria"}</span>
+          </div>
+          <table class="items-table">
+            <thead><tr><th scope="col">EPI</th><th scope="col">Tamanho</th><th scope="col">Certificado</th><th scope="col" class="right">Qtd</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </section>
+        <aside class="summary-panel" aria-label="Resumo da entrega">
+          <div class="rail-title">Resumo</div>
+          <div class="summary-rows">
+            <div class="summary-row"><span>Itens</span><span>${emp.itens.length}</span></div>
+            <div class="summary-row"><span>Quantidade total</span><span>${totalItems(emp)}</span></div>
+            <div class="summary-row"><span>Armazém</span><span>Portaria Central</span></div>
+            <div class="summary-row"><span>Operadora</span><span>Ana Souza</span></div>
+            <div class="summary-row"><span>Confirmação</span><span>Biometria facial</span></div>
+          </div>
+          <p class="rail-note">Ao chamar o funcionário, o tablet abre a câmera frontal e só libera a confirmação após a comparação facial.</p>
+        </aside>
+      </div>
+      <div class="action-bar">
+        <button type="button" class="btn ghost" data-action="back-queue">Voltar</button>
+        <div class="action-right">
+          <button type="button" class="btn primary" data-action="go-biometria">Chamar ${esc(emp.primeiro)} para confirmar</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function renderBiometria() {
+    const emp = getSelected();
+    if (!emp) return renderQueue();
+    const total = totalItems(emp);
+    const list = emp.itens.map(i => `<li><span>${esc(i.produto)}</span><span>${esc(i.tamanho)} · ${i.qtd}x</span></li>`).join("");
+    const cameraClass = state.bioStatus === "success" ? "success" : state.bioStatus === "liveness" || state.bioStatus === "noenroll" ? "error" : "";
+    return `<div class="screen">
+      <div class="stepper" aria-label="Etapas da entrega">${stepper(2)}</div>
+      <div class="bio-layout">
+        <section class="bio-info" aria-label="Dados da entrega">
+          <div>
+            <div class="bio-kicker">Confirmação de identidade</div>
+            <h2 class="screen-title" tabindex="-1">${esc(emp.primeiro)}, olhe para a câmera</h2>
+            <p class="meta" style="margin-top:5px">${esc(emp.nome)} · ${esc(emp.matricula)} · ${esc(emp.setor)}</p>
+          </div>
+          <div class="receive-box">
+            <div class="rail-title">Você vai receber</div>
+            <ul class="receive-list">${list}</ul>
+          </div>
+          <div class="instruction">
+            <span class="instruction-mark" aria-hidden="true">${icons.info}</span>
+            <span>Mantenha o rosto centralizado e fique parado por cerca de dois segundos. Bonés, óculos escuros e reflexos podem dificultar a leitura.</span>
+          </div>
+        </section>
+        <section class="bio-stage" aria-label="Câmera frontal">
+          <div class="camera-view ${cameraClass}">
+            <div class="camera-top">
+              <span class="live"><span class="dot green"></span>Câmera ativa</span>
+              <span class="mono">frontal · 720p</span>
+            </div>
+            <span class="camera-corner tl" aria-hidden="true"></span>
+            <span class="camera-corner tr" aria-hidden="true"></span>
+            <span class="camera-corner bl" aria-hidden="true"></span>
+            <span class="camera-corner br" aria-hidden="true"></span>
+            <div class="camera-subject">${silhouette("face-silhouette")}</div>
+            ${state.bioStatus === "scanning" ? '<span class="scan-line" aria-hidden="true"></span>' : ""}
+            <div class="camera-bottom">
+              <span>Pré-visualização local</span>
+              <span>Imagem não armazenada</span>
+            </div>
+          </div>
+          ${renderBioFeedback(emp, total)}
+        </section>
+      </div>
+      <div class="action-bar">
+        <button type="button" class="btn ghost" data-action="back-queue">Cancelar entrega</button>
+        <span class="action-note">Etapa 2 de 3 · confirmação vinculada à retirada</span>
+      </div>
+    </div>`;
+  }
+
+  function renderBioFeedback(emp, total) {
+    if (state.bioStatus === "success") {
+      return `<div class="bio-feedback" aria-live="polite">
+        <span class="status-icon success">${icons.check}</span>
+        <div>
+          <h3>Identidade confirmada</h3>
+          <p>${esc(emp.nome)} conferiu o rosto e aceitou receber os itens abaixo.</p>
+          <div class="metrics">
+            <span class="metric"><strong>96%</strong>similaridade</span>
+            <span class="metric"><strong>Aprovada</strong>vivacidade</span>
+            <span class="metric"><strong>${esc(emp.matricula)}</strong>cadastro</span>
+          </div>
+        </div>
+        <div class="bio-actions">
+          <button type="button" class="btn primary" data-action="confirm-delivery">Confirmar entrega de ${total} ${total === 1 ? "EPI" : "EPIs"}</button>
+        </div>
+      </div>`;
+    }
+    if (state.bioStatus === "liveness") {
+      return `<div class="bio-feedback" aria-live="polite">
+        <span class="status-icon error">${icons.alert}</span>
+        <div>
+          <h3>Não foi possível confirmar a identidade</h3>
+          <p>A vivacidade não foi aprovada. Peça para o funcionário retirar boné, óculos escuros ou objetos que bloqueiem o rosto e tente novamente.</p>
+          <div class="bio-actions">
+            <button type="button" class="btn primary small" data-action="retry-scan">Tentar novamente</button>
+            <button type="button" class="btn ghost small" data-action="open-fallback">Outras formas de confirmação</button>
+          </div>
+        </div>
+      </div>`;
+    }
+    if (state.bioStatus === "noenroll") {
+      return `<div class="bio-feedback" aria-live="polite">
+        <span class="status-icon warn">${icons.alert}</span>
+        <div>
+          <h3>Biometria não cadastrada</h3>
+          <p>${esc(emp.nome)} não possui cadastro facial ativo neste posto. Use a senha do dispositivo ou chame um supervisor para confirmar a entrega.</p>
+          <div class="bio-actions">
+            <button type="button" class="btn primary small" data-action="open-fallback">Usar outra forma de confirmação</button>
+            <button type="button" class="btn ghost small" data-action="back-queue">Voltar à fila</button>
+          </div>
+        </div>
+      </div>`;
+    }
+    return `<div class="bio-feedback" aria-live="polite">
+      <span class="status-icon"><span class="scan-spinner" aria-hidden="true"></span></span>
+      <div>
+        <h3>Verificando identidade</h3>
+        <p>Validando vivacidade e comparando o rosto com o cadastro de ${esc(emp.nome)}. Fique parado por um instante.</p>
+      </div>
+    </div>`;
+  }
+
+  function renderComprovante() {
+    const emp = getSelected();
+    if (!emp) return renderQueue();
+    const done = state.completed.get(emp.id) || { ...nowParts(), method: "Biometria facial", detail: "Similaridade 96% · vivacidade aprovada" };
+    const rows = emp.itens.map(item => `<tr>
+      <td><div class="item-name">${esc(item.produto)}</div><div class="item-sub">${esc(item.ca)}</div></td>
+      <td>${esc(item.tamanho)}</td>
+      <td class="right mono">${item.qtd}</td>
+    </tr>`).join("");
+    return `<div class="screen">
+      <div class="stepper" aria-label="Etapas da entrega">${stepper(3)}</div>
+      <div class="receipt-layout">
+        <div class="receipt-head">
+          <span class="check-badge">${icons.check}</span>
+          <div>
+            <h2 class="screen-title" tabindex="-1">Entrega confirmada</h2>
+            <p class="screen-lead">${esc(emp.nome)} recebeu ${totalItems(emp)} ${totalItems(emp) === 1 ? "EPI" : "EPIs"} às ${esc(done.hora)}. O comprovante já está vinculado à retirada.</p>
+          </div>
+        </div>
+        <div class="receipt-grid">
+          <section aria-label="Itens entregues">
+            <table class="items-table">
+              <thead><tr><th scope="col">EPI</th><th scope="col">Tamanho</th><th scope="col" class="right">Qtd</th></tr></thead>
+              <tbody>${rows}</tbody>
+            </table>
+            <p class="receipt-note">A retirada entra no histórico do funcionário e aparece na ficha de EPI e nos relatórios com a indicação de recebimento confirmado.</p>
+          </section>
+          <aside class="evidence-box" aria-label="Dados do comprovante">
+            <div class="rail-title">Comprovante de recebimento</div>
+            <dl class="evidence-list">
+              <div><dt>Funcionário</dt><dd>${esc(emp.nome)} · ${esc(emp.matricula)}</dd></div>
+              <div><dt>Data e hora</dt><dd>${esc(done.data)} · ${esc(done.hora)}</dd></div>
+              <div><dt>Método</dt><dd>${esc(done.method)}</dd></div>
+              <div><dt>Evidência</dt><dd>${esc(done.detail || "Registro de confirmação")}</dd></div>
+              <div><dt>Posto</dt><dd>Tablet Portaria 01</dd></div>
+              <div><dt>Operadora</dt><dd>Ana Souza</dd></div>
+              <div><dt>Código</dt><dd class="mono">RET-2026-0841</dd></div>
+            </dl>
+          </aside>
+        </div>
+        <div class="action-bar">
+          <button type="button" class="btn ghost" data-action="back-queue">Voltar à fila</button>
+          <div class="action-right">
+            <button type="button" class="btn primary" data-action="next-delivery">Iniciar próxima entrega</button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function startScan() {
+    clearTimeout(scanTimer);
+    const emp = getSelected();
+    if (!emp) return;
+    const delay = reduceMotion ? 450 : 2300;
+    scanTimer = window.setTimeout(() => {
+      if (state.screen !== "biometria" || state.bioStatus !== "scanning") return;
+      if (!emp.enrolled) {
+        state.bioStatus = "noenroll";
+        state.result = null;
+        announce(`${emp.nome} não possui biometria cadastrada.`);
+        renderTablet();
+        return;
+      }
+      state.bioStatus = "success";
+      state.result = { method: "Biometria facial", detail: "Similaridade 96% · vivacidade aprovada" };
+      announce(`Identidade de ${emp.nome} confirmada por biometria facial.`);
+      renderTablet();
+    }, delay);
+  }
+
+  function clearScan() { clearTimeout(scanTimer); scanTimer = null; }
+
+  function completeDelivery() {
+    const emp = getSelected();
+    if (!emp) return;
+    const parts = nowParts();
+    const result = state.result || { method: "Biometria facial", detail: "Similaridade 96% · vivacidade aprovada" };
+    state.completed.set(emp.id, { ...parts, method: result.method, detail: result.detail });
+    state.bioStatus = "idle";
+    state.screen = "comprovante";
+    renderTablet();
+    announce(`Entrega de ${emp.nome} confirmada via ${result.method}.`);
+    focusTitle();
+  }
+
+  function openFallback() {
+    const emp = getSelected();
+    if (!emp) return;
+    const modal = document.getElementById("fallbackModal");
+    state.lastFocus = document.activeElement;
+    document.getElementById("fallbackName").textContent = `${emp.nome} (${emp.matricula})`;
+    document.getElementById("fallbackForm").reset();
+    document.getElementById("senhaFields").hidden = false;
+    document.getElementById("supervisorFields").hidden = true;
+    document.getElementById("fallbackError").hidden = true;
+    document.getElementById("fallbackError").textContent = "";
+    modal.hidden = false;
+    document.getElementById("appRoot").inert = true;
+    const first = modal.querySelector('input[name="metodo"]:checked');
+    if (first) first.focus();
+  }
+
+  function closeFallback(restoreFocus = true) {
+    const modal = document.getElementById("fallbackModal");
+    modal.hidden = true;
+    document.getElementById("appRoot").inert = false;
+    if (restoreFocus && state.lastFocus && typeof state.lastFocus.focus === "function") state.lastFocus.focus({ preventScroll: true });
+  }
+
+  function handleTabletAction(action, target) {
+    if (action === "start") {
+      const id = target.dataset.emp;
+      if (!EMPLOYEES[id]) return;
+      state.selectedId = id;
+      state.result = null;
+      state.bioStatus = "idle";
+      state.screen = "conferencia";
+      renderTablet();
+      announce(`Conferência iniciada para ${EMPLOYEES[id].nome}.`);
+      focusTitle();
+      return;
+    }
+    if (action === "back-queue" || action === "cancel-biometria") {
+      clearScan();
+      state.screen = "queue";
+      state.selectedId = null;
+      state.bioStatus = "idle";
+      state.result = null;
+      renderTablet();
+      announce("Fila de entregas exibida.");
+      focusTitle();
+      return;
+    }
+    if (action === "go-biometria") {
+      state.screen = "biometria";
+      state.bioStatus = "scanning";
+      state.result = null;
+      renderTablet();
+      announce(`Aguardando confirmação facial de ${getSelected().nome}.`);
+      focusTitle();
+      return;
+    }
+    if (action === "retry-scan") {
+      state.bioStatus = "scanning";
+      state.result = null;
+      renderTablet();
+      announce("Nova tentativa de leitura facial iniciada.");
+      return;
+    }
+    if (action === "open-fallback") { openFallback(); return; }
+    if (action === "confirm-delivery") { completeDelivery(); return; }
+    if (action === "next-delivery") {
+      state.screen = "queue";
+      state.selectedId = null;
+      state.bioStatus = "idle";
+      state.result = null;
+      renderTablet();
+      announce("Fila de entregas atualizada.");
+      focusTitle();
+      return;
+    }
+    if (action === "reset-demo") {
+      resetDemo();
+    }
+  }
+
+  function resetDemo() {
+    clearScan();
+    state.screen = "queue";
+    state.selectedId = null;
+    state.bioStatus = "idle";
+    state.result = null;
+    state.completed.clear();
+    state.adminMessage = "";
+    renderTablet();
+    if (state.tab === "cadastro") renderAdmin();
+    announce("Demonstração reiniciada.");
+  }
+
+  function handleDemo(kind) {
+    if (kind === "reset") { resetDemo(); return; }
+    if (state.tab !== "entrega") switchTab("entrega", false);
+    clearScan();
+    if (kind === "success") {
+      state.selectedId = "carlos";
+      state.screen = "biometria";
+      state.bioStatus = "success";
+      state.result = { method: "Biometria facial", detail: "Similaridade 96% · vivacidade aprovada" };
+      renderTablet();
+      announce("Identidade confirmada por biometria facial.");
+      focusTitle();
+      return;
+    }
+    if (kind === "liveness") {
+      state.selectedId = "carlos";
+      state.screen = "biometria";
+      state.bioStatus = "liveness";
+      state.result = null;
+      renderTablet();
+      announce("Falha de vivacidade simulada.");
+      focusTitle();
+      return;
+    }
+    if (kind === "noenroll") {
+      state.selectedId = "mariana";
+      state.screen = "biometria";
+      state.bioStatus = "noenroll";
+      state.result = null;
+      renderTablet();
+      announce("Funcionário sem biometria cadastrada.");
+      focusTitle();
+      return;
+    }
+    if (kind === "fallback") {
+      state.selectedId = "carlos";
+      state.screen = "biometria";
+      state.bioStatus = "liveness";
+      state.result = null;
+      renderTablet();
+      openFallback();
+    }
+  }
+
+  function renderAdmin() {
+    const emp = EMPLOYEES[state.adminSelected];
+    const list = Object.values(EMPLOYEES).map(e => `<button type="button" class="bio-person-btn" data-admin-emp="${esc(e.id)}" aria-pressed="${e.id === state.adminSelected}">
+      <span class="avatar" aria-hidden="true">${esc(e.iniciais)}</span>
+      <span class="bio-person-text"><strong>${esc(e.nome)}</strong><span>${esc(e.matricula)} · ${e.enrolled ? "Biometria ativa" : "Pendente"}</span></span>
+    </button>`).join("");
+    const consent = emp.consent
+      ? `<dl class="kv-grid">
+          <dt>Termo aceito</dt><dd>${esc(emp.consentDate)} · versão 2.1</dd>
+          <dt>Finalidade</dt><dd>Confirmar recebimento de EPI</dd>
+          <dt>Armazenamento</dt><dd>Template protegido no servidor; imagem de referência com retenção de 24 meses.</dd>
+        </dl>`
+      : '<p class="muted" style="font-size:13.5px">Nenhum termo aceito. O cadastro facial só é liberado após o aceite do funcionário.</p>';
+    const captures = emp.enrolled
+      ? `<div class="capture-row">
+          <div class="capture">${silhouette("")}<span>Frontal</span></div>
+          <div class="capture">${silhouette("")}<span>Leve perfil esquerdo</span></div>
+          <div class="capture">${silhouette("")}<span>Leve perfil direito</span></div>
+        </div>
+        <div class="quality"><span>Qualidade do cadastro · ${emp.quality}/100</span><div class="quality-track" role="img" aria-label="Qualidade ${emp.quality} de 100"><span style="width:${emp.quality}%"></span></div></div>`
+      : '<p class="muted" style="font-size:13.5px">Sem capturas. O RH deve iniciar o cadastro em um dispositivo com câmera e registrar o consentimento.</p>';
+    const s = state.settings;
+    const content = document.getElementById("adminContent");
+    content.innerHTML = `<div class="admin-grid">
+      <aside class="bio-list" aria-label="Funcionários">
+        <div class="rail-title">Funcionários</div>
+        ${list}
+      </aside>
+      <section class="bio-detail" aria-labelledby="bioDetailName">
+        <div class="detail-head">
+          <div>
+            <h2 class="screen-title" id="bioDetailName" tabindex="-1">${esc(emp.nome)}</h2>
+            <p class="meta">${esc(emp.matricula)} · ${esc(emp.setor)} · ${esc(emp.funcao)}</p>
+          </div>
+          <span class="tag ${emp.enrolled ? "ok" : "warn"}">${emp.enrolled ? "Biometria ativa" : "Biometria pendente"}</span>
+        </div>
+        <div class="section-block">
+          <div class="section-title">Consentimento</div>
+          ${consent}
+        </div>
+        <div class="section-block">
+          <div class="section-title">Capturas de referência</div>
+          ${captures}
+        </div>
+        <div class="section-block">
+          <div class="section-title">Parâmetros do posto</div>
+          <div class="setting-row">
+            <div class="setting-copy"><strong>Limiar mínimo de similaridade</strong><span>Abaixo deste valor a confirmação facial é recusada.</span></div>
+            <label class="setting-control"><input type="range" id="settingThreshold" min="70" max="95" step="1" value="${s.threshold}"><output id="thresholdOut">${s.threshold}%</output></label>
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy"><strong>Exigir vivacidade</strong><span>Bloqueia tentativas feitas com foto, vídeo ou tela.</span></div>
+            <input type="checkbox" id="settingLiveness" ${s.liveness ? "checked" : ""} aria-label="Exigir vivacidade">
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy"><strong>Permitir fallback com supervisor</strong><span>Autoriza senha do dispositivo ou autorização com motivo.</span></div>
+            <input type="checkbox" id="settingFallback" ${s.fallback ? "checked" : ""} aria-label="Permitir fallback com supervisor">
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy"><strong>Confirmar biometria em toda entrega</strong><span>Se desligado, a empresa pode exigir apenas nas retiradas marcadas como críticas.</span></div>
+            <input type="checkbox" id="settingRequireAll" ${s.requireAll ? "checked" : ""} aria-label="Confirmar biometria em toda entrega">
+          </div>
+          <div class="save-row" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding-top:6px">
+            <button type="button" class="btn secondary small" data-admin-action="save">Salvar parâmetros</button>
+            <span class="status-note" id="adminStatus" role="status">${esc(state.adminMessage)}</span>
+          </div>
+        </div>
+        <div class="admin-actions">
+          <button type="button" class="btn primary" data-admin-action="enroll">${emp.enrolled ? "Recadastrar biometria" : "Iniciar cadastro"}</button>
+          ${emp.enrolled ? '<button type="button" class="btn danger" data-admin-action="revoke">Revogar biometria</button>' : ""}
+        </div>
+      </section>
+    </div>`;
+  }
+
+  function handleAdminAction(action, target) {
+    const emp = EMPLOYEES[state.adminSelected];
+    if (action === "save") {
+      state.settings.threshold = Number(document.getElementById("settingThreshold").value);
+      state.settings.liveness = document.getElementById("settingLiveness").checked;
+      state.settings.fallback = document.getElementById("settingFallback").checked;
+      state.settings.requireAll = document.getElementById("settingRequireAll").checked;
+      state.adminMessage = "Parâmetros salvos para a empresa (simulação).";
+      const status = document.getElementById("adminStatus");
+      if (status) status.textContent = state.adminMessage;
+      announce("Parâmetros de biometria salvos.");
+      return;
+    }
+    if (action === "enroll") {
+      if (!emp.consent) {
+        emp.consent = true;
+        emp.consentDate = new Date().toLocaleDateString("pt-BR");
+      }
+      emp.enrolled = true;
+      emp.quality = emp.quality > 0 ? Math.min(98, emp.quality + 1) : 92;
+      state.adminMessage = emp.enrolled ? "Biometria recadastrada com 3 capturas (simulação)." : "";
+      renderAdmin();
+      focusTitle();
+      announce(`Biometria de ${emp.nome} cadastrada.`);
+      return;
+    }
+    if (action === "revoke") {
+      emp.enrolled = false;
+      emp.quality = 0;
+      state.adminMessage = "Biometria revogada e template removido (simulação).";
+      renderAdmin();
+      focusTitle();
+      announce(`Biometria de ${emp.nome} revogada.`);
+    }
+  }
+
+  function switchTab(tab, focus = true) {
+    state.tab = tab;
+    const entrega = document.getElementById("panel-entrega");
+    const cadastro = document.getElementById("panel-cadastro");
+    const btnEntrega = document.getElementById("tab-entrega");
+    const btnCadastro = document.getElementById("tab-cadastro");
+    const isEntrega = tab === "entrega";
+    entrega.hidden = !isEntrega;
+    cadastro.hidden = isEntrega;
+    btnEntrega.setAttribute("aria-selected", String(isEntrega));
+    btnCadastro.setAttribute("aria-selected", String(!isEntrega));
+    btnEntrega.tabIndex = isEntrega ? 0 : -1;
+    btnCadastro.tabIndex = isEntrega ? -1 : 0;
+    document.getElementById("footEntrega").hidden = !isEntrega;
+    if (isEntrega) {
+      renderTablet();
+      if (focus) announce("Tela do tablet exibida.");
+    } else {
+      clearScan();
+      if (state.bioStatus === "scanning") state.bioStatus = "idle";
+      renderAdmin();
+      if (focus) announce("Tela de cadastro biométrico exibida.");
+    }
+  }
+
+  document.addEventListener("click", event => {
+    const tab = event.target.closest('[role="tab"][data-tab]');
+    if (tab) {
+      switchTab(tab.dataset.tab);
+      if (tab.dataset.tab === "cadastro") focusTitle();
+      else if (state.tab === "entrega") focusTitle();
+      return;
+    }
+    const demo = event.target.closest("[data-demo]");
+    if (demo) { handleDemo(demo.dataset.demo); return; }
+    const action = event.target.closest("[data-action]");
+    if (action) { handleTabletAction(action.dataset.action, action); return; }
+    const adminEmp = event.target.closest("[data-admin-emp]");
+    if (adminEmp) {
+      state.adminSelected = adminEmp.dataset.adminEmp;
+      state.adminMessage = "";
+      renderAdmin();
+      focusTitle();
+      announce(`${EMPLOYEES[state.adminSelected].nome} selecionado.`);
+      return;
+    }
+    const adminAction = event.target.closest("[data-admin-action]");
+    if (adminAction) { handleAdminAction(adminAction.dataset.adminAction, adminAction); return; }
+  });
+
+  document.querySelector(".proto-tabs").addEventListener("keydown", event => {
+    const tabs = [...document.querySelectorAll('[role="tab"]')];
+    const index = tabs.indexOf(document.activeElement);
+    if (index < 0) return;
+    let next = null;
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (index + 1) % tabs.length;
+    if (event.key === "ArrowLeft" || event.key === "ArrowUp") next = (index - 1 + tabs.length) % tabs.length;
+    if (event.key === "Home") next = 0;
+    if (event.key === "End") next = tabs.length - 1;
+    if (next !== null) {
+      event.preventDefault();
+      tabs[next].focus();
+      switchTab(tabs[next].dataset.tab, false);
+    }
+  });
+
+  document.getElementById("adminContent").addEventListener("input", event => {
+    if (event.target.id === "settingThreshold") document.getElementById("thresholdOut").textContent = `${event.target.value}%`;
+  });
+
+  const modal = document.getElementById("fallbackModal");
+  const form = document.getElementById("fallbackForm");
+  const senhaFields = document.getElementById("senhaFields");
+  const supervisorFields = document.getElementById("supervisorFields");
+  form.addEventListener("change", event => {
+    if (event.target.name === "metodo") {
+      const senha = event.target.value === "senha";
+      senhaFields.hidden = !senha;
+      supervisorFields.hidden = senha;
+    }
+  });
+  document.getElementById("fallbackCancel").addEventListener("click", () => closeFallback());
+  modal.addEventListener("keydown", event => {
+    if (event.key === "Escape") { event.preventDefault(); closeFallback(); return; }
+    if (event.key !== "Tab") return;
+    const focusables = [...modal.querySelectorAll('button, input, textarea, select, [tabindex]:not([tabindex="-1"])')]
+      .filter(el => !el.disabled && !el.hidden && el.offsetParent !== null);
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+  });
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    const emp = getSelected();
+    const errorEl = document.getElementById("fallbackError");
+    const method = (form.querySelector('input[name="metodo"]:checked') || {}).value || "senha";
+    let detail = "";
+    if (method === "senha") {
+      const senha = document.getElementById("senhaDispositivo").value.trim();
+      if (senha.length < 4) {
+        errorEl.textContent = "Digite a senha do dispositivo do funcionário para confirmar a entrega.";
+        errorEl.hidden = false;
+        document.getElementById("senhaDispositivo").focus();
+        return;
+      }
+      detail = "Senha do dispositivo validada";
+    } else {
+      const nome = document.getElementById("nomeSupervisor").value.trim();
+      const motivo = document.getElementById("motivoSupervisor").value.trim();
+      if (!nome || !motivo) {
+        errorEl.textContent = "Informe o nome do supervisor e o motivo da confirmação alternativa.";
+        errorEl.hidden = false;
+        document.getElementById(!nome ? "nomeSupervisor" : "motivoSupervisor").focus();
+        return;
+      }
+      detail = `Autorizado por ${nome} · motivo: ${motivo}`;
+    }
+    if (!emp) return;
+    state.result = {
+      method: method === "senha" ? "Senha do dispositivo" : "Autorização do supervisor",
+      detail
+    };
+    closeFallback(false);
+    completeDelivery();
+  });
+
+  renderTablet();
+})();
+</script>
+</body>
+</html>

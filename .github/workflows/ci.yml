@@ -12,15 +12,40 @@ permissions:
 jobs:
   build-test:
     runs-on: ubuntu-latest
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_PID: Express
+          MSSQL_MEMORY_LIMIT_MB: "1800"
+          MSSQL_SA_PASSWORD: NewWebEpi!Pass2026
+        ports:
+          - 14330:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'NewWebEpi!Pass2026' -C -Q 'SELECT 1' -b -o /dev/null"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 15
+          --health-start-period 20s
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - run: dotnet restore NewWebEpi.slnx
       - run: dotnet build NewWebEpi.slnx -c Release --no-restore
       - name: Unit tests
         run: dotnet test tests/NewWebEpi.Tests.Unit/NewWebEpi.Tests.Unit.csproj -c Release --no-build
+      - name: Integration tests (SQL Server)
+        env:
+          NEWWEBEPI_TEST_CONNSTR: "Server=127.0.0.1,14330;Database=NewWebEpiTests;User Id=sa;Password=NewWebEpi!Pass2026;TrustServerCertificate=True;Encrypt=False;MultipleActiveResultSets=True"
+        run: dotnet test tests/NewWebEpi.Tests.Integration/NewWebEpi.Tests.Integration.csproj -c Release --no-build
+      - name: PWA/câmera (Node VM)
+        run: node tests/e2e/pwa-camera-unit.mjs
       - name: Pacotes vulneráveis (deve ser 0)
         run: |
           dotnet list NewWebEpi.slnx package --vulnerable --include-transitive | tee vulnerable.txt
@@ -43,15 +68,31 @@ jobs:
           tags: |
             ghcr.io/${{ github.repository_owner }}/newwebepi:${{ github.sha }}
             ghcr.io/${{ github.repository_owner }}/newwebepi:latest
+      - name: Build/push imagem face-engine
+        uses: docker/build-push-action@v6
+        with:
+          context: deploy/face-engine
+          file: deploy/face-engine/Dockerfile
+          push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/newwebepi-face-engine:${{ github.sha }}
+            ghcr.io/${{ github.repository_owner }}/newwebepi-face-engine:latest
 
   smoke:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Sobe stack dev (mssql + migrate + web)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Hosts locais para tenants
+        run: echo "127.0.0.1 empresa-a.localhost empresa-b.localhost" | sudo tee -a /etc/hosts
+      - name: Sobe stack dev (mssql + face-engine + migrate + web)
+        env:
+          SEED_ENABLED: "true"
         run: |
           cp .env.example .env
-          docker compose -f deploy/docker-compose.dev.yml up -d --build mssql migrate web
+          docker compose -f deploy/docker-compose.dev.yml up -d --build mssql face-engine migrate web
       - name: Aguarda /health/ready e roda smoke
         run: |
           for i in $(seq 1 60); do
@@ -60,6 +101,19 @@ jobs:
           done
           curl -sf -H "Host: empresa-a.localhost:5080" http://127.0.0.1:5080/health/ready
           bash ops/scripts/smoke.sh
+      - name: E2E HTTP (fluxos legados, biometria admin e Ponto de Entrega)
+        run: |
+          node tests/e2e/fluxos-http.mjs
+          node tests/e2e/biometria-admin.mjs
+          node tests/e2e/entrega-online-biometria.mjs
+      - name: E2E Playwright com câmera falsa (Ponto de Entrega)
+        working-directory: tests/e2e
+        env:
+          EPI_BASE_A: http://empresa-a.localhost:5080
+        run: |
+          npm ci || npm install
+          npx playwright install chromium
+          npx playwright test entrega-camera-falsa.spec.mjs --project=chromium-1440
       - name: Logs em caso de falha
         if: failure()
         run: docker compose -f deploy/docker-compose.dev.yml logs --tail=200

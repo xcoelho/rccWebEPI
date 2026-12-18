@@ -34,7 +34,7 @@ public class ApiV1Controller : Controller
         }
         if (string.IsNullOrWhiteSpace(chave)) return Unauthorized(new { error = "Informe a chave de API (Authorization: Bearer ou X-Api-Key)." });
         var hash = HashUtil.Sha256Hex(chave);
-        var registro = await _db.ApiChaves.FirstOrDefaultAsync(c => c.EmpresaId == _tenant.EmpresaId && c.ChaveHash == hash);
+        var registro = await _db.ApiChaves.AsNoTracking().FirstOrDefaultAsync(c => c.EmpresaId == _tenant.EmpresaId && c.ChaveHash == hash);
         if (registro == null || !registro.Ativo || registro.RevogadaEmUtc != null)
             return Unauthorized(new { error = "Chave de API inválida, revogada ou inativa." });
         if (registro.ExpiraEm.HasValue && registro.ExpiraEm.Value < _dt.UtcNow)
@@ -46,31 +46,15 @@ public class ApiV1Controller : Controller
             if (ip != null)
             {
                 foreach (var item in registro.IpsPermitidos.Split(new[] { ',', ';', '\n', ' ' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                    if (IpPermitido(ip, item)) { permitido = true; break; }
+                    if (IpRules.Permitido(ip, item)) { permitido = true; break; }
             }
             if (!permitido) return StatusCode(403, new { error = "IP de origem não permitido para esta chave." });
         }
-        registro.UltimoUsoEmUtc = _dt.UtcNow;
-        await _db.SaveChangesAsync();
+        // ExecuteUpdate não passa pelo interceptor de auditoria/SaveChanges: evita 1 AuditLog por request.
+        var agora = _dt.UtcNow;
+        await _db.ApiChaves.Where(c => c.Id == registro.Id)
+            .ExecuteUpdateAsync(u => u.SetProperty(c => c.UltimoUsoEmUtc, agora));
         return null;
-    }
-
-    private static bool IpPermitido(IPAddress ip, string regra)
-    {
-        if (IPAddress.TryParse(regra, out var exato)) return ip.Equals(exato);
-        var partes = regra.Split('/');
-        if (partes.Length != 2 || !IPAddress.TryParse(partes[0], out var rede) || !int.TryParse(partes[1], out var prefixo)) return false;
-        var ipBytes = ip.GetAddressBytes();
-        var redeBytes = rede.GetAddressBytes();
-        if (ipBytes.Length != redeBytes.Length) return false;
-        var totalBits = ipBytes.Length * 8;
-        if (prefixo < 0 || prefixo > totalBits) return false;
-        for (var i = 0; i < prefixo; i++)
-        {
-            var bit = 0x80 >> (i % 8);
-            if ((ipBytes[i / 8] & bit) != (redeBytes[i / 8] & bit)) return false;
-        }
-        return true;
     }
 
     private (int Page, int PageSize) Paginacao(int page, int pageSize)
@@ -137,7 +121,7 @@ public class ApiV1Controller : Controller
     {
         if (await AutenticarAsync() is { } erro) return erro;
         var (p, ps) = Paginacao(page, pageSize);
-        var query = _db.Retiradas.AsNoTracking().Include(r => r.Funcionario).Include(r => r.Armazem).Include(r => r.Itens).ThenInclude(i => i.Produto).AsQueryable();
+        var query = _db.Retiradas.AsNoTracking().Include(r => r.Funcionario).Include(r => r.Armazem).Include(r => r.Itens).ThenInclude(i => i.Produto).Include(r => r.Itens).ThenInclude(i => i.Tamanho).AsQueryable();
         if (inicio.HasValue) query = query.Where(r => r.DataEntrega >= inicio);
         if (fim.HasValue) query = query.Where(r => r.DataEntrega <= fim);
         var total = await query.CountAsync();
@@ -146,7 +130,7 @@ public class ApiV1Controller : Controller
             id = r.Id, funcionario = r.Funcionario != null ? r.Funcionario.Nome : null, matricula = r.Funcionario != null ? r.Funcionario.Matricula : null,
             pontoEntrega = r.Armazem != null ? r.Armazem.Nome : null, status = r.Status.ToString(), tipoEntrega = r.TipoEntrega,
             origem = r.Origem.ToString(), dataEntrega = r.DataEntrega,
-            itens = r.Itens.Select(i => new { produto = i.Produto != null ? i.Produto.Nome : null, tamanhoId = i.TamanhoId, quantidade = i.Quantidade, totalUnidades = i.TotalUnidades })
+            itens = r.Itens.Select(i => new { produto = i.Produto != null ? i.Produto.Nome : null, tamanhoId = i.TamanhoId, tamanho = i.Tamanho != null ? i.Tamanho.Nome : null, quantidade = i.Quantidade, totalUnidades = i.TotalUnidades })
         }).ToListAsync();
         return Ok(new { page = p, pageSize = ps, total, items = itens });
     }

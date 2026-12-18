@@ -8,6 +8,7 @@ public class EmpresaValidator : AbstractValidator<Empresa>
     public EmpresaValidator()
     {
         RuleFor(x => x.Slug).Must(Regras.SlugValido).WithMessage("Slug inválido. Use letras minúsculas, números e hífen (3 a 40 caracteres).");
+        RuleFor(x => x.Slug).Must(s => !Regras.SlugReservado(s)).WithMessage("Este endereço é reservado pelo sistema.");
         RuleFor(x => x.NomeFantasia).NotEmpty().WithMessage("Informe o nome fantasia.").MaximumLength(150);
         RuleFor(x => x.RazaoSocial).NotEmpty().WithMessage("Informe a razão social.").MaximumLength(200);
         RuleFor(x => x.Cnpj).Must(Regras.CnpjValido).WithMessage("CNPJ inválido.");

@@ -1,7 +1,7 @@
 // Valida miniaturas maiores na lista de Produtos (BUG-017/melhorias): .thumb 68px dentro de .produtos-lista.
 import { chromium } from 'playwright-core';
 
-const BASE = 'http://empresa-a.localhost:5080';
+const BASE = process.env.EPI_BASE_A || 'http://empresa-a.localhost:5080';
 const browser = await chromium.launch({ headless: true });
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 const page = await ctx.newPage();
@@ -24,7 +24,9 @@ const med = await page.evaluate(() => {
 });
 console.log('thumb (img):', JSON.stringify(med.img));
 console.log('thumb-ph   :', JSON.stringify(med.ph));
-const okSize = med.img && med.img.w >= 68 && med.img.h >= 68;
+// Produtos sem imagem usam o placeholder .thumb-ph (68px); com imagem, .thumb.
+const alvo = med.img || med.ph;
+const okSize = alvo && alvo.w >= 68 && alvo.h >= 68;
 console.log(okSize ? 'OK   miniatura >=68px (~80% maior que 38px)' : 'FAIL miniatura menor que 68px');
 
 await page.screenshot({ path: 'tests/evidence/etapa-05/produtos-lista-thumb-68px.png', fullPage: false }).catch(() => {});

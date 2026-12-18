@@ -2,9 +2,11 @@
 **/obj
 .git
 .env
-storage
-App_Data
+**/storage
+**/App_Data
 tests/evidence
 docs
 exemplos
 *.user
+$null
+sistemaEPI.zip

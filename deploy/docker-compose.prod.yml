@@ -14,12 +14,20 @@ x-web-env: &web-env
   DataProtection__KeysPath: /var/lib/webepi/keys
   MigrarNoStartup: "false"
   Seed__Enabled: "${SEED_ENABLED:-false}"
+  Seed__AdminRcEmail: ${SEED_ADMINRC_EMAIL:-admin@adminrc.local}
+  Seed__AdminRcPassword: ${SEED_ADMINRC_PASSWORD:-}
+  Seed__IncluirDemo: "false"
   Email__Host: ${EMAIL_HOST:-}
   Email__Port: "${EMAIL_PORT:-587}"
   Email__User: ${EMAIL_USER:-}
   Email__Password: ${EMAIL_PASSWORD:-}
   Email__From: ${EMAIL_FROM:-nao-responda@${BASE_DOMAIN:-newwebepi.local}}
-  AllowedHosts: "${BASE_DOMAIN},*.${BASE_DOMAIN}"
+  FaceEngine__UseStub: "false"
+  FaceEngine__BaseUrl: ${FACE_ENGINE_URL:-http://face-engine:8000}
+  FaceEngine__ApiKey: ${FACE_ENGINE_API_KEY:?defina FACE_ENGINE_API_KEY no .env}
+  FaceEngine__PermitirPlaceholderEmProducao: "${FACE_ENGINE_PERMITIR_PLACEHOLDER:-false}"
+  AllowedHosts: "${BASE_DOMAIN},*.${BASE_DOMAIN},localhost,127.0.0.1,web"
+  ForwardedHeaders__KnownNetworks__0: "172.29.0.0/24"
 
 services:
   mssql:
@@ -37,6 +45,34 @@ services:
       timeout: 5s
       retries: 12
       start_period: 20s
+    restart: unless-stopped
+
+  face-engine:
+    image: ${FACE_ENGINE_IMAGE:-ghcr.io/newwebepi/newwebepi-face-engine:latest}
+    build:
+      context: ./face-engine
+      dockerfile: Dockerfile
+    environment:
+      FACE_ENGINE_API_KEY: ${FACE_ENGINE_API_KEY:?defina FACE_ENGINE_API_KEY no .env}
+      FACE_ENGINE_NAME: ${FACE_ENGINE_NAME:?defina FACE_ENGINE_NAME no .env}
+      FACE_ENGINE_MODEL_VERSION: ${FACE_ENGINE_MODEL_VERSION:?defina FACE_ENGINE_MODEL_VERSION no .env}
+    expose:
+      - "8000"
+    mem_limit: 1024m
+    cpus: 1.5
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
     restart: unless-stopped
 
   migrate:
@@ -66,6 +102,8 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      face-engine:
+        condition: service_healthy
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
@@ -76,6 +114,7 @@ services:
     image: caddy:2
     environment:
       BASE_DOMAIN: ${BASE_DOMAIN:?defina BASE_DOMAIN no .env}
+      CADDY_EMAIL: ${CADDY_EMAIL:?defina CADDY_EMAIL no .env}
     ports:
       - "80:80"
       - "443:443"
@@ -94,3 +133,10 @@ volumes:
   keys-data:
   caddy-data:
   caddy-config:
+
+networks:
+  default:
+    name: newwebepi-prod-net
+    ipam:
+      config:
+        - subnet: 172.29.0.0/24

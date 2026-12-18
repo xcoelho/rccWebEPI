@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using NewWebEpi.Application;
 using NewWebEpi.Infrastructure.Jobs;
 using NewWebEpi.Infrastructure.Pdf;
@@ -15,6 +16,16 @@ public static class DependencyInjection
     {
         var conn = cfg.GetConnectionString("Default") ?? throw new InvalidOperationException("ConnectionStrings:Default não configurada.");
 
+        var ambiente = cfg["ASPNETCORE_ENVIRONMENT"] ?? "";
+        var ehProducao = string.Equals(ambiente, "Production", StringComparison.OrdinalIgnoreCase);
+        var usarStub = cfg.GetValue("FaceEngine:UseStub", false);
+        if (usarStub && ehProducao)
+            throw new InvalidOperationException("FaceEngine:UseStub não é permitido em Production. Configure o face-engine real (FaceEngine:BaseUrl).");
+        if (!usarStub && ehProducao && string.IsNullOrWhiteSpace(cfg["FaceEngine:BaseUrl"]))
+            throw new InvalidOperationException("FaceEngine:BaseUrl deve ser configurada em Production (engine facial interno).");
+        if (usarStub) services.AddSingleton<IFaceBiometriaService, DevFaceBiometriaService>();
+        else services.AddSingleton<IFaceBiometriaService>(sp => new HttpFaceBiometriaService(cfg, sp.GetService<ILogger<HttpFaceBiometriaService>>()));
+
         services.AddSingleton<IDateTimeProvider, DateTimeProvider>();
         services.AddScoped<ITenantContext, TenantContext>();
         services.AddSingleton<IFileStorageService, LocalFileStorageService>();
@@ -26,6 +37,8 @@ public static class DependencyInjection
         services.AddScoped<EstoqueMotor>();
         services.AddScoped<IEstoqueService, EstoqueService>();
         services.AddScoped<ITransacaoService, TransacaoService>();
+        services.AddScoped<IBiometriaService, BiometriaService>();
+        services.AddScoped<RetiradaPreparoService>();
         services.AddScoped<INotificacaoService, NotificacaoService>();
         services.AddScoped<WebhookService>();
         services.AddScoped<WebhookDispatcher>();

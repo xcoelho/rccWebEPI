@@ -1,0 +1,247 @@
+@model ConfirmarEntregaVm
+@inject IDateTimeProvider Dt
+@{
+    ViewBag.PageTitle = "Confirmar entrega";
+    var e = Model.Entrega;
+    var nome = e.Funcionario?.Nome ?? "Funcionário";
+    var primeiro = Model.FuncionarioPrimeiroNome;
+    var iniciais = string.Concat(nome.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(x => char.ToUpperInvariant(x[0])));
+    var total = e.Itens.Sum(i => i.Quantidade);
+    var podeFallback = Model.PodeFallbackSenha || Model.PodeFallbackSupervisor;
+    var dados = new Dictionary<string, object?>
+    {
+        ["entregaId"] = e.Id,
+        ["desafioId"] = Model.DesafioId?.ToString(),
+        ["verificacaoId"] = Model.VerificacaoId?.ToString(),
+        ["podeFacial"] = Model.PodeFacial,
+        ["podeFallbackSenha"] = Model.PodeFallbackSenha,
+        ["podeFallbackSupervisor"] = Model.PodeFallbackSupervisor,
+        ["exigirVivacidade"] = Model.ExigirVivacidade,
+        ["limiarSimilaridade"] = Model.Config.LimiarSimilaridade,
+        ["expiraEmUtc"] = e.ExpiraEmUtc.ToString("O"),
+        ["desafioExpiraEmUtc"] = Model.DesafioExpiraEmUtc.ToString("O"),
+        ["funcionarioPrimeiro"] = primeiro,
+        ["funcionarioNome"] = nome,
+        ["urlFacial"] = $"/entrega/{e.Id}/facial",
+        ["urlConfirmar"] = $"/entrega/{e.Id}/confirmar",
+        ["urlFallback"] = $"/entrega/{e.Id}/fallback",
+        ["urlComprovante"] = $"/entrega/{e.Id}/comprovante"
+    };
+    var passos = new[] { "Conferência", "Identidade facial", "Comprovante" };
+}
+<section class="pe-screen" data-pe-confirm>
+    <div class="pe-stepper" aria-label="Etapas da entrega">
+        @for (var i = 0; i < passos.Length; i++)
+        {
+            var n = i + 1;
+            var cls = n < 2 ? "done" : n == 2 ? "current" : "";
+            <div class="step @cls" aria-current="@(n == 2 ? "step" : null)">
+                <span class="step-num" aria-hidden="true">@(n < 2 ? "✓" : n.ToString())</span>
+                <span>@passos[i]</span>
+            </div>
+            @if (n < passos.Length) { <span class="step-line" aria-hidden="true"></span> }
+        }
+    </div>
+
+    <div class="pe-screen-head">
+        <div>
+            <h1 class="pe-screen-title" tabindex="-1">Confira a entrega e confirme a identidade</h1>
+            <p class="pe-screen-lead">Confira o funcionário e os EPIs. A retirada só é registrada após a confirmação facial ou fallback autorizado.</p>
+        </div>
+    </div>
+
+    <div class="pe-bio-layout">
+        <section class="pe-bio-info" aria-label="Dados da entrega">
+            <div class="pe-employee-band">
+                <span class="pe-avatar-lg" aria-hidden="true">@iniciais</span>
+                <div class="pe-band-main">
+                    <div class="pe-name-lg">@nome</div>
+                    <div class="pe-meta">@e.Funcionario?.Matricula · @(e.Funcionario?.Setor?.Nome ?? "—")@(e.Funcionario?.Grupo != null ? $" · {e.Funcionario.Grupo.Nome}" : "")</div>
+                </div>
+                <span class="tag @(Model.PodeFacial ? "ok" : "warn")">@(Model.PodeFacial ? "Biometria ativa" : "Sem biometria")</span>
+            </div>
+            <div class="pe-receive-box">
+                <div class="pe-rail-title">Itens desta entrega</div>
+                <ul class="pe-receive-list">
+                    @foreach (var item in e.Itens)
+                    {
+                        <li>
+                            <span>@item.Produto?.Nome</span>
+                            <span>@item.Tamanho?.Nome · @Fmt.Qtd(item.Quantidade)x@(item.Certificado != null ? $" · {item.Certificado.Numero}" : "")</span>
+                        </li>
+                    }
+                </ul>
+            </div>
+            <div class="pe-summary-rows">
+                <div class="pe-summary-row"><span>Armazém</span><span>@(e.Armazem?.Nome ?? "—")</span></div>
+                <div class="pe-summary-row"><span>Posto</span><span>@Model.Ponto.Nome</span></div>
+                <div class="pe-summary-row"><span>Operador</span><span>@(User.FindFirst("nome")?.Value ?? User.Identity?.Name ?? "—")</span></div>
+                <div class="pe-summary-row"><span>Confirmação</span><span>@(Model.PodeFacial ? "Biometria facial" : "Fallback autorizado")</span></div>
+                <div class="pe-summary-row"><span>Sessão</span><span class="pe-expiry-note" data-expira-utc="@e.ExpiraEmUtc.ToString("O")">expira em @Math.Max(0, (int)Math.Ceiling((e.ExpiraEmUtc - Dt.UtcNow).TotalMinutes)) min</span></div>
+            </div>
+            <div class="pe-instruction">
+                <span class="pe-instruction-mark" aria-hidden="true">i</span>
+                <span>Mantenha o rosto centralizado e fique parado por cerca de dois segundos. Bonés, óculos escuros e reflexos podem dificultar a leitura. Nenhuma imagem é armazenada.</span>
+            </div>
+        </section>
+
+        <section class="pe-bio-stage" aria-label="Confirmação de identidade">
+            <div class="pe-camera-view" id="pe-camera-view">
+                <div class="camera-top">
+                    <span class="live"><span class="pe-dot green"></span><span id="pe-camera-status">Câmera aguardando</span></span>
+                    <span class="mono">frontal · 640×480</span>
+                </div>
+                <span class="camera-corner tl" aria-hidden="true"></span>
+                <span class="camera-corner tr" aria-hidden="true"></span>
+                <span class="camera-corner bl" aria-hidden="true"></span>
+                <span class="camera-corner br" aria-hidden="true"></span>
+                <video id="pe-video" class="pe-video" autoplay playsinline muted hidden></video>
+                <canvas id="pe-canvas" hidden></canvas>
+                <div class="pe-camera-placeholder" id="pe-camera-placeholder" aria-hidden="true">
+                    <svg viewBox="0 0 240 280">
+                        <path d="M120 28c-37 0-63 29-63 70 0 43 26 81 63 81s63-38 63-81c0-41-26-70-63-70Z" fill="#1a3852"/>
+                        <path d="M39 280c3-46 34-70 81-70s78 24 81 70Z" fill="#173249"/>
+                        <path d="M76 99c7-22 25-35 44-35s37 13 44 35" fill="none" stroke="#224664" stroke-width="7" stroke-linecap="round"/>
+                    </svg>
+                </div>
+                <span class="pe-scan-line" id="pe-scan-line" aria-hidden="true" hidden></span>
+                <div class="camera-bottom">
+                    <span>Pré-visualização local</span>
+                    <span>Imagem não armazenada</span>
+                </div>
+            </div>
+
+            <div id="pe-start-state" class="pe-bio-feedback" hidden="@(!Model.PodeFacial)">
+                <span class="pe-status-icon face" aria-hidden="true">☺</span>
+                <div>
+                    <h3>Chame @primeiro para confirmar a identidade</h3>
+                    <p>Ao iniciar, a câmera frontal captura 3 frames, valida a vivacidade e compara com o cadastro biométrico do funcionário.</p>
+                    <div class="pe-bio-actions">
+                        <button type="button" class="btn primary" id="pe-btn-iniciar">Chamar @primeiro para confirmar</button>
+                        @if (podeFallback)
+                        {
+                            <button type="button" class="btn ghost" data-pe-fallback>Outras formas de confirmação</button>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <div id="pe-noenroll-state" class="pe-bio-feedback" hidden="@Model.PodeFacial">
+                <span class="pe-status-icon warn" aria-hidden="true">!</span>
+                <div>
+                    <h3>Biometria facial não cadastrada</h3>
+                    <p>@nome não possui biometria facial ativa. Peça o cadastro ao administrador para usar o reconhecimento facial.</p>
+                    <div class="pe-bio-actions">
+                        @if (podeFallback)
+                        {
+                            <button type="button" class="btn primary" data-pe-fallback>Usar outra forma de confirmação</button>
+                        }
+                        else
+                        {
+                            <span class="pe-block-note">Nenhuma forma alternativa de confirmação está habilitada nesta empresa. A entrega não pode ser concluída sem biometria.</span>
+                        }
+                        <a class="btn ghost" href="/entrega">Voltar à fila</a>
+                    </div>
+                </div>
+            </div>
+
+            <div id="pe-scanning-state" class="pe-bio-feedback" hidden>
+                <span class="pe-status-icon"><span class="pe-spinner" aria-hidden="true"></span></span>
+                <div>
+                    <h3>Verificando identidade</h3>
+                    <p>Validando vivacidade e comparando o rosto com o cadastro de @nome. Fique parado por um instante.</p>
+                </div>
+            </div>
+
+            <div id="pe-success-state" class="pe-bio-feedback" hidden>
+                <span class="pe-status-icon success" aria-hidden="true">✓</span>
+                <div>
+                    <h3>Identidade confirmada</h3>
+                    <p>@nome confirmou o rosto. Revise e confirme a entrega de @Fmt.Qtd(total) EPI(s).</p>
+                    <div class="pe-metrics">
+                        <span class="metric"><strong id="pe-score">—</strong>similaridade</span>
+                        <span class="metric"><strong id="pe-liveness">—</strong>vivacidade</span>
+                        <span class="metric"><strong>@e.Funcionario?.Matricula</strong>cadastro</span>
+                    </div>
+                    <div class="pe-bio-actions">
+                        <button type="button" class="btn primary" id="pe-btn-confirmar">Confirmar entrega de @Fmt.Qtd(total) EPI(s)</button>
+                    </div>
+                </div>
+            </div>
+
+            <div id="pe-error-state" class="pe-bio-feedback" hidden>
+                <span class="pe-status-icon error" aria-hidden="true">!</span>
+                <div>
+                    <h3 id="pe-error-title">Não foi possível confirmar</h3>
+                    <p id="pe-error-msg">Tente novamente.</p>
+                    <div class="pe-bio-actions">
+                        <button type="button" class="btn primary" id="pe-btn-retentar">Tentar novamente</button>
+                        @if (podeFallback)
+                        {
+                            <button type="button" class="btn ghost" data-pe-fallback>Outras formas de confirmação</button>
+                        }
+                        <a class="btn ghost" href="/entrega">Voltar à fila</a>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <div class="pe-action-bar">
+        <form method="post" action="/entrega/@e.Id/cancelar" id="pe-cancel-form" data-pe-confirm-cancel>
+            @Html.AntiForgeryToken()
+            <button class="btn ghost" type="submit">Cancelar entrega</button>
+        </form>
+        <span class="pe-action-note">Etapa 2 de 3 · confirmação vinculada à retirada</span>
+    </div>
+
+    <form id="pe-antiforgery" hidden>@Html.AntiForgeryToken()</form>
+    <script id="entrega-data" type="application/json">@Html.Raw(JsonSerializer.Serialize(dados))</script>
+</section>
+
+<div class="pe-modal-backdrop" id="pe-fallback-modal" hidden>
+    <div class="pe-modal" role="dialog" aria-modal="true" aria-labelledby="pe-fallback-title" aria-describedby="pe-fallback-desc" tabindex="-1">
+        <div>
+            <h2 id="pe-fallback-title">Confirmar sem biometria</h2>
+            <p class="pe-modal-desc" id="pe-fallback-desc">A identidade de <strong>@nome</strong> será confirmada por outro método. O registro e o motivo ficam na auditoria da entrega.</p>
+        </div>
+        <div class="pe-field-group">
+            <fieldset style="border:0;padding:0;margin:0;display:grid;gap:8px">
+                <legend class="pe-legend">Método de confirmação</legend>
+                @if (Model.PodeFallbackSenha)
+                {
+                    <label class="choice">
+                        <input type="radio" name="pe-metodo" value="senha" checked />
+                        <span class="choice-text"><strong>Senha do dispositivo</strong><small>Usa a senha já cadastrada no perfil do funcionário.</small></span>
+                    </label>
+                }
+                @if (Model.PodeFallbackSupervisor)
+                {
+                    <label class="choice">
+                        <input type="radio" name="pe-metodo" value="supervisor" checked="@(!Model.PodeFallbackSenha)" />
+                        <span class="choice-text"><strong>Autorização do supervisor</strong><small>Exige credenciais de um supervisor com permissão de Ponto de Entrega e o motivo.</small></span>
+                    </label>
+                }
+            </fieldset>
+            @if (Model.PodeFallbackSenha)
+            {
+                <div id="pe-fb-senha-fields" class="pe-field-stack">
+                    <label class="field"><span>Senha do dispositivo</span><input type="password" id="pe-fb-senha" autocomplete="off" inputmode="numeric" placeholder="Digite a senha do funcionário" /></label>
+                </div>
+            }
+            @if (Model.PodeFallbackSupervisor)
+            {
+                <div id="pe-fb-supervisor-fields" class="pe-field-stack" hidden="@Model.PodeFallbackSenha">
+                    <label class="field"><span>E-mail ou login do supervisor</span><input type="text" id="pe-fb-supervisor-email" autocomplete="off" placeholder="Ex.: supervisora@empresa.com.br" /></label>
+                    <label class="field"><span>Senha do supervisor</span><input type="password" id="pe-fb-supervisor-senha" autocomplete="off" /></label>
+                    <label class="field"><span>Motivo</span><textarea id="pe-fb-motivo" rows="2" placeholder="Ex.: funcionário com lesão temporária no rosto"></textarea></label>
+                </div>
+            }
+        </div>
+        <p class="form-error" id="pe-fb-error" role="alert" hidden></p>
+        <div class="pe-modal-actions">
+            <button type="button" class="btn ghost" id="pe-fb-cancel">Cancelar</button>
+            <button type="submit" class="btn primary" id="pe-fb-submit">Registrar confirmação</button>
+        </div>
+    </div>
+</div>

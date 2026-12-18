@@ -5,6 +5,23 @@
 const BASE_A = process.env.EPI_BASE_A || 'http://empresa-a.localhost:5080';
 const BASE_B = process.env.EPI_BASE_B || 'http://empresa-b.localhost:5080';
 const BASE_ROOT = process.env.EPI_BASE_ROOT || 'http://localhost:5080';
+import http from 'node:http';
+
+function pedirComHost(origin, hostHeader, path = '/entrar') {
+  return new Promise((resolve, reject) => {
+    const u = new URL(origin);
+    const req = http.request(
+      { hostname: u.hostname, port: u.port, path, method: 'GET', headers: { Host: hostHeader } },
+      res => {
+        const chunks = [];
+        res.on('data', c => chunks.push(c));
+        res.on('end', () => resolve({ status: res.statusCode, text: Buffer.concat(chunks).toString('utf8') }));
+      }
+    );
+    req.on('error', reject);
+    req.end();
+  });
+}
 let falhas = 0;
 let total = 0;
 const ok = (desc, cond, extra = '') => {
@@ -74,9 +91,10 @@ ok('seed: funcionário 1001 localizado', !!funcionarioId);
 
 // ---------- CT-02: host desconhecido / isolamento ----------
 {
-  const hostRuim = await fetch('http://127.0.0.1:5080/entrar', { headers: { Host: 'empresa-x.localhost:5080' }, redirect: 'manual' });
-  const t = await hostRuim.text();
-  ok('CT-02-01 tenant desconhecido não vaza empresa-a', hostRuim.status !== 200 || (/erro|não encontrada|inativa|desconhec/i.test(t) && !t.includes('INDÚSTRIA AURORA')), `status=${hostRuim.status}`);
+  const urlBaseA = new URL(BASE_A);
+  const hostRuim = await pedirComHost(urlBaseA.origin, `empresa-x.localhost${urlBaseA.port ? ':' + urlBaseA.port : ''}`);
+  const t = hostRuim.text;
+  ok('CT-02-01 tenant desconhecido não vaza empresa-a', hostRuim.status === 404 && !t.includes('INDÚSTRIA AURORA'), `status=${hostRuim.status}`);
 }
 {
   const b = new Sessao(BASE_B);

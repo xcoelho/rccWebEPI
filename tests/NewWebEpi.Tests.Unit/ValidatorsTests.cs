@@ -71,11 +71,13 @@ public class ValidatorsTests
         => Assert.Equal(valido, new RegraNegocioValidator().Validate(new RegraNegocio { JanelaAvisoVencimentoDias = janela }).IsValid);
 
     [Fact]
-    public void Permissoes_tem_24_entidades_sem_duplicata()
+    public void Permissoes_tem_26_entidades_sem_duplicata()
     {
-        Assert.Equal(24, Permissoes.Entidades.Count);
-        Assert.Equal(24, Permissoes.Entidades.Select(e => e.Chave).Distinct().Count());
+        Assert.Equal(26, Permissoes.Entidades.Count);
+        Assert.Equal(26, Permissoes.Entidades.Select(e => e.Chave).Distinct().Count());
         Assert.All(Permissoes.Entidades, e => Assert.True(Permissoes.Existe(e.Chave)));
         Assert.False(Permissoes.Existe("nao-existe"));
+        Assert.True(Permissoes.Existe("ponto_entrega"));
+        Assert.True(Permissoes.Existe("biometria"));
     }
 }

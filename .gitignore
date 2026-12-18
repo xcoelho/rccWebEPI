@@ -10,3 +10,6 @@ node_modules/
 tests/e2e/test-results/
 tests/e2e/playwright-report/
 *.log
+$null
+sistemaEPI.zip
+.commandcode/

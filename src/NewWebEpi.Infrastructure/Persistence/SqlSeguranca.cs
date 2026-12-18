@@ -14,7 +14,9 @@ public static class SqlSeguranca
         "GrupoTreinamentos", "TreinamentoRegistros", "Maquinas", "MaquinaCanais", "LogsOperacionais", "Retiradas",
         "RetiradaItens", "Devolucoes", "DevolucaoItens", "Trocas", "TrocaItens", "TempoUsoEpiSnapshots", "ModelosFicha",
         "ModeloFichaSecoes", "FichasEmitidas", "AlertasNotificacao", "AlertaNotificacaoProdutos",
-        "AlertaNotificacaoDestinatarios", "NotificacaoEnvios", "ApiChaves", "Webhooks", "WebhookEntregas"
+        "AlertaNotificacaoDestinatarios", "NotificacaoEnvios", "ApiChaves", "Webhooks", "WebhookEntregas",
+        "FuncionarioBiometrias", "ConfiguracoesBiometria", "PontosEntrega", "EntregasPendentes",
+        "EntregaPendenteItens", "VerificacoesFaciais", "ConfirmacoesEntrega"
     };
 
     public static string GerarScript()
@@ -33,14 +35,16 @@ BEGIN
   EXEC(N'CREATE SECURITY POLICY dbo.TenantPolicy_{t} ADD FILTER PREDICATE dbo.fn_TenantFilter(EmpresaId) ON dbo.{t}, ADD BLOCK PREDICATE dbo.fn_TenantFilter(EmpresaId) ON dbo.{t} AFTER INSERT, ADD BLOCK PREDICATE dbo.fn_TenantFilter(EmpresaId) ON dbo.{t} AFTER UPDATE WITH (STATE = ON)');
 END");
         }
-        foreach (var t in new[] { "AuditLogs", "MovimentacoesEstoque" })
-        {
-            sb.AppendLine($@"
-IF OBJECT_ID('dbo.{t}','U') IS NOT NULL AND OBJECT_ID('dbo.TR_{t}_Imutavel','TR') IS NULL
+        sb.AppendLine(@"
+IF OBJECT_ID('dbo.AuditLogs','U') IS NOT NULL AND OBJECT_ID('dbo.TR_AuditLogs_Imutavel','TR') IS NULL
 BEGIN
-  EXEC(N'CREATE TRIGGER dbo.TR_{t}_Imutavel ON dbo.{t} AFTER UPDATE, DELETE AS BEGIN SET NOCOUNT ON; THROW 50001, ''{t} é um registro imutável (append-only).'', 1; END');
+  EXEC(N'CREATE TRIGGER dbo.TR_AuditLogs_Imutavel ON dbo.AuditLogs AFTER UPDATE, DELETE AS BEGIN SET NOCOUNT ON; IF CAST(SESSION_CONTEXT(N''PermitirPurgaAuditoria'') AS int) = 1 AND NOT EXISTS (SELECT 1 FROM inserted) RETURN; THROW 50001, ''AuditLogs é um registro imutável (append-only).'', 1; END');
 END");
-        }
+        sb.AppendLine(@"
+IF OBJECT_ID('dbo.MovimentacoesEstoque','U') IS NOT NULL AND OBJECT_ID('dbo.TR_MovimentacoesEstoque_Imutavel','TR') IS NULL
+BEGIN
+  EXEC(N'CREATE TRIGGER dbo.TR_MovimentacoesEstoque_Imutavel ON dbo.MovimentacoesEstoque AFTER UPDATE, DELETE AS BEGIN SET NOCOUNT ON; THROW 50001, ''MovimentacoesEstoque é um registro imutável (append-only).'', 1; END');
+END");
         return sb.ToString();
     }
 

@@ -12,6 +12,7 @@
         ["armazemId"] = f.ArmazemId?.ToString(),
         ["status"] = f.Status?.ToString(),
         ["tipoEntrega"] = f.TipoEntrega,
+        ["comConfirmacao"] = f.ComConfirmacao?.ToString().ToLowerInvariant(),
         ["inicio"] = f.Inicio?.ToString("yyyy-MM-dd"),
         ["fim"] = f.Fim?.ToString("yyyy-MM-dd")
     };
@@ -37,6 +38,7 @@
             <input type="hidden" name="ArmazemId" value="@f.ArmazemId" />
             <input type="hidden" name="Status" value="@f.Status" />
             <input type="hidden" name="TipoEntrega" value="@f.TipoEntrega" />
+            <input type="hidden" name="ComConfirmacao" value="@(f.ComConfirmacao?.ToString().ToLowerInvariant())" />
             <input type="hidden" name="Texto" value="@f.Texto" />
             <input type="hidden" name="Inicio" value="@f.Inicio?.ToString("yyyy-MM-dd")" />
             <input type="hidden" name="Fim" value="@f.Fim?.ToString("yyyy-MM-dd")" />
@@ -60,16 +62,18 @@
                 <th>Armazém</th>
                 <th>Itens</th>
                 <th>Status</th>
+                <th>Confirmação</th>
                 <th class="actions-col">Ações</th>
             </tr>
         </thead>
         <tbody>
             @if (Model.Itens.Count == 0)
             {
-                <tr><td colspan="7"><div class="empty">@Html.Raw(Icons.Get("swap"))<strong>Nenhuma retirada encontrada</strong><span>Ajuste os filtros ou registre uma nova retirada.</span></div></td></tr>
+                <tr><td colspan="8"><div class="empty">@Html.Raw(Icons.Get("swap"))<strong>Nenhuma retirada encontrada</strong><span>Ajuste os filtros ou registre uma nova retirada.</span></div></td></tr>
             }
             @foreach (var r in Model.Itens)
             {
+                Model.Confirmacoes.TryGetValue(r.Id, out var confirmacao);
                 <tr>
                     <td>@Fmt.DataHora(r.DataEntrega, Dt.TimeZone)</td>
                     <td>
@@ -87,6 +91,21 @@
                     <td>
                         <span class="badge @Fmt.BadgeStatus(r.Status)">@Fmt.Rotulo(r.Status)</span>
                         @if (r.TipoEntrega != "Normal") { <span class="badge blue">@r.TipoEntrega</span> }
+                    </td>
+                    <td>
+                        @if (confirmacao != null)
+                        {
+                            <span class="badge green">@Fmt.Rotulo(confirmacao.Metodo)</span>
+                            <span class="cell-sub mono">@confirmacao.CodigoVerificacao</span>
+                        }
+                        else if (r.Origem == OrigemTransacao.PontoEntrega)
+                        {
+                            <span class="badge amber">Sem registro</span>
+                        }
+                        else
+                        {
+                            <span class="cell-sub">—</span>
+                        }
                     </td>
                     <td class="actions-col">
                         <button class="icon-action" type="button" title="Detalhes" data-drawer-url="/retiradas/detalhes/@r.Id" data-drawer-title="Retirada · @r.Funcionario?.Nome">@Html.Raw(Icons.Get("eye"))</button>
@@ -162,6 +181,14 @@
                     <option value="">Todos</option>
                     <option value="1" selected="@(f.Status == 1 ? "selected" : null)">Entregue</option>
                     <option value="2" selected="@(f.Status == 2 ? "selected" : null)">Cancelada</option>
+                </select>
+            </label>
+            <label class="field">
+                <span>Confirmação de recebimento</span>
+                <select name="comConfirmacao">
+                    <option value="">Todos</option>
+                    <option value="true" selected="@(f.ComConfirmacao == true ? "selected" : null)">Com confirmação</option>
+                    <option value="false" selected="@(f.ComConfirmacao == false ? "selected" : null)">Sem confirmação</option>
                 </select>
             </label>
             <div class="form-grid">

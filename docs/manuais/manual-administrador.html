@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Manual do Administrador — NewWebEpi (Gestão de EPI)</title>
+<link rel="stylesheet" href="manual.css">
+</head>
+<body>
+
+<div class="capa">
+  <div class="logo">🛡️ Gestão de EPI</div>
+  <div class="sub">Manual do Administrador</div>
+  <p>Guia completo de administração da plataforma e de cada empresa:<br>acessos, permissões, cadastros, estoque, biometria, fichas, relatórios, API e segurança.</p>
+  <div class="meta">
+    <p>Versão 1.0 — dezembro de 2026</p>
+    <p>Sistema web multi-empresa (SaaS) — cada empresa acessa pelo seu subdomínio<br>(ex.: <code>empresa-a.seudominio.com.br</code>)</p>
+  </div>
+</div>
+
+<div class="sumario">
+<strong>Sumário</strong>
+<ol>
+  <li><a href="#acesso">Acesso, contas e políticas de segurança</a></li>
+  <li><a href="#onboarding">AdminRC: criar e gerenciar empresas</a></li>
+  <li><a href="#usuarios">Usuários web e níveis de acesso (perfis)</a></li>
+  <li><a href="#empresa">Configuração da empresa e regras de negócio</a></li>
+  <li><a href="#organizacao">Organização: setores, funções, centros de custo e funcionários</a></li>
+  <li><a href="#estoque">Estoque: produtos, armazéns, saldos e movimentações</a></li>
+  <li><a href="#operacao">Operação: grupos, treinamentos e máquinas</a></li>
+  <li><a href="#transacoes">Operação diária: retiradas, devoluções e trocas</a></li>
+  <li><a href="#biometria">Biometria facial e Ponto de Entrega</a></li>
+  <li><a href="#fichas">Fichas de EPI: modelos, emissão e verificação</a></li>
+  <li><a href="#relatorios">Relatórios, tempo de uso e exportações</a></li>
+  <li><a href="#notificacoes">Notificações e alertas</a></li>
+  <li><a href="#logs">Logs de auditoria e logs operacionais</a></li>
+  <li><a href="#api">Integração de API e webhooks</a></li>
+  <li><a href="#seguranca">Segurança, privacidade (LGPD) e boas práticas</a></li>
+  <li><a href="#suporte">Suporte: problemas frequentes</a></li>
+</ol>
+</div>
+
+<h2 id="acesso" class="primeira">1. Acesso, contas e políticas de segurança</h2>
+<p>Existem <strong>dois ambientes de login</strong>, com usuários distintos (as credenciais abaixo são apenas do seed de desenvolvimento; em produção o AdminRC é criado no primeiro deploy com <code>SEED_ADMINRC_PASSWORD</code> e os demais usuários pelas telas de administração):</p>
+<table>
+<tr><th>Quem</th><th>Onde entra</th><th>Credencial inicial (seed/dev — trocar em produção!)</th></tr>
+<tr><td><strong>AdminRC</strong> (equipe da plataforma)</td><td>Host base → <code>/admin/entrar</code></td><td>dev: <code>admin@adminrc.local</code> / <code>AdminRC@2026!</code></td></tr>
+<tr><td><strong>Administrador da empresa</strong></td><td><code>{slug}</code> da empresa → <code>/entrar</code></td><td>dev: <code>admin</code> / <code>Admin@2026!</code></td></tr>
+<tr><td><strong>Supervisor</strong> (exemplo do seed)</td><td><code>{slug}</code> da empresa → <code>/entrar</code></td><td>dev: <code>supervisora</code> / <code>Super@2026!</code></td></tr>
+</table>
+
+<h3>Políticas de senha e sessão (valem para todos)</h3>
+<ul>
+  <li><strong>Senha mínima de 10 caracteres</strong>, com maiúscula, minúscula, número e símbolo.</li>
+  <li><strong>5 tentativas erradas bloqueiam por 15 minutos</strong> (lockout) + limite de taxa no login. As mensagens de erro são genéricas de propósito.</li>
+  <li>Sessão expira em <strong>8 horas</strong> (renova com o uso). “Manter conectado neste dispositivo” aumenta a comodidade em tablets/terminais da empresa.</li>
+  <li><strong>Primeiro acesso com senha provisória obriga a troca.</strong> Convite por e-mail vale <strong>48 h</strong>; redefinição de senha vale <strong>2 h</strong> (uso único).</li>
+  <li><strong>2FA (autenticador TOTP)</strong> pode ser obrigatório por usuário — administradores criados pelo AdminRC já nascem com 2FA exigido. Quem tem 2FA obrigatório e ainda não ativou fica preso na tela de ativação até concluir. Ativação: <span class="menu">Minha conta → Ativar 2FA</span> (QR Code ou chave manual).</li>
+</ul>
+<div class="importante">As credenciais de seed acima servem apenas para desenvolvimento/teste. Em <strong>produção</strong>, remova/desative as contas padrão, exija 2FA dos administradores e nunca compartilhe a senha provisória por canais inseguros.</div>
+
+<h2 id="onboarding">2. AdminRC: criar e gerenciar empresas</h2>
+<p>Área restrita à equipe da plataforma, no host base: <code>/admin</code> (login em <code>/admin/entrar</code>). Usuários de empresa não acessam — tentar abrir o host de empresa com conta AdminRC (ou vice-versa) encerra a sessão.</p>
+<ol class="passos">
+  <li>Faça login como AdminRC (2FA se exigido).</li>
+  <li>Clique em <strong>Nova empresa</strong> e preencha: nome fantasia, razão social, CNPJ, <strong>slug</strong> (o subdomínio, ex.: <code>empresa-a</code>), cidade/UF e os dados do primeiro administrador (nome, e-mail e senha provisória — se deixar em branco, o sistema gera uma e a exibe na tela com botão de copiar).</li>
+  <li>Clique em salvar. O sistema cria, de uma vez: a <strong>empresa</strong>, as <strong>regras de negócio padrão</strong>, o nível <strong>Administrador</strong> com todas as permissões, o <strong>modelo de ficha padrão</strong> e o <strong>usuário administrador</strong> (2FA obrigatório, troca de senha no primeiro acesso).</li>
+  <li>Na lista de empresas (com KPIs de empresas, funcionários, usuários web e jobs), use <strong>Ativar/Desativar</strong> para liberar ou bloquear o acesso da empresa. Empresa desativada bloqueia login e todas as rotas do seu subdomínio.</li>
+</ol>
+<div class="dica">O painel de <strong>Jobs</strong> (Hangfire, em <code>/hangfire</code>) fica dentro da área AdminRC: use-o para acompanhar exportações em segundo plano, lotes de fichas e alertas agendados — e para diagnosticar filas paradas.</div>
+
+<h2 id="usuarios">3. Usuários web e níveis de acesso (perfis)</h2>
+<p>“Usuários web” são as contas de quem entra no sistema da empresa. Cada usuário pertence a um <strong>nível de acesso</strong> (perfil) e pode ser vinculado a um <strong>funcionário</strong>. O menu e os botões que a pessoa vê dependem do nível — sem permissão, a URL direta responde <strong>403 Acesso negado</strong>.</p>
+
+<h3>3.1 Níveis de acesso</h3>
+<p>Menu <span class="menu">Configurações → Níveis de Acesso</span>. Cada nível define:</p>
+<ul>
+  <li><strong>Nome e descrição</strong> (ex.: “Administrador”, “Supervisor de Produção”, “Operador de Almoxarifado”).</li>
+  <li><strong>Setores visíveis:</strong> “Todos os setores” ou apenas os setores marcados. A restrição vale para listagens, dashboard, transações, relatórios, fichas, biometria e exportações.</li>
+  <li><strong>Matriz de permissões</strong> por entidade, com dois switches: <strong>Visualizar</strong> e <strong>Editar</strong> (marcar Editar liga o Visualizar). São 26 entidades:</li>
+</ul>
+<table>
+<tr><th>Grupo</th><th>Entidades (chave)</th></tr>
+<tr><td>Organização</td><td>Funcionários · Setores · Centros de Custo · Funções</td></tr>
+<tr><td>Estoque</td><td>Produtos · Armazéns · Saldos e Estoque · Movimentações</td></tr>
+<tr><td>Operação</td><td>Grupos · Máquinas · Treinamentos</td></tr>
+<tr><td>Transações</td><td>Retiradas · Devoluções · Trocas · Ponto de Entrega</td></tr>
+<tr><td>Relatórios</td><td>Relatórios</td></tr>
+<tr><td>Configurações</td><td>Modelos de Ficha · Biometria Facial · Notificações · Usuários Web · Níveis de Acesso · Config. da Empresa · Regras de Negócio · Logs de Auditoria · Logs Operacionais · Integração de API</td></tr>
+</table>
+<ul>
+  <li><strong>Ponto de Entrega</strong> e <strong>Biometria Facial</strong> só funcionam com <strong>Editar</strong> ligado.</li>
+  <li><strong>Logs de Auditoria</strong> e <strong>Logs Operacionais</strong> funcionam só com <strong>Visualizar</strong>.</li>
+  <li>Em <strong>Relatórios</strong>, Editar libera o botão <strong>Recalcular tempo de uso</strong>.</li>
+  <li>Não é possível excluir nível com usuários vinculados nem o único nível da empresa.</li>
+</ul>
+<div class="dica">Perfis típicos: <strong>Administrador</strong> (tudo, todos os setores), <strong>Supervisor</strong> (vê tudo, edita só a operação do seu setor) e <strong>Operador/Almoxarife</strong> (edita apenas Transações e consulta Estoque/Relatórios). Crie quantos precisar.</div>
+
+<h3>3.2 Usuários web</h3>
+<p>Menu <span class="menu">Configurações → Usuários Web</span> → <strong>Novo usuário</strong>:</p>
+<ol class="passos">
+  <li>Informe nome, e-mail, login (3–30 caracteres: letras, números, ponto, hífen ou underscore), nível de acesso e, opcionalmente, o funcionário vinculado.</li>
+  <li>Marque <strong>Exigir 2FA</strong> se a pessoa deve usar autenticador, e <strong>Enviar convite por e-mail</strong> para a pessoa definir a própria senha (link de 48 h). Sem convite, use depois a ação <strong>Redefinir senha</strong> (link de 2 h).</li>
+  <li>Na lista: <strong>Editar</strong> (nome, nível, vínculo, exigir 2FA — login e e-mail não mudam), <strong>Ativar/Desativar</strong>, <strong>Redefinir senha</strong> e <strong>Reenviar convite</strong>.</li>
+</ol>
+<ul>
+  <li>Você <strong>não consegue desativar a si mesmo</strong>.</li>
+  <li>Usuário desativado: login recusado (“Usuário inativo”) e sessões ativas caem na próxima requisição.</li>
+  <li>Desativar usuário vinculado a funcionário também desmarca o “acesso web” daquele funcionário.</li>
+</ul>
+
+<h2 id="empresa">4. Configuração da empresa e regras de negócio</h2>
+<h3>4.1 Config. da Empresa</h3>
+<p>Menu <span class="menu">Configurações → Config. da Empresa</span>: nome fantasia, razão social, CNPJ (único), endereço completo e <strong>logotipo</strong> (PNG/JPG até 2 MB, com preview e botão de remover). Nome e logo aparecem na tela de login, no menu lateral e nos documentos da empresa.</p>
+
+<h3>4.2 Regras de Negócio</h3>
+<p>Menu <span class="menu">Configurações → Regras de Negócio</span>:</p>
+<table>
+<tr><th>Regra</th><th>Efeito</th></tr>
+<tr><td><strong>Retirada obrigatória</strong></td><td>EPI vencido (tempo máximo de uso) precisa ser reposto na mesma retirada; a tela destaca as pendências.</td></tr>
+<tr><td><strong>Bloqueio de tamanho por funcionário</strong></td><td>Retirar tamanho diferente do fixado exige autorização de supervisor + motivo registrados.</td></tr>
+<tr><td><strong>Captura automática de tamanhos</strong></td><td>A primeira retirada grava o tamanho usado como tamanho fixo do funcionário.</td></tr>
+<tr><td><strong>Janela de aviso de vencimento (dias)</strong></td><td>Define quando um EPI entra como “a vencer” no relatório de Tempo de Uso (padrão 30 dias).</td></tr>
+<tr><td><strong>Estoque baixo padrão</strong></td><td>Quantidade de alerta de estoque baixo quando o produto mesma não define mínimo próprio (padrão 10).</td></tr>
+</table>
+<p>Os parâmetros de biometria (exigir confirmação facial etc.) ficam em <a href="#biometria">Configurações → Biometria facial</a> (seção 9).</p>
+
+<h2 id="organizacao">5. Organização: setores, funções, centros de custo e funcionários</h2>
+<h3>5.1 Catálogos (Setores, Funções, Centros de Custo)</h3>
+<ul>
+  <li>Cadastro simples de <strong>nome (+ código, no caso de Centros de Custo)</strong>, com busca, <strong>exportação</strong> (XLSX/CSV) e <strong>importação</strong> de arquivo (CSV/XLSX até 10 MB; modos criar, atualizar ou criar e atualizar; opção <strong>Simular</strong> para validar antes; botão <strong>Baixar modelo XLSX</strong>).</li>
+  <li>Exclusão é bloqueada quando há funcionários ou outros vínculos usando o registro — inative/remo­va os vínculos antes.</li>
+</ul>
+
+<h3>5.2 Funcionários</h3>
+<p>Menu <span class="menu">Organização → Funcionários</span>:</p>
+<ol class="passos">
+  <li><strong>Novo funcionário</strong> (modal): nome, matrícula, e-mail, data de admissão, setor, função, centro de custo principal e secundário, grupo de EPI e tipo de acesso. Depois de criado, o cadastro completo abre para edição.</li>
+  <li><strong>Filtros:</strong> busca (nome/matrícula/e-mail), situação (Ativo/Inativo/Desligado), setor, função, centro de custo e grupo. <strong>Exportar/Importar</strong> seguem o mesmo padrão dos catálogos (modelo com colunas Nome, Matricula, Email, DataAdmissao, Situacao, Setor, Funcao, CentroCusto, CentroCusto2, Grupo).</li>
+  <li><strong>Editar</strong> tem 4 abas:</li>
+</ol>
+<ul>
+  <li><strong>Dados gerais:</strong> nome, matrícula (única por empresa), e-mail, admissão, situação, tipo de acesso, setor, função, centros de custo e grupo.</li>
+  <li><strong>Tamanhos e bloqueios:</strong> tamanho fixado por produto (vale para as retiradas) e regra por produto: <em>herdar</em> a regra da empresa, <em>habilitada</em> ou <em>desabilitada</em>.</li>
+  <li><strong>Produtos bloqueados:</strong> itens que o funcionário não pode retirar (máximo 10).</li>
+  <li><strong>Acesso:</strong> senha do dispositivo (usada como fallback no Ponto de Entrega — definir/remover com botões próprios) e cartão de acesso web com atalho para Usuários Web.</li>
+</ul>
+<div class="atencao">Funcionário com histórico (retiradas, treinamentos, fichas) <strong>não pode ser excluído</strong> — use a situação <strong>Desligado/Inativo</strong> para preservar o histórico. A exclusão só vale para cadastros sem nenhum vínculo.</div>
+
+<h2 id="estoque">6. Estoque: produtos, armazéns, saldos e movimentações</h2>
+<h3>6.1 Produtos (EPIs)</h3>
+<ul>
+  <li><strong>Novo produto</strong> (modal): nome, tempo máximo de uso (dias), regra de retirada obrigatória (herdar/habilitar/desabilitar), unidade de medida, unidades por embalagem e se permite devolução.</li>
+  <li><strong>Detalhe</strong> tem 3 abas: <strong>Dados básicos</strong> (inclui estoque mínimo, imagem PNG/JPG com miniatura na lista, “Permite devolução” e “Ativo”), <strong>Tamanhos</strong> (nome/código) e <strong>Certificados</strong> (nome, número do <strong>CA</strong> e validade).</li>
+  <li>Na lista, selos indicam <strong>Retirada obrigatória</strong>, <strong>Sem devolução</strong> e a situação (Ativo/Inativo). Exclusões são bloqueadas quando há estoque/histórico/vínculos.</li>
+</ul>
+
+<h3>6.2 Armazéns e saldos</h3>
+<ul>
+  <li>Cadastre cada local como <strong>Estoque</strong> ou <strong>Ponto de Entrega</strong> (o tipo “Ponto de Entrega” é usado no pareamento do tablet).</li>
+  <li>No detalhe do armazém: saldos por produto/tamanho/certificado com mínimo e situação (<strong>Normal / Estoque baixo / Sem estoque</strong>), busca por produto e exportação de <strong>saldos</strong> e da <strong>movimentação</strong>.</li>
+</ul>
+
+<h3>6.3 Movimentações de estoque</h3>
+<p>Menu <span class="menu">Estoque → Movimentações</span> → <strong>Nova movimentação</strong>:</p>
+<ul>
+  <li><strong>Entrada:</strong> compra/reposição que soma saldo.</li>
+  <li><strong>Ajuste:</strong> correção para uma nova quantidade (motivo recomendado — fica no histórico).</li>
+  <li><strong>Transferência:</strong> move saldo entre armazéns (origem → destino).</li>
+</ul>
+<p>O histórico completo (filtro por armazém, produto e período, com exportação) mostra quantidade, saldo anterior → posterior e motivo de cada lançamento. <strong>O ledger é imutável</strong> — erros se corrigem com um ajuste contrário, nunca editando o lançamento.</p>
+
+<h2 id="operacao">7. Operação: grupos, treinamentos e máquinas</h2>
+<h3>7.1 Grupos de EPI</h3>
+<p>O grupo define o conjunto de EPIs (e treinamentos) de cada função/setor. Menu <span class="menu">Operações → Grupos</span>:</p>
+<ul>
+  <li><strong>Produtos:</strong> itens do grupo com quantidade e período (dias) por item — é isso que aparece na retirada.</li>
+  <li><strong>Treinamentos:</strong> treinamentos obrigatórios/vinculados ao grupo, com validade.</li>
+  <li><strong>Funcionários:</strong> quem está no grupo (grupo com funcionários não pode ser excluído).</li>
+</ul>
+
+<h3>7.2 Treinamentos</h3>
+<ul>
+  <li>Cadastro com <strong>materiais</strong>: PDFs (até 20 MB) e vídeos MP4/WebM (até 100 MB), validados na subida.</li>
+  <li><strong>Registros:</strong> conclusão por funcionário (Pendente/Concluído/Vencido, duração) — alimenta o relatório de Registros de Treinamento. Remover registro apaga a conclusão (use com critério: fica no log de auditoria).</li>
+</ul>
+
+<h3>7.3 Máquinas (totens)</h3>
+<ul>
+  <li>Cadastro com nome, código (1–4 caracteres) e versão do app. A lista mostra status <strong>Online/Offline</strong>, saúde (%), canais e última sincronização.</li>
+  <li><strong>Canais (1–64):</strong> mapeiam posição → produto/tamanho/certificado/quantidade da máquina.</li>
+  <li>Aba <strong>Logs</strong>: últimas operações registradas pela máquina. Máquina com histórico não pode ser excluída.</li>
+</ul>
+
+<h2 id="transacoes">8. Operação diária: retiradas, devoluções e trocas</h2>
+<p>As telas de <strong>Retiradas, Devoluções e Trocas</strong> (menu Transações) têm filtros completos (funcionário, setor, centro de custo, produto, armazém, status, confirmação e período), detalhe em painel lateral e exportações XLSX/CSV imediatas ou em segundo plano. Os fundamentos operacionais estão no <strong>Manual do Usuário</strong> (seções 3–5); aqui ficam as regras que o administrador configura e audita:</p>
+<ul>
+  <li><strong>Retirada</strong> exige funcionário ativo, com grupo; respeita bloqueio de tamanho (autorização + motivo), produtos bloqueados, estoque disponível e a regra de retirada obrigatória. Ao confirmar, baixa o estoque de forma atômica e grava a <strong>movimentação</strong> correspondente.</li>
+  <li><strong>Devolução</strong> só aceita itens elegíveis (retirados líquidos de devoluções/trocas anteriores) e produtos com “permite devolução” — parcial ou total.</li>
+  <li><strong>Troca</strong> devolve o item antigo e entrega um novo (produto/tamanho/certificado) no mesmo lançamento.</li>
+  <li>Se a empresa exigir confirmação facial, a retirada tradicional é <strong>recusada</strong> e o sistema aponta para o Ponto de Entrega (proteção contra entrega sem comprovação).</li>
+  <li>Todas as consultas respeitam os <strong>setores permitidos</strong> do nível de acesso de quem opera.</li>
+</ul>
+
+<h2 id="biometria">9. Biometria facial e Ponto de Entrega</h2>
+<p>A confirmação facial é opcional por empresa. Quando ativada (<strong>exigirConfirmação</strong>), toda entrega pelo tablet exige verificação 1:1 + vivacidade no servidor (ou fallback autorizado) antes de registrar a retirada.</p>
+
+<h3>9.1 Parâmetros da empresa</h3>
+<p>Menu <span class="menu">Configurações → Biometria facial</span>, card <strong>Parâmetros da empresa</strong>:</p>
+<ul>
+  <li><strong>Exigir confirmação facial</strong> nas entregas (liga todo o fluxo).</li>
+  <li><strong>Limiar de similaridade</strong> (70–95): quanto maior, mais rigoroso — menos falsos positivos, mais recusas legítimas. Comece pelo padrão e ajuste com dados reais de uso.</li>
+  <li><strong>Exigir vivacidade</strong> (prova de pessoa presente) — recomendado manter ligado.</li>
+  <li><strong>Permitir fallback por senha do dispositivo</strong> e <strong>por supervisor</strong> — ligue só os métodos que a operação realmente usa; todo fallback é registrado com motivo.</li>
+</ul>
+<div class="atencao">Subir demais o limiar transforma o tablet em fonte de filas: se as recusas por “similaridade” crescerem, baixe alguns pontos antes de culpar o equipamento.</div>
+
+<h3>9.2 Cadastrar e revogar a biometria do funcionário</h3>
+<ol class="passos">
+  <li>Na mesma tela, selecione o funcionário (status: <strong>Ativa / Revogada / Pendente</strong>, qualidade, motor/modelo e datas).</li>
+  <li>Somente após obter o <strong>consentimento</strong> do funcionário (marcar o aceite do termo exibido), posicione a câmera frontal, capture e confirme com <strong>Capturar e cadastrar</strong> (ou <strong>Recadastrar biometria</strong> se já existir).</li>
+  <li>Para encerrar o uso, <strong>Revogar biometria</strong> com motivo — a revogação é registrada e o funcionário volta a depender de fallback/cadastro novo.</li>
+</ol>
+<ul>
+  <li>O sistema guarda apenas o <strong>template matemático cifrado</strong> — <strong>nunca a foto</strong> do rosto.</li>
+  <li>O card mostra a <strong>versão e a data do consentimento</strong> — guarde também a via formal do termo conforme sua política de privacidade (ver seção 15).</li>
+</ul>
+
+<h3>9.3 Pontos de entrega e pareamento de tablets</h3>
+<ol class="passos">
+  <li>Em <strong>Adicionar ponto de entrega</strong>, informe nome e o armazém (tipo Ponto de Entrega) vinculado.</li>
+  <li>Clique em <strong>Gerar código de pareamento</strong> (válido por 15 minutos, uso único) e informe ao operador do tablet.</li>
+  <li>No tablet, em <code>/entrega/parear</code>, o operador digita o código — o aparelho fica pareado por 180 dias.</li>
+  <li>Perdeu/roubou o tablet ou trocou de aparelho? <strong>Revogar ponto</strong> derruba o pareamento imediatamente; gere um novo código para o próximo.</li>
+</ol>
+
+<h3>9.4 Operação do posto (resumo)</h3>
+<p>O operador precisa da permissão <strong>Ponto de Entrega (Editar)</strong> e de tablet pareado. A fila mostra entregas preparadas pelo admin/operador web ou no próprio tablet; cada sessão expira em 15 minutos (configurável em <code>Entrega:ExpiracaoMinutos</code>). Detalhe do passo a passo no Manual do Usuário (seção 6). Indisponibilidade do motor facial <strong>falha fechada</strong>: sem verificação e sem fallback permitido configurado, a entrega não é registrada — por design.</p>
+
+<h2 id="fichas">10. Fichas de EPI: modelos, emissão e verificação</h2>
+<h3>10.1 Modelos de ficha</h3>
+<p>Menu <span class="menu">Fichas → Modelos de Ficha</span> → <strong>Novo modelo</strong> (copia as seções do modelo padrão) ou <strong>Abrir editor</strong>:</p>
+<ul>
+  <li>Configurações: título, papel (A4/Carta), orientação, fonte, logotipo, cores primária/secundária e margens.</li>
+  <li><strong>Seções</strong> (até 30): Cabeçalho, Dados do funcionário, Quebra de página, Texto livre, Tabela de transações e Assinatura — com preview ao vivo e botão <strong>Teste PDF</strong> para gerar uma amostra sem emitir.</li>
+  <li><strong>Definir como padrão:</strong> o modelo usado nas emissões rápidas. Não é possível excluir o único modelo nem o padrão.</li>
+</ul>
+
+<h3>10.2 Emitir (individual e em lote)</h3>
+<ul>
+  <li><strong>Emitir Ficha:</strong> funcionário + modelo + período opcional → PDF com <strong>código de verificação</strong> e QR. Cada emissão é registrada (código, hash, usuário, período).</li>
+  <li><strong>Fichas em Lote:</strong> modelo, setor/período, funcionários específicos, incluir inativos/desligados e gerar mesmo sem movimentações → ZIP com um PDF por funcionário, baixável em <strong>Relatórios → Exportações</strong>.</li>
+  <li><strong>Fichas Emitidas:</strong> histórico com filtros, <strong>Baixar PDF</strong> e link de verificação.</li>
+</ul>
+
+<h3>10.3 Verificação pública</h3>
+<p>Qualquer pessoa confere a ficha em <code>/fichas/verificar/{codigo}</code> (sem login): a página mostra funcionário, matrícula, emissão, período e o hash SHA-256 — ou “Ficha não encontrada”. Use esse link em fiscalizações e auditorias externas.</p>
+
+<h2 id="relatorios">11. Relatórios, tempo de uso e exportações</h2>
+<table>
+<tr><th>Relatório</th><th>Observações para o administrador</th></tr>
+<tr><td><strong>Retiradas / Devoluções / Trocas</strong></td><td>Filtros completos + exportação imediata (XLSX/CSV) ou em segundo plano.</td></tr>
+<tr><td><strong>Registros de Treinamento</strong></td><td>Status por funcionário/treinamento (Pendente/Concluído/Vencido).</td></tr>
+<tr><td><strong>Tempo de Uso de EPI</strong></td><td>Calculado pelo tempo máximo de uso de cada produto + janela “a vencer” das Regras de Negócio. O recálculo roda em job diário (03:00); <strong>Recalcular agora</strong> (permite quem tem Editar em Relatórios) força a atualização.</td></tr>
+<tr><td><strong>Agendar exportação</strong></td><td>Na tela Relatórios: tipo (retiradas, devoluções, trocas, treinamentos, tempo_uso, funcionários, produtos, estoque, movimentações, logs) e formato → arquivo em <strong>Exportações</strong>.</td></tr>
+<tr><td><strong>Exportações</strong></td><td>Fila pessoal de arquivos em segundo plano (lotes de fichas e relatórios grandes), com status/progresso e download com auditoria.</td></tr>
+</table>
+<div class="dica">Exportações de segundo plano são a melhor opção para relatórios longos: a tela não trava e o arquivo fica disponível para download assim que concluir.</div>
+
+<h2 id="notificacoes">12. Notificações e alertas</h2>
+<p>Menu <span class="menu">Configurações → Notificações</span> → <strong>Novo alerta</strong>:</p>
+<ul>
+  <li><strong>Tipos:</strong> estoque baixo, dispositivo offline, erro de retirada e tempo máximo de uso.</li>
+  <li><strong>Destinatários:</strong> até 20 e-mails; produtos monitorados (para estoque baixo); alerta ativo/inativo.</li>
+  <li><strong>Disparar</strong> envia teste imediato. A tabela <strong>Últimos envios</strong> mostra data, status e erros — use-a para diagnosticar SMTP.</li>
+</ul>
+<p>O envio usa o servidor de e-mail configurado na instalação (SMTP). Se nenhum alerta chegar, verifique primeiro essa configuração e depois os destinos cadastrados.</p>
+
+<h2 id="logs">13. Logs de auditoria e logs operacionais</h2>
+<ul>
+  <li><strong>Logs de Auditoria</strong> (<code>/logs-auditoria</code>): quem fez o quê e quando (usuário, ação, entidade, descrição com antes/depois, origem/IP). Filtros por texto, ação e período; exportação XLSX/CSV.</li>
+  <li><strong>Logs Operacionais</strong> (<code>/logs-operacionais</code>): eventos de sistema, usuários e máquinas (origem, máquina, categoria, ação). Idem filtros e exportação.</li>
+  <li>Ambos são <strong>somente leitura e imutáveis</strong> (o banco bloqueia UPDATE/DELETE) — servem como evidência em investigações e auditorias.</li>
+  <li>Permissão: apenas <strong>Visualizar</strong> (não há “editar log” — por design).</li>
+</ul>
+
+<h2 id="api">14. Integração de API e webhooks</h2>
+<p>Menu <span class="menu">Configurações → Integração de API</span>. Documentação completa em <code>/api/docs</code>.</p>
+<h3>14.1 API v1 (somente leitura)</h3>
+<ul>
+  <li>Base: <code>/api/v1</code> — funcionários, produtos, estoque, retiradas, devoluções, trocas e registros de treinamento, com paginação (<code>page</code>/<code>pageSize</code>, máx. 100).</li>
+  <li>Autenticação: chave em <code>Authorization: Bearer</code> ou <code>X-Api-Key</code> (hash SHA-256 no servidor — a chave em texto claro aparece <strong>uma única vez</strong> na criação; guarde-a no cofre).</li>
+  <li><strong>Criar chave:</strong> nome, validade em dias e IPs/CIDRs permitidos. <strong>Revogar</strong> mata a chave na hora.</li>
+</ul>
+<h3>14.2 Webhooks</h3>
+<ul>
+  <li>Cadastre nome, URL HTTPS e eventos: <code>retirada.criada</code>, <code>estoque.baixo</code>, <code>ficha.emitida</code> (ou <code>*</code> para todos).</li>
+  <li>Segredo opcional para assinar o payload (HMAC-SHA256) — exibido uma única vez; valide no receptor.</li>
+  <li>Ativar/desativar e excluir pela lista; falhas de entrega geram retentativa automática.</li>
+</ul>
+<div class="importante">Chave de API e segredo de webhook são credenciais: trate como senha. Se vazarem, <strong>revogue na hora</strong> e gere novas.</div>
+
+<h2 id="seguranca">15. Segurança, privacidade (LGPD) e boas práticas</h2>
+<ul>
+  <li><strong>Isolamento entre empresas:</strong> cada empresa só enxerga os próprios dados (filtros por tenant no aplicativo + regras no banco). Usuário de uma empresa não acessa outra — tente, se quiser auditar: o retorno é negação.</li>
+  <li><strong>Biometria e LGPD:</strong> template cifrado (nunca imagem), consentimento versionado por funcionário, finalidade documentada e revogação disponível. Mantenha o termo de consentimento formal da sua empresa arquivado e só cadastre quem consentiu.</li>
+  <li><strong>Trilhas imutáveis:</strong> logs de auditoria e movimentações de estoque não aceitam edição/remoção no banco — correções são lançamentos novos.</li>
+  <li><strong>Senhas e 2FA:</strong> exija 2FA de administradores e supervisores; rotacione senhas provisórias de imediato; revise usuários inativos periodicamente (desative quem saiu da empresa).</li>
+  <li><strong>Menor privilégio:</strong> níveis de acesso enxutos (visualizar à toa também expõe dados). Re force a restrição por setor onde fizer sentido.</li>
+  <li><strong>Chaves de API:</strong> escopo mínimo (IP liberado, validade curta) e rotação em caso de troca de fornecedor/pessoa.</li>
+  <li><strong>Backups e instalação:</strong> procedimentos de deploy, backup/restore e monitoramento em <code>docs/RUNBOOK-DEPLOY.md</code> — revise-os antes de qualquer atualização de produção.</li>
+</ul>
+
+<h2 id="suporte">16. Suporte: problemas frequentes</h2>
+<table>
+<tr><th>Sintoma</th><th>Causa provável / ação</th></tr>
+<tr><td>Usuário não recebe o convite/reset</td><td>Confira o e-mail cadastrado em Usuários Web; verifique caixa de spam; <strong>Reenviar convite</strong> (48 h) ou gerar novo link em <strong>Redefinir senha</strong> (2 h). Se persistir, revise o SMTP da instalação.</td></tr>
+<tr><td>“Usuário inativo” no login</td><td>Conta desativada — reative em Usuários Web (você não pode desativar a si mesmo; outro admin faz).</td></tr>
+<tr><td>2FA obrigatório travando o acesso</td><td>Concluir a ativação em Minha conta; sem isso o sistema não libera nenhuma tela. Celular novo = pedir reset ao administrador.</td></tr>
+<tr><td>Item não aparece na retirada</td><td>Funcionário sem grupo, item fora do grupo, produto inativo ou bloqueado para o funcionário. Confira em Funcionários e Grupos.</td></tr>
+<tr><td>Ficha em lote não fica pronta</td><td>Acompanhe em Relatórios → Exportações e no painel Jobs do AdminRC (<code>/hangfire</code>). Fila parada = investigar jobs/SMTP/banco.</td></tr>
+<tr><td>Alertas não chegam</td><td>Alerta ativo? E-mails corretos (máx. 20)? Veja <strong>Últimos envios</strong> e o SMTP configurado na instalação.</td></tr>
+<tr><td>Recusas faciais em excesso</td><td>Luz/enquadramento do posto; depois, reduza o limiar de similaridade alguns pontos e monitore. Sem cadastro: completar a biometria do funcionário.</td></tr>
+<tr><td>Tablet “não pareado”</td><td>Revogue o ponto antigo (se o aparelho sumiu) e gere novo código (15 min) para parear de novo.</td></tr>
+<tr><td>“Acesso negado” (403)</td><td>Ajustar Visualizar/Editar no nível do usuário (Níveis de Acesso). Lembre: Ponto de Entrega e Biometria exigem <strong>Editar</strong>.</td></tr>
+<tr><td>Empresa “sumiu” (página não encontrada)</td><td>Slug incorreto no endereço ou empresa desativada no AdminRC. Confira o subdomínio e o status em <code>/admin</code>.</td></tr>
+</table>
+
+<div class="dica">Para o dia a dia dos operadores (retiradas, tablet, fichas), distribua o <strong>Manual do Usuário</strong>. Este manual cobre configuração e administração — mantenha-o restrito aos administradores.</div>
+
+<p class="rodape-nota">NewWebEpi — Gestão de EPI · Manual do Administrador v1.0 (dez/2026). Referências internas: <code>docs/PONTO-ENTREGA-BIOMETRIA.md</code> (guia técnico de biometria/LGPD) e <code>docs/RUNBOOK-DEPLOY.md</code> (deploy, backup e rollback).</p>
+
+</body>
+</html>

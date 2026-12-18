@@ -28,7 +28,7 @@ public enum TipoMovimentacao
     Devolucao = 6, TrocaSaida = 7, TrocaEntrada = 8, Estorno = 9
 }
 public enum OrigemMovimentacao { Manual = 1, Retirada = 2, Devolucao = 3, Troca = 4, Importacao = 5 }
-public enum OrigemTransacao { Web = 1, Maquina = 2, Api = 3 }
+public enum OrigemTransacao { Web = 1, Maquina = 2, Api = 3, PontoEntrega = 4 }
 public enum StatusRetirada { Entregue = 1, Cancelada = 2 }
 public enum StatusEntrega { Sucesso = 1, Falha = 2 }
 public enum StatusRegistroTreinamento { Pendente = 1, Concluido = 2, Vencido = 3 }

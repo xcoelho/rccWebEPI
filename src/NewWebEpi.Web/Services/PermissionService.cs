@@ -19,13 +19,22 @@ public sealed class PermissionService
     {
         if (_cache != null) return _cache;
         var cache = new Dictionary<string, (bool, bool)>();
-        if (_user.IsAuthenticated && !_user.IsAdminRC && _user.NivelAcessoId.HasValue)
+        if (_user.IsAuthenticated && !_user.IsAdminRC && _user.Id.HasValue)
         {
-            var nivel = await _db.NiveisAcesso.Include(n => n.Permissoes).AsNoTracking()
-                .FirstOrDefaultAsync(n => n.Id == _user.NivelAcessoId.Value);
-            if (nivel != null)
-                foreach (var p in nivel.Permissoes)
-                    cache[p.Entidade] = (p.Visualizar, p.Editar);
+            // Lê o nível atual do banco (não o claim nivel_id do cookie), para que uma troca de
+            // nível feita pelo administrador passe a valer imediatamente, sem novo login.
+            var nivelId = await _db.Users.AsNoTracking()
+                .Where(u => u.Id == _user.Id.Value)
+                .Select(u => u.NivelAcessoId)
+                .FirstOrDefaultAsync();
+            if (nivelId.HasValue)
+            {
+                var nivel = await _db.NiveisAcesso.Include(n => n.Permissoes).AsNoTracking()
+                    .FirstOrDefaultAsync(n => n.Id == nivelId.Value);
+                if (nivel != null)
+                    foreach (var p in nivel.Permissoes)
+                        cache[p.Entidade] = (p.Visualizar, p.Editar);
+            }
         }
         _cache = cache;
         return cache;

@@ -4,11 +4,11 @@
 
 ## 1. Acesso e contas
 
-| Quem | Onde entra | Credencial inicial (seed/dev) |
+| Quem | Onde entra | Credencial inicial (dev/seed; em produção o AdminRC é criado com `SEED_ADMINRC_PASSWORD`) |
 |---|---|---|
-| **AdminRC** (plataforma) | Host base (`sistema.seudominio.com.br/admin`) | `admin@adminrc.local` / `AdminRC@2026!` |
-| **AdminEmpresa** | `empresa-a.dominio` | `admin` / `Admin@2026!` |
-| Supervisor | `empresa-a.dominio` | `supervisora` / `Super@2026!` |
+| **AdminRC** (plataforma) | Host base (`sistema.seudominio.com.br/admin`) | dev: `admin@adminrc.local` / `AdminRC@2026!` |
+| **AdminEmpresa** | `empresa-a.dominio` | dev: `admin` / `Admin@2026!` |
+| Supervisor | `empresa-a.dominio` | dev: `supervisora` / `Super@2026!` |
 
 - Senhas: mínimo 10 caracteres com maiúscula, minúscula, dígito e especial. Lockout após 5 falhas (15 min) + rate-limit de login.
 - **2FA obrigatório** para AdminRC/AdminEmpresa (em dev, o seed usa `Requer2FA=false` para facilitar testes).

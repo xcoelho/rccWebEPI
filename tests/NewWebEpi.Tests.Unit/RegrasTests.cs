@@ -133,12 +133,25 @@ public class RegrasTests
 
     [Theory]
     [InlineData("empresa-a", true)]
-    [InlineData("a", true)]
+    [InlineData("abc", true)]
+    [InlineData("a", false)]
+    [InlineData("ab", false)]
     [InlineData("empresa_a", false)]
     [InlineData("Empresa-A", false)]
     [InlineData("-empresa", false)]
     [InlineData("empresa-", false)]
     [InlineData("", false)]
     [InlineData(null, false)]
+    [InlineData("abcdefghijklmnopqrstuvwxyz0123456789abcd", true)]
+    [InlineData("abcdefghijklmnopqrstuvwxyz0123456789abcde", false)]
     public void SlugValido(string? slug, bool esperado) => Assert.Equal(esperado, Regras.SlugValido(slug));
+
+    [Theory]
+    [InlineData("admin", true)]
+    [InlineData("www", true)]
+    [InlineData("ADMIN", true)]
+    [InlineData("empresa-a", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void SlugReservado(string? slug, bool esperado) => Assert.Equal(esperado, Regras.SlugReservado(slug));
 }

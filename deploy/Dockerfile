@@ -20,5 +20,5 @@ ENV ASPNETCORE_URLS=http://+:8080 \
 USER app
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=5s --start-period=40s --retries=5 \
-  CMD curl -f http://localhost:8080/health/live || exit 1
+  CMD curl -fsS -H "Host: ${Tenant__BaseDomain:-localhost}" http://127.0.0.1:8080/health/live || exit 1
 ENTRYPOINT ["dotnet", "NewWebEpi.Web.dll"]

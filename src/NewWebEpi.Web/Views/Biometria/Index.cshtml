@@ -1,0 +1,260 @@
+@model BiometriaVm
+@{
+    var selecionado = Model.Selecionado;
+    var dados = new Dictionary<string, object?>
+    {
+        ["funcionarioId"] = selecionado?.Funcionario.Id.ToString(),
+        ["temSelecionado"] = selecionado != null,
+        ["consentimentoVersao"] = RegrasBiometria.VersaoConsentimentoAtual,
+        ["urlCapturar"] = selecionado != null ? $"/biometria/{selecionado.Funcionario.Id}/capturar" : null,
+        ["urlRevogar"] = selecionado != null ? $"/biometria/{selecionado.Funcionario.Id}/revogar" : null
+    };
+}
+<div class="card mb-2">
+    <div class="card-head">
+        <h2>Funcionários e biometria</h2>
+        <span class="muted small">O cadastro facial só é liberado após o aceite do termo de consentimento.</span>
+    </div>
+    <div class="card-pad">
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Funcionário</th>
+                        <th>Setor</th>
+                        <th>Status biométrico</th>
+                        <th>Detalhes do cadastro</th>
+                        <th class="actions-col">Ações</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (Model.Funcionarios.Count == 0)
+                    {
+                        <tr><td colspan="5"><div class="empty">@Html.Raw(Icons.Get("users"))<strong>Nenhum funcionário no seu escopo</strong><span>Ajuste os setores do seu nível de acesso.</span></div></td></tr>
+                    }
+                    @foreach (var item in Model.Funcionarios)
+                    {
+                        var ativa = item.BiometriaAtiva != null;
+                        <tr>
+                            <td>
+                                <span class="cell-main">@item.Funcionario.Nome</span>
+                                <span class="cell-sub mono">@item.Funcionario.Matricula</span>
+                            </td>
+                            <td>@(item.Funcionario.Setor?.Nome ?? "—")</td>
+                            <td>
+                                @if (ativa)
+                                {
+                                    <span class="badge green">Biometria ativa</span>
+                                    <span class="cell-sub">Qualidade @item.BiometriaAtiva!.Qualidade/100</span>
+                                }
+                                else if (item.Ultima?.Status == StatusBiometria.Revogada)
+                                {
+                                    <span class="badge neutral">Revogada</span>
+                                }
+                                else
+                                {
+                                    <span class="badge amber">Pendente</span>
+                                }
+                            </td>
+                            <td>
+                                @if (item.BiometriaAtiva != null)
+                                {
+                                    <span class="cell-sub">@item.BiometriaAtiva.Engine @item.BiometriaAtiva.ModeloVersao</span>
+                                    <span class="cell-sub">Cadastrada em @Fmt.DataHora(item.BiometriaAtiva.CriadoEmUtc)</span>
+                                }
+                                else if (item.Ultima?.RevogadoEmUtc != null)
+                                {
+                                    <span class="cell-sub">Revogada em @Fmt.DataHora(item.Ultima.RevogadoEmUtc)</span>
+                                    @if (!string.IsNullOrWhiteSpace(item.Ultima.RevogadoMotivo)) { <span class="cell-sub">@item.Ultima.RevogadoMotivo</span> }
+                                }
+                                else
+                                {
+                                    <span class="cell-sub muted">Sem captura de referência</span>
+                                }
+                            </td>
+                            <td class="actions-col">
+                                <a class="btn ghost xs" href="/biometria?funcionarioId=@item.Funcionario.Id#detalhe">Selecionar</a>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+@if (selecionado != null)
+{
+    <div class="card mb-2" id="detalhe">
+        <div class="card-head">
+            <h2>@selecionado.Funcionario.Nome</h2>
+            <span class="badge @(selecionado.BiometriaAtiva != null ? "green" : "amber")">@(selecionado.BiometriaAtiva != null ? "Biometria ativa" : "Biometria pendente")</span>
+        </div>
+        <div class="card-pad" style="display:grid;gap:16px">
+            <div class="form-grid">
+                <dl class="kv">
+                    <dt>Matrícula</dt><dd class="mono">@selecionado.Funcionario.Matricula</dd>
+                    <dt>Setor</dt><dd>@(selecionado.Funcionario.Setor?.Nome ?? "—")</dd>
+                    <dt>E-mail</dt><dd>@(selecionado.Funcionario.Email ?? "—")</dd>
+                    <dt>Situação</dt><dd>@Fmt.Rotulo(selecionado.Funcionario.Situacao)</dd>
+                </dl>
+                @if (selecionado.BiometriaAtiva != null)
+                {
+                    var b = selecionado.BiometriaAtiva;
+                    <dl class="kv">
+                        <dt>Consentimento</dt><dd>Versão @b.ConsentimentoVersao · aceito em @Fmt.DataHora(b.ConsentimentoAceitoEmUtc)</dd>
+                        <dt>Qualidade</dt><dd>@b.Qualidade/100 (mínimo @RegrasBiometria.QualidadeMinimaCadastro)</dd>
+                        <dt>Motor</dt><dd>@b.Engine · @b.ModeloVersao</dd>
+                        <dt>Cadastrada em</dt><dd>@Fmt.DataHora(b.CriadoEmUtc)</dd>
+                    </dl>
+                }
+                else
+                {
+                    <div class="alert warn">Nenhuma biometria ativa. O cadastro exige o aceite do consentimento abaixo.</div>
+                }
+            </div>
+
+            <div class="alert">
+                @Html.Raw(Icons.Get("alert"))
+                <div>
+                    <strong>Termo de consentimento biométrico — versão @RegrasBiometria.VersaoConsentimentoAtual</strong>
+                    <p class="small" style="margin-top:4px">Autorizo o uso da comparação facial exclusivamente para confirmar o recebimento de EPIs no Ponto de Entrega. Estou ciente de que apenas o template biométrico protegido é armazenado no servidor; nenhuma foto ou vídeo facial é gravado. Posso solicitar a revogação e a exclusão do template a qualquer momento junto ao administrador.</p>
+                </div>
+            </div>
+
+            <label class="check-field">
+                <input type="checkbox" id="bio-consent" />
+                <span>O funcionário leu e aceitou o termo de consentimento (versão @RegrasBiometria.VersaoConsentimentoAtual).</span>
+            </label>
+
+            <div class="bio-camera-row">
+                <div class="pe-camera-view" id="bio-camera-view">
+                    <div class="camera-top">
+                        <span class="live"><span class="pe-dot green"></span><span id="bio-camera-status">Câmera aguardando</span></span>
+                        <span class="mono">frontal · 640×480</span>
+                    </div>
+                    <span class="camera-corner tl" aria-hidden="true"></span>
+                    <span class="camera-corner tr" aria-hidden="true"></span>
+                    <span class="camera-corner bl" aria-hidden="true"></span>
+                    <span class="camera-corner br" aria-hidden="true"></span>
+                    <video id="bio-video" class="pe-video" autoplay playsinline muted hidden></video>
+                    <canvas id="bio-canvas" hidden></canvas>
+                    <div class="pe-camera-placeholder" id="bio-placeholder" aria-hidden="true">
+                        <svg viewBox="0 0 240 280">
+                            <path d="M120 28c-37 0-63 29-63 70 0 43 26 81 63 81s63-38 63-81c0-41-26-70-63-70Z" fill="#1a3852"/>
+                            <path d="M39 280c3-46 34-70 81-70s78 24 81 70Z" fill="#173249"/>
+                            <path d="M76 99c7-22 25-35 44-35s37 13 44 35" fill="none" stroke="#224664" stroke-width="7" stroke-linecap="round"/>
+                        </svg>
+                    </div>
+                </div>
+                <div class="bio-capture-panel">
+                    <strong>Capturas de referência</strong>
+                    <p class="muted small">3 frames em sequência (frontal). Qualidade mínima @RegrasBiometria.QualidadeMinimaCadastro/100. Nenhuma imagem é armazenada; somente o template protegido.</p>
+                    <div class="flex wrap">
+                        <button type="button" class="btn primary" id="bio-btn-capturar" data-funcionario-id="@selecionado.Funcionario.Id">@(selecionado.BiometriaAtiva != null ? "Recadastrar biometria" : "Capturar e cadastrar")</button>
+                        @if (selecionado.BiometriaAtiva != null)
+                        {
+                            <form method="post" action="/biometria/@selecionado.Funcionario.Id/revogar" data-confirm="Revogar a biometria facial e apagar o template?">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="motivo" value="Revogação pelo administrador" />
+                                <button type="submit" class="btn danger">Revogar biometria</button>
+                            </form>
+                        }
+                    </div>
+                    <p id="bio-status" class="muted small" role="status" aria-live="polite"></p>
+                    <p id="bio-error" class="form-error" role="alert" hidden></p>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<div class="card mb-2" id="parametros">
+    <div class="card-head">
+        <h2>Parâmetros da empresa</h2>
+        <span class="muted small">Valem para todas as entregas no Ponto de Entrega.</span>
+    </div>
+    <div class="card-pad">
+        <form method="post" action="/biometria/config" style="display:grid;gap:14px">
+            @Html.AntiForgeryToken()
+            <div class="form-grid">
+                <label class="check-field"><input type="checkbox" name="exigirConfirmacao" value="true" checked="@Model.Config.ExigirConfirmacao" /> Exigir confirmação no Ponto de Entrega</label>
+                <label class="field"><span>Limiar mínimo de similaridade (70–95)</span><input type="number" name="limiarSimilaridade" min="70" max="95" value="@Model.Config.LimiarSimilaridade" required /></label>
+                <label class="check-field"><input type="checkbox" name="exigirVivacidade" value="true" checked="@Model.Config.ExigirVivacidade" /> Exigir vivacidade (anti-spoofing)</label>
+                <label class="check-field"><input type="checkbox" name="permitirFallbackSenha" value="true" checked="@Model.Config.PermitirFallbackSenha" /> Permitir fallback com senha do dispositivo</label>
+                <label class="check-field"><input type="checkbox" name="permitirFallbackSupervisor" value="true" checked="@Model.Config.PermitirFallbackSupervisor" /> Permitir fallback com supervisor</label>
+            </div>
+            <p class="muted small">Com a flag desligada, o fluxo legado de retiradas continua funcionando. Ao ligar, as rotas antigas recusam a retirada e orientam para o Ponto de Entrega.</p>
+            <div><button type="submit" class="btn primary">Salvar parâmetros</button></div>
+        </form>
+    </div>
+</div>
+
+<div class="card mb-2" id="pontos">
+    <div class="card-head">
+        <h2>Pontos de entrega e pareamento</h2>
+        <span class="muted small">Cada tablet é pareado a um posto por código temporário.</span>
+    </div>
+    <div class="card-pad" style="display:grid;gap:12px">
+        @if (!string.IsNullOrWhiteSpace(Model.CodigoPareamento))
+        {
+            <div class="alert success" id="codigo-pareamento">
+                @Html.Raw(Icons.Get("check"))
+                <div>
+                    <strong>Código de pareamento@(string.IsNullOrWhiteSpace(Model.CodigoPareamentoPontoNome) ? "" : $" · {Model.CodigoPareamentoPontoNome}")</strong>
+                    <div class="mono" id="codigo-pareamento-valor" style="font-size:20px;letter-spacing:.08em">@Model.CodigoPareamento</div>
+                    <span class="small">Válido por 15 minutos, uso único. Digite em <span class="mono">/entrega/parear</span> no tablet@(Model.CodigoPareamentoExpiraEmUtc.HasValue ? ". Expira em " + Fmt.DataHora(Model.CodigoPareamentoExpiraEmUtc) : "")</span>
+                </div>
+            </div>
+        }
+        @if (Model.Pontos.Count == 0)
+        {
+            <div class="alert">Nenhum ponto de entrega cadastrado. Adicione um ponto e um armazém para parear o tablet.</div>
+        }
+        else
+        {
+            @foreach (var ponto in Model.Pontos)
+            {
+                <div class="list-row" data-ponto-id="@ponto.Id" data-ponto-nome="@ponto.Nome">
+                    <div>
+                        <strong>@ponto.Nome</strong>
+                        <span class="cell-sub">Armazém: @(Model.ArmazensNomes.GetValueOrDefault(ponto.ArmazemId) ?? "—") · @(ponto.TokenHash != null ? "Tablet pareado" : "Sem tablet pareado") · @(ponto.Ativo ? "Ativo" : "Inativo")</span>
+                    </div>
+                    <div class="flex wrap">
+                        <form method="post" action="/biometria/pontos/@ponto.Id/codigo">
+                            @Html.AntiForgeryToken()
+                            <button class="btn ghost xs" type="submit">Gerar código de pareamento</button>
+                        </form>
+                        <form method="post" action="/biometria/pontos/@ponto.Id/revogar" data-confirm="Revogar este ponto de entrega e desconectar o tablet?">
+                            @Html.AntiForgeryToken()
+                            <button class="btn danger xs" type="submit">Revogar ponto</button>
+                        </form>
+                    </div>
+                </div>
+            }
+        }
+        <form method="post" action="/biometria/pontos/salvar" class="form-grid" style="align-items:end">
+            @Html.AntiForgeryToken()
+            <label class="field"><span>Nome do ponto</span><input name="nome" maxlength="120" required placeholder="Ex.: Portaria 01" /></label>
+            <label class="field">
+                <span>Armazém</span>
+                <select name="armazemId" required>
+                    <option value="">Selecione…</option>
+                    @foreach (var a in Model.Armazens)
+                    {
+                        <option value="@a.Id">@a.Nome (@Fmt.Rotulo(a.Tipo))</option>
+                    }
+                </select>
+            </label>
+            <div><button class="btn primary" type="submit">Adicionar ponto de entrega</button></div>
+        </form>
+    </div>
+</div>
+
+<form id="bio-antiforgery" hidden>@Html.AntiForgeryToken()</form>
+<script id="biometria-data" type="application/json">@Html.Raw(JsonSerializer.Serialize(dados))</script>
+
+@section Scripts {
+    <script src="~/js/camera.js" asp-append-version="true"></script>
+    <script src="~/js/biometria.js" asp-append-version="true"></script>
+}

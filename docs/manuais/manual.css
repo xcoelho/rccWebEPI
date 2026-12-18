@@ -1,0 +1,50 @@
+/* Manual NewWebEpi — CSS compartilhado (tela + impressão/PDF)
+   Para alterar o visual dos dois manuais, edite apenas este arquivo. */
+:root {
+  --verde: #2e7d32; --verde-claro: #e8f5e9; --cinza: #455a64;
+  --borda: #cfd8dc; --texto: #263238; --fundo-aviso: #fff8e1; --fundo-ok: #e8f5e9;
+}
+* { box-sizing: border-box; }
+body {
+  font-family: "Segoe UI", Calibri, Arial, sans-serif; color: var(--texto);
+  line-height: 1.55; margin: 0 auto; max-width: 210mm; padding: 12mm 14mm;
+  font-size: 11.5pt; background: #fff;
+}
+h1, h2, h3 { color: var(--verde); line-height: 1.25; }
+h2 { font-size: 16pt; border-bottom: 2px solid var(--verde); padding-bottom: 4px; margin-top: 1.6em; }
+h3 { font-size: 12.5pt; margin-top: 1.2em; margin-bottom: .3em; }
+p, li { margin: .35em 0; }
+ul, ol { padding-left: 1.4em; }
+code { background: #eceff1; padding: 1px 5px; border-radius: 3px; font-size: 10.5pt; }
+strong { color: #1b5e20; }
+table { border-collapse: collapse; width: 100%; margin: .8em 0; font-size: 10.5pt; }
+th, td { border: 1px solid var(--borda); padding: 6px 8px; text-align: left; vertical-align: top; }
+th { background: var(--verde-claro); }
+tr { page-break-inside: avoid; }
+.capa { text-align: center; padding-top: 55mm; page-break-after: always; }
+.capa .logo { font-size: 30pt; font-weight: bold; color: var(--verde); }
+.capa .sub { font-size: 15pt; color: var(--cinza); margin-top: 4mm; }
+.capa .meta { margin-top: 40mm; color: var(--cinza); font-size: 11pt; }
+.sumario { background: #f5f7f5; border: 1px solid var(--borda); border-radius: 6px; padding: 4mm 6mm; }
+.sumario a { color: var(--verde); text-decoration: none; }
+.sumario li { margin: .25em 0; }
+.passos { background: #fafafa; border-left: 4px solid var(--verde); padding: 2mm 4mm 2mm 10mm; margin: .6em 0; }
+.dica, .atencao, .importante { border-radius: 6px; padding: 3mm 4mm; margin: .8em 0; page-break-inside: avoid; }
+.dica { background: var(--fundo-ok); border: 1px solid #a5d6a7; }
+.atencao { background: var(--fundo-aviso); border: 1px solid #ffe082; }
+.importante { background: #ffebee; border: 1px solid #ef9a9a; }
+.dica::before { content: "💡 Dica: "; font-weight: bold; }
+.atencao::before { content: "⚠️ Atenção: "; font-weight: bold; }
+.importante::before { content: "🔒 Importante: "; font-weight: bold; }
+.menu { font-weight: bold; color: var(--cinza); }
+.rodape-nota { color: var(--cinza); font-size: 10pt; border-top: 1px solid var(--borda); margin-top: 2em; padding-top: 1em; }
+@page { size: A4; margin: 14mm 13mm 16mm 13mm; }
+@media print {
+  body { padding: 0; max-width: none; }
+  h2, h3 { page-break-after: avoid; }
+  a { color: inherit; }
+}
+@media screen {
+  body { box-shadow: 0 0 12px rgba(0,0,0,.15); margin-top: 6mm; margin-bottom: 6mm; background: #fff; }
+  body::before { content: "Use Ctrl+P (Imprimir) para salvar como PDF. Para editar, altere este arquivo HTML (e o manual.css, se mudar o visual)."; display: block; background: #e3f2fd; border: 1px solid #90caf9; border-radius: 6px; padding: 3mm 4mm; margin-bottom: 6mm; font-size: 10.5pt; }
+}

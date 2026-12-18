@@ -8,6 +8,26 @@
 
 ---
 
+## Ponto de Entrega Online com confirmação facial (implementação 17/12/2026)
+
+> Plano: bloco "Ponto de Entrega Online com confirmação facial" · Guia: `docs/PONTO-ENTREGA-BIOMETRIA.md`
+
+### Implementado e verificado
+- [x] Fase 0 — contrato `IFaceBiometriaService`, `DevFaceBiometriaService` (stub determinístico bloqueado em Production), `HttpFaceBiometriaService` (API key/timeout/falha fechada), scaffold `deploy/face-engine` (FastAPI, healthcheck, sem porta pública) integrado aos compose dev/prod com `FACE_ENGINE_API_KEY`
+- [x] Fase 1 — domínio `EntregaOnline.cs` + DbSets/EF, índices únicos/filtrados, RowVersion, RLS `SqlSeguranca.TabelasTenant`, migration `AddPontoEntregaBiometria` com backfill (config default + permissões `ponto_entrega`/`biometria`), `SeedService`, `Permissoes` (26 entidades), `BiometriaTemplateProtector` Data Protection (`NewWebEpi.BiometriaTemplate.v1`), `BiometriaService`, `BiometriaController`, `Views/Biometria/Index.cshtml`, `biometria.js`, `camera.js`
+- [x] Fase 2 — `RetiradaPreparoService` compartilhado (retiradas legadas + Ponto de Entrega); `TransacaoService.ValidarRetiradaAsync`, `RegistrarRetiradaConfirmadaAsync` (commit atômico, idempotência, `ConfirmacaoEntrega`, `OrigemTransacao.PontoEntrega`, logs/auditoria, bloqueio legado com flag ligada); `PontoEntregaController`, `PontoEntregaDeviceFilter`, fila/preparo/confirmação/fallback/cancelamento/comprovante; `_PontoEntregaLayout`, CSS, JS da máquina de estados, modal de fallback, PWA (`manifest.webmanifest`, `sw.js`), headers `camera=(self)`/CSP
+- [x] Fase 3 — comprovante com print, bloco "Recebimento confirmado" em `Retiradas/_Detalhes`, nota de confirmação na ficha, links no `_Layout` com permissões, `ManutencaoJobs.LimparEntregasExpiradas` (+ job recorrente 15 min), scripts `deploy/scripts/deploy-vps.sh` (face-engine/health), README e guia técnico/LGPD
+- [x] Continuidade — coluna e filtro "Confirmação" (`comConfirmacao=true|false`) em `Retiradas`/relatório com coluna `Confirmação`/`Confirmacao` nas exportações XLSX/CSV; `face-engine` com `FACE_ENGINE_URL`/`FACE_ENGINE_NAME`/`FACE_ENGINE_MODEL_VERSION` e metadados no `/health`; CI com SQL Server de serviço para integração, script Node `pwa-camera-unit.mjs` (câmera/SW em sandbox) e e2e no stack dev (`fluxos-http` → `biometria-admin` → `entrega-online-biometria` com `face-engine` no compose)
+- [x] Fechamento em código — circuit breaker formal no `HttpFaceBiometriaService` (`FaceEngine:CircuitBreaker*`: 5 falhas/30s, só transporte/5xx, meia-abertura, 4xx não abre); e2e Playwright `entrega-camera-falsa.spec.mjs` com câmera falsa (`--use-fake-device-for-media-stream`); coluna configurável `confirmado_por` ("Confirmado por") na ficha (DTO + `FichaService` + `FichaPdfGenerator` + editor `ficha-editor.js`, sem migration); CI publica `newwebepi-face-engine` no GHCR e roda o Playwright de câmera no job `smoke`; scripts `ct-complementar`/`bug015`/`bug017` corrigidos para honrar `EPI_BASE_A` e IDs dinâmicos do seed
+- [x] Testes — unitários **119/119** (112 anteriores + 7 do circuit breaker); integração **27/27** (anteriores + ficha "Confirmado por" com retirada legada quando a coluna é habilitada no modelo); `dotnet ef migrations has-pending-model-changes` = **No changes**; Node `pwa-camera-unit.mjs` **0 falhas** (28 verificações); `biometria-admin.mjs` **26/26**; `entrega-online-biometria.mjs` **49/49**; Playwright `entrega-camera-falsa` **1/1** (chromium-1440); `fluxos-http` **0 falhas**, `ct-complementar` **34/34**, `bug015`/`bug016`/`bug017` **0 falhas**, `regressao-varredura` **39/39**, `regressao-webhooks` **13/13** — regressões rodadas em banco limpo com a flag desligada (o `regressao-webhooks` exige a flag desligada porque registra pela rota legada)
+
+### Pendências operacionais (antes do rollout)
+- [ ] Fase 0 campo: homologar modelo/engine com licença comercial + acurácia (óculos de proteção/capacete/iluminação) e substituir placeholder de `deploy/face-engine/main.py`; validar HTTPS/câmera em tablet Android real
+- [ ] LGPD: revisar termo/versão, retenção, RIPD/DPO e fluxo de revogação/exclusão antes do piloto
+- [ ] Piloto em uma empresa: ativar `ExigirConfirmacao`, monitorar aprovação/falsos negativos/fallback/latência e calibrar limiar
+
+---
+
 ## Resumo do cronograma
 
 | Etapa | Situação |

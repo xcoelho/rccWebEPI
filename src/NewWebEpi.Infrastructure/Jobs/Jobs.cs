@@ -1,5 +1,6 @@
 using Hangfire;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using NewWebEpi.Application;
 using NewWebEpi.Domain;
 using NewWebEpi.Infrastructure.Persistence;
@@ -51,12 +52,15 @@ public sealed class ManutencaoJobs
     private readonly AppDbContext _db;
     private readonly ITransacaoService _transacao;
     private readonly INotificacaoService _notificacoes;
-    public ManutencaoJobs(AppDbContext db, ITransacaoService transacao, INotificacaoService notificacoes)
-    { _db = db; _transacao = transacao; _notificacoes = notificacoes; }
+    private readonly Microsoft.Extensions.Configuration.IConfiguration _cfg;
+    public ManutencaoJobs(AppDbContext db, ITransacaoService transacao, INotificacaoService notificacoes, Microsoft.Extensions.Configuration.IConfiguration cfg)
+    { _db = db; _transacao = transacao; _notificacoes = notificacoes; _cfg = cfg; }
 
     [AutomaticRetry(Attempts = 1)]
     public async Task ExecutarDiario()
     {
+        await LimparEntregasExpiradas();
+        await PurgarAuditoriaAsync();
         var empresas = await _db.Empresas.Where(e => e.Ativo).Select(e => e.Id).ToListAsync();
         foreach (var id in empresas)
         {
@@ -69,6 +73,43 @@ public sealed class ManutencaoJobs
                 await _notificacoes.DispararAsync(id, TipoAlerta.ErroRetirada);
             }
             catch { /* continua nas demais empresas */ }
+        }
+    }
+
+    [AutomaticRetry(Attempts = 1)]
+    public async Task LimparEntregasExpiradas()
+    {
+        var agora = DateTimeOffset.UtcNow;
+        await _db.EntregasPendentes
+            .Where(e => e.Status == StatusEntregaPendente.AguardandoConfirmacao && e.ExpiraEmUtc <= agora)
+            .ExecuteUpdateAsync(u => u.SetProperty(e => e.Status, StatusEntregaPendente.Expirada));
+        await _db.VerificacoesFaciais
+            .Where(v => v.Resultado == ResultadoVerificacaoFacial.Pendente && v.ExpiraEmUtc <= agora)
+            .ExecuteUpdateAsync(u => u
+                .SetProperty(v => v.Resultado, ResultadoVerificacaoFacial.Recusada)
+                .SetProperty(v => v.Motivo, "desafio_expirado")
+                .SetProperty(v => v.ConcluidaEmUtc, (DateTimeOffset?)agora));
+    }
+
+    /// <summary>Retenção opcional da auditoria (Auditoria:RetencaoDias; 0 = mantém tudo).</summary>
+    private async Task PurgarAuditoriaAsync(CancellationToken ct = default)
+    {
+        var dias = _cfg.GetValue("Auditoria:RetencaoDias", 0);
+        if (dias <= 0) return;
+        var corte = DateTimeOffset.UtcNow.AddDays(-dias);
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        try
+        {
+            await _db.Database.ExecuteSqlRawAsync("EXEC sp_set_session_context @key=N'PermitirPurgaAuditoria', @value=1, @read_only=0", ct);
+            await _db.AuditLogs.Where(a => a.CriadoEmUtc < corte).ExecuteDeleteAsync(ct);
+            await _db.Database.ExecuteSqlRawAsync("EXEC sp_set_session_context @key=N'PermitirPurgaAuditoria', @value=0, @read_only=0", ct);
+            await tx.CommitAsync(ct);
+        }
+        catch
+        {
+            try { await _db.Database.ExecuteSqlRawAsync("EXEC sp_set_session_context @key=N'PermitirPurgaAuditoria', @value=0, @read_only=0"); } catch { }
+            await tx.RollbackAsync(ct);
+            throw;
         }
     }
 }

@@ -1,25 +1,23 @@
-# Prod: TLS automático (Let's Encrypt) no domínio base + wildcard de tenants.
-# Requer DNS raiz e *.BASE_DOMAIN apontando para a VPS.
-{$BASE_DOMAIN} {
+# Prod: TLS on-demand por host (HTTP-01), compatível com a imagem caddy:2 padrão.
+# O endpoint /internal/caddy/ask aprova apenas o domínio base, admin/www e slugs de empresas ativas.
+# Alternativa: imagem custom (xcaddy) com plugin DNS do provedor para certificado wildcard DNS-01.
+{
+	email {$CADDY_EMAIL}
+	on_demand_tls {
+		ask http://web:8080/internal/caddy/ask
+	}
+}
+
+https:// {
 	encode zstd gzip
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
 		X-Content-Type-Options nosniff
-		X-Frame-Options SAMEORIGIN
 		Referrer-Policy strict-origin-when-cross-origin
 		-Server
 	}
-	reverse_proxy web:8080
-}
-
-*.{$BASE_DOMAIN} {
-	encode zstd gzip
-	header {
-		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
-		X-Content-Type-Options nosniff
-		X-Frame-Options SAMEORIGIN
-		Referrer-Policy strict-origin-when-cross-origin
-		-Server
+	tls {
+		on_demand
 	}
 	reverse_proxy web:8080
 }

@@ -1,7 +1,8 @@
 // BUG-015: salvar produto com imagem redirecionava para /produtos/{id} (404).
 // Valida: login -> GET detalhe -> POST salvarbasico (multipart com PNG) -> 302 p/ /produtos/detalhe/{id} -> GET detalhe 200 -> GET imagem 200.
 const BASE = process.env.EPI_BASE_A || 'http://empresa-a.localhost:5080';
-const PRODUTO_ID = '01a2824a-8187-7e4d-9480-6cb0a7cdfeb8'; // Botina de Segurança Bico Composite (seed empresa-a)
+// O seed gera IDs dinâmicos (Guid v7); localiza a Botina na lista de produtos em vez de fixar um ID.
+let PRODUTO_ID = process.env.EPI_PRODUTO_BOTINA_ID || '';
 let falhas = 0;
 const ok = (d, c, e = '') => { console.log(`${c ? 'OK  ' : 'FAIL'} ${d}${e ? ' — ' + e : ''}`); if (!c) falhas++; };
 const token = h => (h.match(/name="__RequestVerificationToken"[^>]*value="([^"]+)"/) || [])[1] || '';
@@ -39,6 +40,16 @@ const s = new Sessao(BASE);
   const p = await fetch(BASE + '/entrar', { method: 'POST', headers: s.headers({ 'Content-Type': 'application/x-www-form-urlencoded' }), body: body.toString(), redirect: 'manual' });
   s.gravarCookies(p);
   ok('login admin (302)', p.status === 302, `status=${p.status}`);
+}
+
+// localiza a Botina na lista (seed usa IDs dinâmicos; o nome vem com entidade HTML)
+if (!PRODUTO_ID) {
+  const lista = await fetch(BASE + '/produtos', { headers: s.headers(), redirect: 'manual' });
+  s.gravarCookies(lista);
+  const listaHtml = await lista.text();
+  const mBotina = listaHtml.match(/href="\/produtos\/detalhe\/([0-9a-fA-F-]{36})"[^>]*>\s*Botina/);
+  PRODUTO_ID = mBotina ? mBotina[1] : '';
+  ok('Botina localizada na lista de produtos', !!PRODUTO_ID);
 }
 
 // detalhe atual (pega token + valores atuais dos campos)

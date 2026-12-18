@@ -21,7 +21,7 @@ public sealed class TenantResolutionMiddleware
     public async Task InvokeAsync(HttpContext ctx, AppDbContext db, ITenantContext tenant, SignInManager<ApplicationUser> signIn)
     {
         var path = ctx.Request.Path.Value ?? "/";
-        if (path.StartsWith("/health") || path.StartsWith("/css") || path.StartsWith("/js") || path.StartsWith("/lib") || path.StartsWith("/favicon"))
+        if (path.StartsWith("/health") || path.StartsWith("/internal/caddy") || path.StartsWith("/css") || path.StartsWith("/js") || path.StartsWith("/lib") || path.StartsWith("/favicon"))
         {
             await _next(ctx);
             return;
@@ -152,8 +152,8 @@ public sealed class SecurityHeadersMiddleware
             h["X-Content-Type-Options"] = "nosniff";
             h["X-Frame-Options"] = "DENY";
             h["Referrer-Policy"] = "strict-origin-when-cross-origin";
-            h["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
-            h["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+            h["Permissions-Policy"] = "camera=(self), microphone=(), geolocation=()";
+            h["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
             if (!_env.IsDevelopment() && ctx.Request.IsHttps)
                 h["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains";
             if (ctx.Request.Path.StartsWithSegments("/hangfire")) h["X-Frame-Options"] = "SAMEORIGIN";

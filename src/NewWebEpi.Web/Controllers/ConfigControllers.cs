@@ -228,12 +228,13 @@ public class NiveisAcessoController : BaseController
 public class UsuariosController : BaseController
 {
     private readonly UserManager<ApplicationUser> _users;
+    private readonly SignInManager<ApplicationUser> _signIn;
     private readonly TokenService _tokens;
     private readonly IEmailSenderService _email;
     public UsuariosController(AppDbContext db, ITenantContext tenant, ICurrentUser user, IDateTimeProvider dt, IAuditService audit,
-        PermissionService perm, IConfiguration cfg, UserManager<ApplicationUser> users, TokenService tokens, IEmailSenderService email)
+        PermissionService perm, IConfiguration cfg, UserManager<ApplicationUser> users, SignInManager<ApplicationUser> signIn, TokenService tokens, IEmailSenderService email)
         : base(db, tenant, user, dt, audit, perm, cfg)
-    { _users = users; _tokens = tokens; _email = email; }
+    { _users = users; _signIn = signIn; _tokens = tokens; _email = email; }
 
     [HttpGet]
     public async Task<IActionResult> Index(CancellationToken ct)
@@ -341,10 +342,18 @@ public class UsuariosController : BaseController
             var antigo = await Db.Funcionarios.FirstOrDefaultAsync(f => f.Id == user.FuncionarioId && f.EmpresaId == EmpresaId, ct);
             if (antigo != null) antigo.AcessoWeb = false;
         }
+        var nivelMudou = user.NivelAcessoId != nivelId;
+        var funcionarioMudou = user.FuncionarioId != funcionarioId;
+        var requer2FaMudou = user.Requer2FA != requer2fa;
         user.NomeExibicao = nome; user.NivelAcessoId = nivelId; user.FuncionarioId = funcionarioId; user.Requer2FA = requer2fa;
         if (func != null) func.AcessoWeb = true;
         var res = await _users.UpdateAsync(user);
         if (!res.Succeeded) { Erro(string.Join(" ", res.Errors.Select(e => e.Description))); return Redirect("/usuarios"); }
+        if (nivelMudou || funcionarioMudou || requer2FaMudou)
+        {
+            await _users.UpdateSecurityStampAsync(user);
+            if (UserAtual.Id == user.Id) await _signIn.RefreshSignInAsync(user);
+        }
         await Db.SaveChangesAsync(ct);
         await Audit.RegistrarAsync("Atualizar", "UsuarioWeb", user.Id.ToString(), $"Usuário web {nome} atualizado.");
         Ok("Usuário atualizado.");

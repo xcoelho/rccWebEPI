@@ -99,10 +99,50 @@ public sealed class FichaService
             .Include(r => r.Itens).ThenInclude(i => i.Tamanho).Include(r => r.Itens).ThenInclude(i => i.Certificado)
             .Where(r => r.FuncionarioId == funcionarioId && r.EmpresaId == empresaId)
             .OrderByDescending(r => r.DataEntrega).ToListAsync(ct);
+        var confirmacoes = await _db.ConfirmacoesEntrega.AsNoTracking()
+            .Where(c => c.EmpresaId == empresaId && c.FuncionarioId == funcionarioId)
+            .Select(c => new { c.RetiradaId, c.Metodo, c.CodigoVerificacao, c.ConfirmadoEmUtc, c.SupervisorNome, c.OperadorUsuarioId })
+            .ToListAsync(ct);
+        var operadorIds = confirmacoes.Select(c => c.OperadorUsuarioId).Where(id => id != Guid.Empty).Distinct().ToList();
+        var operadores = operadorIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await _db.Users.IgnoreQueryFilters().AsNoTracking()
+                .Where(u => operadorIds.Contains(u.Id))
+                .Select(u => new { u.Id, Nome = u.NomeExibicao ?? u.Email ?? u.UserName })
+                .ToDictionaryAsync(u => u.Id, u => u.Nome, ct);
+        string RotuloMetodo(MetodoConfirmacaoEntrega m) => m switch
+        {
+            MetodoConfirmacaoEntrega.BiometriaFacial => "biometria facial",
+            MetodoConfirmacaoEntrega.SenhaDispositivo => "senha do dispositivo",
+            _ => "autorização do supervisor"
+        };
+        string RotuloMetodoColuna(MetodoConfirmacaoEntrega m) => m switch
+        {
+            MetodoConfirmacaoEntrega.BiometriaFacial => "Biometria facial",
+            MetodoConfirmacaoEntrega.SenhaDispositivo => "Senha do dispositivo",
+            _ => "Supervisor"
+        };
+        var confirmacoesPorRetirada = confirmacoes.GroupBy(c => c.RetiradaId).ToDictionary(g => g.Key, g => g.First());
         foreach (var r in retiradas.Where(r => NoPeriodo(r.DataEntrega)))
         {
             foreach (var it in r.Itens)
             {
+                var obs = r.Observacao ?? "";
+                var confirmadoPor = "-";
+                if (confirmacoesPorRetirada.TryGetValue(r.Id, out var conf))
+                {
+                    var metodo = RotuloMetodo(conf.Metodo);
+                    var nota = $"Recebimento confirmado: {metodo} em {TimeZoneInfo.ConvertTime(conf.ConfirmadoEmUtc, local).ToString("dd/MM/yyyy HH:mm", CultureInfo.GetCultureInfo("pt-BR"))} ({conf.CodigoVerificacao}).";
+                    obs = string.IsNullOrWhiteSpace(obs) ? nota : obs + " — " + nota;
+                    var operador = conf.OperadorUsuarioId != Guid.Empty && operadores.TryGetValue(conf.OperadorUsuarioId, out var nomeOp) && !string.IsNullOrWhiteSpace(nomeOp)
+                        ? nomeOp
+                        : null;
+                    confirmadoPor = conf.Metodo == MetodoConfirmacaoEntrega.AutorizacaoSupervisor && !string.IsNullOrWhiteSpace(conf.SupervisorNome)
+                        ? $"{RotuloMetodoColuna(conf.Metodo)} ({conf.SupervisorNome})"
+                        : operador != null
+                            ? $"{RotuloMetodoColuna(conf.Metodo)} — {operador}"
+                            : RotuloMetodoColuna(conf.Metodo);
+                }
                 linhas.Add(new FichaMovimentacaoLinha
                 {
                     Quando = r.DataEntrega,
@@ -119,7 +159,8 @@ public sealed class FichaService
                     Total = it.TotalUnidades.ToString("0.####", CultureInfo.GetCultureInfo("pt-BR")),
                     TipoEntrega = r.TipoEntrega,
                     Status = r.Status.ToString(),
-                    Observacao = r.Observacao ?? ""
+                    ConfirmadoPor = confirmadoPor,
+                    Observacao = obs
                 });
             }
         }
@@ -139,7 +180,7 @@ public sealed class FichaService
                     TempoMaxUso = "-", LocalSolicitacao = d.Armazem?.Nome ?? "-", Autorizacao = "-",
                     Quantidade = it.Quantidade.ToString("0.####", CultureInfo.GetCultureInfo("pt-BR")),
                     Total = it.TotalUnidades.ToString("0.####", CultureInfo.GetCultureInfo("pt-BR")),
-                    TipoEntrega = "-", Status = d.Status.ToString(), Observacao = d.Observacao ?? ""
+                    TipoEntrega = "-", Status = d.Status.ToString(), ConfirmadoPor = "-", Observacao = d.Observacao ?? ""
                 });
             }
         }
@@ -163,14 +204,14 @@ public sealed class FichaService
                     TempoMaxUso = "-", LocalSolicitacao = t.Armazem?.Nome ?? "-", Autorizacao = "-",
                     Quantidade = it.Quantidade.ToString("0.####", CultureInfo.GetCultureInfo("pt-BR")),
                     Total = it.TotalUnidades.ToString("0.####", CultureInfo.GetCultureInfo("pt-BR")),
-                    TipoEntrega = "-", Status = t.Status.ToString(),
+                    TipoEntrega = "-", Status = t.Status.ToString(), ConfirmadoPor = "-",
                     Observacao = $"Devolvido: {it.ProdutoDevolvido?.Nome} ({tamDevNome}){(string.IsNullOrWhiteSpace(t.Observacao) ? "" : " — " + t.Observacao)}"
                 });
             }
         }
 
         string codigo;
-        do { codigo = "EPI-" + Guid.NewGuid().ToString("N")[..10].ToUpperInvariant(); }
+        do { codigo = "EPI-" + Guid.NewGuid().ToString("N")[..16].ToUpperInvariant(); }
         while (await _db.FichasEmitidas.IgnoreQueryFilters().AnyAsync(f => f.CodigoVerificacao == codigo, ct));
 
         var urlVerificacao = string.IsNullOrWhiteSpace(urlBase)

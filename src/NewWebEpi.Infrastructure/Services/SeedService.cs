@@ -25,15 +25,42 @@ public sealed class SeedService
         if (await _db.Empresas.AnyAsync(ct)) return;
 
         var agora = _dt.UtcNow;
+        var ambiente = _cfg["ASPNETCORE_ENVIRONMENT"] ?? "";
+        var ehProducao = string.Equals(ambiente, "Production", StringComparison.OrdinalIgnoreCase);
+        var incluirDemo = _cfg.GetValue("Seed:IncluirDemo", !ehProducao);
+        if (ehProducao && incluirDemo)
+            throw new InvalidOperationException("Seed:IncluirDemo=true não é permitido em Production. O seed de produção cria apenas o AdminRC.");
+
+        var adminEmail = (_cfg["Seed:AdminRcEmail"] ?? "admin@adminrc.local").Trim().ToLowerInvariant();
 
         // ---------- AdminRC ----------
-        var adminRc = new ApplicationUser
+        var adminRc = await _db.Users.FirstOrDefaultAsync(u => u.TipoEscopo == TipoEscopoUsuario.AdminRC
+            && u.NormalizedEmail == adminEmail.ToUpperInvariant(), ct);
+        if (adminRc == null)
         {
-            Id = Guid.CreateVersion7(), UserName = "RC:admin@adminrc.local", Email = "admin@adminrc.local",
-            EmailConfirmed = true, NomeExibicao = "Administrador AdminRC", TipoEscopo = TipoEscopoUsuario.AdminRC,
-            Ativo = true, Requer2FA = false, CriadoEmUtc = agora
-        };
-        await CriarUsuarioAsync(adminRc, "AdminRC@2026!");
+            var senhaAdmin = _cfg["Seed:AdminRcPassword"];
+            if (string.IsNullOrWhiteSpace(senhaAdmin))
+            {
+                if (ehProducao)
+                    throw new InvalidOperationException("Defina Seed:AdminRcPassword (env SEED_ADMINRC_PASSWORD) para criar o AdminRC no primeiro deploy de Production.");
+                senhaAdmin = "AdminRC@2026!";
+            }
+            else
+            {
+                var erroSenha = Regras.ValidarSenhaForte(senhaAdmin);
+                if (erroSenha != null)
+                    throw new InvalidOperationException("Seed:AdminRcPassword inválida: " + erroSenha);
+            }
+            adminRc = new ApplicationUser
+            {
+                Id = Guid.CreateVersion7(), UserName = "RC:" + adminEmail, Email = adminEmail,
+                EmailConfirmed = true, NomeExibicao = "Administrador AdminRC", TipoEscopo = TipoEscopoUsuario.AdminRC,
+                Ativo = true, Requer2FA = false, CriadoEmUtc = agora
+            };
+            await CriarUsuarioAsync(adminRc, senhaAdmin);
+        }
+
+        if (!incluirDemo) return;
 
         // ---------- Empresa A ----------
         var empresaA = new Empresa
@@ -49,6 +76,11 @@ public sealed class SeedService
         {
             EmpresaId = empresaId, RetiradaObrigatoria = true, BloqueioTamanhoPorFuncionario = true,
             CapturaAutomaticaTamanhos = true, JanelaAvisoVencimentoDias = 30, EstoqueBaixoPadrao = 10, AtualizadoEmUtc = agora
+        });
+        _db.ConfiguracoesBiometria.Add(new ConfiguracaoBiometria
+        {
+            EmpresaId = empresaId, ExigirConfirmacao = false, LimiarSimilaridade = RegrasBiometria.LimiarPadrao,
+            ExigirVivacidade = true, PermitirFallbackSenha = false, PermitirFallbackSupervisor = false, AtualizadoEmUtc = agora
         });
 
         var nivelAdmin = new NivelAcesso
@@ -66,7 +98,7 @@ public sealed class SeedService
         };
         foreach (var ent in Permissoes.Entidades)
         {
-            var podeEditar = ent.Chave is "funcionarios" or "retiradas" or "devolucoes" or "trocas";
+            var podeEditar = ent.Chave is "funcionarios" or "retiradas" or "devolucoes" or "trocas" or "ponto_entrega";
             nivelSupervisor.Permissoes.Add(new NivelAcessoPermissao { EmpresaId = empresaId, NivelAcessoId = nivelSupervisor.Id, Entidade = ent.Chave, Visualizar = true, Editar = podeEditar });
         }
         _db.NiveisAcesso.Add(nivelSupervisor);
@@ -408,6 +440,11 @@ public sealed class SeedService
         _db.Empresas.Add(empresaB);
         var empresaIdB = empresaB.Id;
         _db.RegrasNegocio.Add(new RegraNegocio { EmpresaId = empresaIdB, RetiradaObrigatoria = false, BloqueioTamanhoPorFuncionario = true, CapturaAutomaticaTamanhos = false, JanelaAvisoVencimentoDias = 15, EstoqueBaixoPadrao = 5 });
+        _db.ConfiguracoesBiometria.Add(new ConfiguracaoBiometria
+        {
+            EmpresaId = empresaIdB, ExigirConfirmacao = false, LimiarSimilaridade = RegrasBiometria.LimiarPadrao,
+            ExigirVivacidade = true, PermitirFallbackSenha = false, PermitirFallbackSupervisor = false, AtualizadoEmUtc = agora
+        });
         var nivelB = new NivelAcesso { EmpresaId = empresaIdB, Nome = "Administrador", Descricao = "Acesso total.", TodosSetores = true };
         foreach (var ent in Permissoes.Entidades)
             nivelB.Permissoes.Add(new NivelAcessoPermissao { EmpresaId = empresaIdB, NivelAcessoId = nivelB.Id, Entidade = ent.Chave, Visualizar = true, Editar = true });

@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Manual do Usuário — NewWebEpi (Gestão de EPI)</title>
+<link rel="stylesheet" href="manual.css">
+</head>
+<body>
+
+<div class="capa">
+  <div class="logo">🛡️ Gestão de EPI</div>
+  <div class="sub">Manual do Usuário</div>
+  <p>Guia rápido para quem opera o sistema no dia a dia:<br>almoxarifado, supervisores, equipe de SST e operadores do Ponto de Entrega.</p>
+  <div class="meta">
+    <p>Versão 1.0 — dezembro de 2026</p>
+    <p>Sistema web de controle de EPIs — acesse pelo endereço da sua empresa<br>(ex.: <code>empresa-a.seudominio.com.br</code>)</p>
+  </div>
+</div>
+
+<div class="sumario">
+<strong>Sumário</strong>
+<ol>
+  <li><a href="#entrar">Entrar no sistema e acessar sua conta</a></li>
+  <li><a href="#dashboard">Dashboard (tela inicial)</a></li>
+  <li><a href="#retirada">Registrar uma retirada de EPI</a></li>
+  <li><a href="#devolucao">Devolução de EPI</a></li>
+  <li><a href="#troca">Troca de EPI</a></li>
+  <li><a href="#ponto">Ponto de Entrega e confirmação facial (tablet)</a></li>
+  <li><a href="#consultar">Consultar histórico e detalhes</a></li>
+  <li><a href="#fichas">Ficha de EPI do funcionário (PDF)</a></li>
+  <li><a href="#relatorios">Relatórios e exportações</a></li>
+  <li><a href="#estoque">Estoque no dia a dia</a></li>
+  <li><a href="#faq">Dúvidas frequentes e solução de problemas</a></li>
+</ol>
+</div>
+
+<h2 id="entrar" class="primeira">1. Entrar no sistema e acessar sua conta</h2>
+
+<h3>1.1 Fazer login</h3>
+<ol class="passos">
+  <li>Abra o endereço da sua empresa (ex.: <code>empresa-a.seudominio.com.br</code>). Se não souber o endereço, peça ao administrador da sua empresa.</li>
+  <li>Informe <strong>Usuário ou e-mail</strong> e <strong>Senha</strong>.</li>
+  <li>(Opcional) Marque <strong>Manter conectado neste dispositivo</strong> para não precisar entrar toda vez neste computador/tablet.</li>
+  <li>Clique em <strong>Entrar</strong>.</li>
+</ol>
+<div class="atencao">Depois de <strong>5 tentativas com senha errada</strong>, o bloqueio dura <strong>15 minutos</strong>. Tente novamente depois desse período; se não lembrar a senha, use <strong>Esqueci minha senha</strong> na própria tela de login ou fale com o administrador.</div>
+<p>As mensagens de erro são propositalmente genéricas (não informam se foi o usuário ou a senha que falhou).</p>
+
+<h3>1.2 Primeiro acesso e troca de senha obrigatória</h3>
+<p>Se o administrador criou sua conta com senha provisória, no primeiro login o sistema abre a tela <strong>Trocar senha</strong> automaticamente e só libera o uso após a troca.</p>
+<ul>
+  <li>A nova senha precisa ter <strong>mínimo de 10 caracteres</strong>, com <strong>maiúscula, minúscula, número e símbolo</strong> (ex.: <code>Epi@2026seguro</code>).</li>
+  <li>Se você recebeu um <strong>convite por e-mail</strong>, clique no link recebido (vale por 48 horas) e defina sua senha nessa tela — não é preciso saber a senha antiga.</li>
+</ul>
+
+<h3>1.3 Autenticação em dois fatores (2FA)</h3>
+<p>Algumas empresas exigem 2FA. Nesse caso, após ativar o código uma única vez, todo login pede o código do seu aplicativo autenticador (Google Authenticator, Microsoft Authenticator etc.).</p>
+<ol class="passos">
+  <li>Se for seu primeiro acesso com 2FA obrigatório, o sistema mostra um <strong>QR Code</strong>. Escaneie com o aplicativo autenticador (ou use a chave manual exibida e o botão <strong>Copiar</strong>).</li>
+  <li>Digite o <strong>código de 6 dígitos</strong> gerado pelo aplicativo e clique em <strong>Ativar 2FA</strong>.</li>
+  <li>Nos próximos logins: informe usuário e senha → digite o código de 6 dígitos → <strong>Confirmar código</strong>.</li>
+</ol>
+<div class="dica">Perdeu o celular? Não tente adivinhar — o código muda a cada 30 segundos. Pegue o aparelho cadastrado ou peça ajuda ao administrador da sua empresa para redefinir o acesso.</div>
+
+<h3>1.4 Sua conta (menu do usuário, no topo)</h3>
+<p>Clique no seu <strong>nome/avatar</strong> no canto superior direito:</p>
+<table>
+<tr><th>Opção</th><th>O que faz</th></tr>
+<tr><td><strong>Minha conta</strong></td><td>Mostra seus dados (nome, e-mail, login, empresa, situação) e o estado da sua segurança (2FA ativo/inativo).</td></tr>
+<tr><td><strong>Trocar senha</strong></td><td>Troca a senha informando a atual, a nova e a confirmação.</td></tr>
+<tr><td><strong>Sair</strong></td><td>Encerra a sessão neste dispositivo. Use sempre ao terminar em computador compartilhado.</td></tr>
+</table>
+<p>O botão de <strong>sol/lua</strong> no topo alterna entre tema claro e escuro; sua preferência fica salva neste navegador.</p>
+
+<h3>1.5 Esqueci minha senha</h3>
+<ol class="passos">
+  <li>Na tela de login, clique em <strong>Esqueci minha senha</strong>.</li>
+  <li>Informe seu <strong>e-mail</strong> cadastrado e envie.</li>
+  <li>Abra o e-mail recebido e clique no link (vale por <strong>2 horas</strong>) para definir a nova senha.</li>
+</ol>
+<p>A resposta é sempre a mesma (“Se o e-mail estiver cadastrado…”), mesmo que o e-mail não exista — é uma proteção de segurança.</p>
+
+<h2 id="dashboard">2. Dashboard (tela inicial)</h2>
+<p>Ao entrar, você vê o <strong>Dashboard</strong> com:</p>
+<ul>
+  <li><strong>Cartões de resumo:</strong> Retiradas hoje, na semana e no mês; Funcionários ativos; Produtos cadastrados; Máquinas (totens) cadastradas.</li>
+  <li><strong>Gráfico “Retiradas nos últimos 10 dias”</strong> e <strong>“Produtos mais retirados (top 5)”</strong>.</li>
+  <li><strong>Atalhos</strong> (aparecem conforme sua permissão): <strong>Nova retirada</strong>, <strong>Nova devolução</strong>, <strong>Nova troca</strong> e <strong>Emitir ficha</strong>.</li>
+</ul>
+<div class="dica">Os números respeitam os <strong>setores</strong> que o seu nível de acesso permite ver. Se um número parecer “menor” que o esperado, provavelmente seu perfil está restrito a alguns setores — fale com o administrador.</div>
+<p>O <strong>menu lateral</strong> (Organização, Estoque, Operações, Transações, Relatórios, Fichas e Configurações) mostra somente as áreas que o seu perfil pode acessar. Se um item não aparece, é porque seu nível de acesso não inclui aquela permissão — não é erro do sistema.</p>
+
+<h2 id="retirada">3. Registrar uma retirada de EPI</h2>
+<p>Use quando um funcionário recebe um EPI pelo caminho tradicional (sem confirmação facial no tablet).</p>
+<ol class="passos">
+  <li>Menu <span class="menu">Transações → Retiradas</span> → <strong>Nova retirada</strong> (ou o atalho no Dashboard).</li>
+  <li><strong>Passo 1:</strong> selecione o <strong>Funcionário</strong> e o <strong>Armazém/Ponto de entrega</strong>. A tela recarrega mostrando os itens.</li>
+  <li><strong>Passo 2:</strong> na tabela de itens do grupo do funcionário, marque os itens que serão entregues e ajuste <strong>tamanho</strong>, <strong>certificado (CA)</strong> e <strong>quantidade</strong>.</li>
+  <li>Se precisar, preencha a <strong>observação</strong> e clique em <strong>Registrar retirada</strong>.</li>
+</ol>
+
+<h3>Regras importantes na retirada</h3>
+<ul>
+  <li><strong>Só entram funcionários ativos</strong> e que estejam em um <strong>grupo de EPI</strong>. Sem grupo, não há itens para retirar — avise o administrador para ajustar o grupo do funcionário.</li>
+  <li><strong>Estoque:</strong> sem saldo do item/tamanho/certificado no armazém escolhido, a retirada é <strong>bloqueada</strong>. Registre uma entrada ou transferência em <strong>Estoque → Movimentações</strong> e tente de novo.</li>
+  <li><strong>Tamanho:</strong> se o funcionário tem tamanho fixado (regra “Tamanhos e bloqueios” no cadastro), ele é selecionado automaticamente. Retirar um tamanho <strong>diferente do fixado</strong> exige marcar a <strong>autorização de tamanho</strong>, informar <strong>quem autorizou</strong> e o <strong>motivo</strong>.</li>
+  <li><strong>Itens bloqueados</strong> para aquele funcionário aparecem sinalizados (badge de bloqueio) e não podem ser retirados.</li>
+  <li><strong>Retirada obrigatória:</strong> quando a empresa ativa essa regra, EPI vencido (tempo máximo de uso) precisa ser reposto na mesma retirada — a tela destaca os itens vencidos/pendentes.</li>
+  <li>Ao registrar, o estoque baixa na hora e a retirada fica guardada com <strong>data/hora, armazém e responsável</strong>.</li>
+</ul>
+<div class="atencao">Se a sua empresa usa <strong>Ponto de Entrega com confirmação facial</strong>, a retirada tradicional é bloqueada e o sistema avisa para usar o <strong>Ponto de Entrega</strong> (seção 6). Nesse caso, prepare a entrega pelo tablet.</div>
+
+<h2 id="devolucao">4. Devolução de EPI</h2>
+<ol class="passos">
+  <li>Menu <span class="menu">Transações → Devoluções</span> → <strong>Nova devolução</strong>.</li>
+  <li><strong>Passo 1:</strong> selecione o <strong>Funcionário</strong> e o <strong>Armazém de destino</strong> (para onde o item volta).</li>
+  <li><strong>Passo 2:</strong> a tabela lista apenas os itens <strong>elegíveis</strong> (retirados e ainda não devolvidos/trocados), com a retirada de origem e a quantidade disponível. Informe a <strong>quantidade a devolver</strong> (até o disponível) e, se quiser, uma observação.</li>
+  <li>Clique em <strong>Registrar devolução</strong>.</li>
+</ol>
+<ul>
+  <li>Produtos marcados como <strong>“não permite devolução”</strong> aparecem desabilitados e não voltam ao estoque.</li>
+  <li>Dá para devolver parcialmente (ex.: devolver 1 de 2 itens retirados).</li>
+  <li>Os itens confirmados voltam ao saldo do armazém de destino automaticamente.</li>
+</ul>
+
+<h2 id="troca">5. Troca de EPI</h2>
+<p>Use para trocar um item por outro (ex.: tamanho diferente ou produto equivalente) em um único lançamento.</p>
+<ol class="passos">
+  <li>Menu <span class="menu">Transações → Trocas</span> → <strong>Nova troca</strong>.</li>
+  <li><strong>Passo 1:</strong> selecione o <strong>Funcionário</strong> e o <strong>Armazém</strong>.</li>
+  <li><strong>Passo 2:</strong> a tela lista os itens elegíveis (retirados, ainda disponíveis). Informe a <strong>quantidade</strong> e escolha o <strong>novo produto, tamanho e certificado</strong> que será entregue.</li>
+  <li>Clique em <strong>Registrar troca</strong>.</li>
+</ol>
+<p>O item antigo sai da posse do funcionário e o novo entra, com os saldos dos dois lados ajustados no estoque. O histórico mostra o par “devolvido → novo”.</p>
+
+<h2 id="ponto">6. Ponto de Entrega e confirmação facial (tablet)</h2>
+<p>O <strong>Ponto de Entrega</strong> é a tela do tablet/máquina usado no posto de entrega. Quando a empresa exige <strong>confirmação facial</strong>, a entrega só é registrada depois que o funcionário confirma a identidade pela câmera — ou por um método alternativo autorizado.</p>
+
+<h3>6.1 Parear o tablet (primeira vez)</h3>
+<ol class="passos">
+  <li>No tablet, acesse o endereço da empresa seguido de <code>/entrega/parear</code> (o sistema redireciona sozinho para essa tela se o tablet ainda não estiver pareado).</li>
+  <li>Peça ao administrador o <strong>código de pareamento</strong> do ponto (vale 15 minutos, uso único), digite e toque em <strong>Parear tablet</strong>.</li>
+  <li>O tablet fica pareado por 180 dias neste aparelho. Se trocar de tablet, repita o pareamento com um novo código.</li>
+  <li>Faça login com uma conta que tenha a permissão <strong>Ponto de Entrega</strong> (se o pareamento terminar em login, é só entrar).</li>
+</ol>
+
+<h3>6.2 Preparar uma entrega</h3>
+<ol class="passos">
+  <li>Na tela inicial do Ponto de Entrega (<code>/entrega</code>), você vê a <strong>fila de entregas pendentes</strong> do posto (nome, matrícula, setor/grupo, itens e tempo restante).</li>
+  <li>Para começar uma nova: abra <strong>Preparar entrega</strong>, selecione o <strong>funcionário</strong> (o armazém do posto é fixo), marque os itens (tamanho/certificado/quantidade; tamanho divergente exige autorização + motivo, igual à retirada tradicional) e toque em <strong>Iniciar conferência</strong>.</li>
+  <li>A entrega preparada vale por <strong>15 minutos</strong> (configurável). Se expirar, prepare novamente.</li>
+</ol>
+
+<h3>6.3 Confirmar com o funcionário (conferência → rosto → comprovante)</h3>
+<p>A tela de confirmação tem 3 etapas: <strong>Conferência → Identidade facial → Comprovante</strong>.</p>
+<ol class="passos">
+  <li><strong>Conferência:</strong> confira funcionário, itens, armazém e posto na tela. Entregue os itens ao funcionário e toque em <strong>Chamar {nome} para confirmar</strong>.</li>
+  <li><strong>Identidade facial:</strong> posicione o tablet de frente para o funcionário, centralizando o rosto na câmera frontal. O sistema captura 3 fotos e verifica no servidor (similaridade + vivacidade — prova de que é uma pessoa presente, não uma foto). Aguarde o resultado.</li>
+  <li>Se aprovado, o sistema registra a entrega automaticamente e mostra o <strong>comprovante</strong> (itens, método e código de verificação). Toque em <strong>Imprimir comprovante</strong> se precisar, ou em <strong>Iniciar próxima entrega</strong>.</li>
+</ol>
+<div class="atencao">A câmera exige <strong>HTTPS</strong> (cadeado no navegador) e permissão de câmera liberada para o site. Em local com pouca luz ou rosto fora do enquadramento, a verificação tende a falhar — melhore a luz, aproxime o tablet e tente novamente.</div>
+
+<h3>6.4 Quando o rosto não confirma: outras formas de confirmação</h3>
+<p>Se a biometria falhar (sem cadastro, câmera ruim, similaridade baixa etc.), toque em <strong>Outras formas de confirmação</strong> e escolha um método permitido pela empresa:</p>
+<ul>
+  <li><strong>Senha do dispositivo do funcionário</strong> — o funcionário digita a senha pessoal dele (a mesma cadastrada em Funcionários → Acesso).</li>
+  <li><strong>Supervisor</strong> — informe e-mail/login + senha de um supervisor e o <strong>motivo</strong> do fallback.</li>
+</ul>
+<p>Todo fallback fica registrado no comprovante e no detalhe da retirada (método, horário, responsável e código). Sem confirmação válida, a entrega <strong>não</strong> é registrada.</p>
+<p>É possível cancelar a sessão em andamento com <strong>Cancelar entrega</strong> — nada é baixado do estoque.</p>
+
+<h3>6.5 Problemas comuns no rosto</h3>
+<table>
+<tr><th>Mensagem/situação</th><th>O que fazer</th></tr>
+<tr><td>“Sem cadastro biométrico”</td><td>O funcionário ainda não cadastrou o rosto. Peça ao administrador para cadastrar em <strong>Configurações → Biometria facial</strong> ou use um fallback autorizado.</td></tr>
+<tr><td>Vivacidade não confirmada</td><td>Peça para a pessoa olhar para a câmera, sem óculos escuros/chapéu, e se mover levemente como pedido na tela. Tente de novo.</td></tr>
+<tr><td>Similaridade baixa</td><td>Melhore a luz (rosto iluminado, sem sombra), centralize o rosto e aproxime o tablet. Se repetir, use fallback.</td></tr>
+<tr><td>“Posto não pareado”</td><td>O tablet perdeu/desfez o pareamento. Gere um novo código (administrador) e refaça o passo 6.1.</td></tr>
+<tr><td>Tentativas esgotadas / sessão expirada</td><td>Prepare a entrega novamente (nova sessão de 15 minutos).</td></tr>
+</table>
+
+<h2 id="consultar">7. Consultar histórico e detalhes</h2>
+<p>Em <span class="menu">Transações</span> (<strong>Retiradas</strong>, <strong>Devoluções</strong>, <strong>Trocas</strong>) você consulta o que já foi lançado:</p>
+<ol class="passos">
+  <li>Clique em <strong>Filtros</strong> e combine: nome/matrícula do funcionário, funcionário, setor, centro de custo, produto, armazém/ponto, status (Entregue/Cancelada), confirmação de recebimento e <strong>período</strong>.</li>
+  <li>Clique em <strong>Filtrar</strong> e navegue pelas páginas (20 itens por página).</li>
+  <li>Em <strong>Detalhes</strong>, abre um painel lateral com tudo do lançamento: itens (produto, tamanho, certificado CA, quantidade, tempo máximo de uso, autorizações) e, havendo confirmação no Ponto de Entrega, o bloco de recebimento (método, horário, operador, posto, código e evidências faciais/fallback).</li>
+</ol>
+<div class="dica">Em <span class="menu">Organização → Funcionários</span>, abra o funcionário (ícone de detalhes) para ver as últimas retiradas dele e atalhos para o cadastro completo e para uma nova retirada.</div>
+
+<h2 id="fichas">8. Ficha de EPI do funcionário (PDF)</h2>
+<p>A <strong>ficha de EPI</strong> é o documento (PDF) com o histórico de entregas do funcionário. É usada em auditorias e fiscalizações.</p>
+<ul>
+  <li><strong>Individual:</strong> menu <span class="menu">Fichas → Emitir Ficha</span> → escolha funcionário, modelo, período (opcional) → <strong>Gerar PDF da ficha</strong>. Você pode baixar o arquivo ou só visualizar/abrir.</li>
+  <li><strong>Em lote:</strong> menu <span class="menu">Fichas → Fichas em Lote</span> → escolha modelo, setor/período, funcionários, opções (incluir inativos/desligados; gerar mesmo sem movimentações) → <strong>Gerar lote de fichas</strong>. O arquivo (ZIP com um PDF por funcionário) fica pronto em <strong>Relatórios → Exportações</strong> para baixar.</li>
+  <li><strong>Reemitir:</strong> em <span class="menu">Fichas → Fichas Emitidas</span>, filtre e use <strong>Baixar PDF</strong> nas fichas já emitidas.</li>
+  <li><strong>Verificar autenticidade:</strong> toda ficha tem um <strong>código de verificação</strong>. Qualquer pessoa pode conferir em <code>/fichas/verificar/{codigo}</code> — a página mostra funcionário, matrícula, emissão, período e o código/hash. Se aparecer “Ficha não encontrada”, o documento não é válido.</li>
+</ul>
+
+<h2 id="relatorios">9. Relatórios e exportações</h2>
+<p>Menu <span class="menu">Relatórios</span>:</p>
+<table>
+<tr><th>Relatório</th><th>Para que serve</th></tr>
+<tr><td><strong>Retiradas / Devoluções / Trocas</strong></td><td>Mesma consulta da seção 7, em formato de relatório (com exportação).</td></tr>
+<tr><td><strong>Registros de Treinamento</strong></td><td>Quem fez (ou ainda deve) cada treinamento: Pendente, Concluído ou Vencido, com origem e duração.</td></tr>
+<tr><td><strong>Tempo de Uso de EPI</strong></td><td>Quem está com EPI <strong>vencido</strong> ou <strong>a vencer</strong> (pelo tempo máximo de uso de cada produto) e quantos dias restam. Botão <strong>Recalcular agora</strong> atualiza os números se você precisar (requer permissão de edição em Relatórios).</td></tr>
+<tr><td><strong>Exportações</strong></td><td>Fila dos arquivos gerados em segundo plano (lotes de fichas e exportações grandes): status, progresso e botão <strong>Baixar</strong> quando concluir.</td></tr>
+</table>
+<h3>Exportar (Excel/CSV)</h3>
+<ol class="passos">
+  <li>Aplique os filtros desejados na tela do relatório.</li>
+  <li>Clique em <strong>XLSX</strong> (Excel) ou <strong>CSV</strong> para baixar na hora, ou em <strong>Exportar em segundo plano</strong> para volumes grandes — o arquivo aparece em <strong>Exportações</strong> quando ficar pronto.</li>
+</ol>
+<p>Na tela inicial de <strong>Relatórios</strong> também dá para <strong>agendar</strong> uma exportação (escolha tipo e formato) e baixá-la depois em Exportações.</p>
+
+<h2 id="estoque">10. Estoque no dia a dia</h2>
+<ul>
+  <li><strong>Armazéns e Saldos</strong> (<span class="menu">Estoque</span>): saldos por armazém/tamanho/certificado, com selos <strong>Normal</strong>, <strong>Estoque baixo</strong> (amarelo) e <strong>Sem estoque</strong> (vermelho). Dá para exportar os saldos e a movimentação do armazém.</li>
+  <li><strong>Movimentações</strong>: registre <strong>Entrada</strong> de mercadoria, <strong>Ajuste</strong> (correção de quantidade, sempre com motivo) e <strong>Transferência</strong> entre armazéns. O histórico mostra saldo anterior → posterior de cada lançamento.</li>
+  <li>Se uma retirada falhar por “estoque insuficiente”, quase sempre falta uma entrada/transferência aqui.</li>
+</ul>
+<p><strong>Produtos</strong> (cadastro) mostra a miniatura do EPI, tempo máximo de uso, tamanhos/certificados e avisos como <strong>“Retirada obrigatória”</strong> e <strong>“Sem devolução”</strong>. A consulta é liberada conforme sua permissão de Produtos.</p>
+
+<h2 id="faq">11. Dúvidas frequentes e solução de problemas</h2>
+<table>
+<tr><th>Sintoma / mensagem</th><th>O que fazer</th></tr>
+<tr><td>“Usuário inativo” / não consigo entrar</td><td>Sua conta foi desativada. Fale com o administrador da sua empresa.</td></tr>
+<tr><td>Esqueci a senha</td><td>Use <strong>Esqueci minha senha</strong> na tela de login (link por e-mail, válido 2 h) ou peça ao administrador em <strong>Usuários Web → Redefinir senha</strong>.</td></tr>
+<tr><td>Funcionário não aparece / não dá para retirar para ele</td><td>Ele precisa estar <strong>ativo</strong> e em um <strong>grupo de EPI</strong>. Confira em Organização → Funcionários (situação e grupo).</td></tr>
+<tr><td>“Produto não faz parte do grupo”</td><td>O item não está no grupo do funcionário. O administrador ajusta em Operações → Grupos.</td></tr>
+<tr><td>“Estoque insuficiente”</td><td>Registre entrada/transferência em Estoque → Movimentações para o armazém, tamanho e certificado certos.</td></tr>
+<tr><td>“Tamanho divergente exige autorização”</td><td>Marque a autorização de tamanho, informe quem autorizou e o motivo.</td></tr>
+<tr><td>Item bloqueado / produtos bloqueados</td><td>Há regra de bloqueio no cadastro do funcionário (aba “Produtos bloqueados”, máx. 10). Só o administrador altera.</td></tr>
+<tr><td>Menu ou setor não aparece</td><td>Seu nível de acesso restringe áreas/setores. Fale com o administrador (Configurações → Níveis de Acesso).</td></tr>
+<tr><td>“Acesso negado”</td><td>Sua permissão não inclui aquela tela/ação (Visualizar/Editar). Peça o ajuste ao administrador.</td></tr>
+<tr><td>Tablet pede pareamento / “posto não pareado”</td><td>Gere um novo código de pareamento (administrador, em Biometria facial) e refaça o pareamento do tablet.</td></tr>
+<tr><td>Câmera não abre no tablet</td><td>Abra pelo endereço <strong>HTTPS</strong> (com cadeado), libere a permissão de câmera do navegador e tente de novo.</td></tr>
+<tr><td>Exportação “travou” em andamento</td><td>Aguarde em Relatórios → Exportações (a tela atualiza sozinha). Se ficar muito tempo parado, avise o administrador.</td></tr>
+<tr><td>Baixei a ficha e o código não confere</td><td>Confira o endereço: a verificação válida é <code>/fichas/verificar/{codigo}</code> da sua empresa. Se der “não encontrada”, a ficha não é autêntica ou foi emitida em outro ambiente.</td></tr>
+</table>
+
+<div class="dica">Não encontrou sua dúvida? O administrador da sua empresa tem o <strong>Manual do Administrador</strong> com o passo a passo de cadastros, permissões, biometria e configurações. Anexe uma captura de tela da mensagem ao pedir ajuda — agiliza muito o suporte.</div>
+
+<p class="rodape-nota">NewWebEpi — Gestão de EPI · Manual do Usuário v1.0 (dez/2026). As telas podem variar conforme o seu nível de acesso: itens de menu e botões só aparecem quando sua permissão libera a ação (Visualizar/Editar).</p>
+
+</body>
+</html>

@@ -23,6 +23,7 @@ public class Retirada : EntityBase, ITenantEntity
     public DateTimeOffset DataEntrega { get; set; } = DateTimeOffset.UtcNow;
     public string? Observacao { get; set; }
     public Guid? UsuarioRegistroId { get; set; }
+    public Guid? ChaveIdempotencia { get; set; }
     public DateTimeOffset CriadoEmUtc { get; set; } = DateTimeOffset.UtcNow;
     public byte[] RowVersion { get; set; } = Array.Empty<byte>();
     public List<RetiradaItem> Itens { get; set; } = new();

@@ -17,6 +17,8 @@ public sealed class EstoqueMotor
         TipoMovimentacao tipo, OrigemMovimentacao origem, Guid? origemId, string? motivo, Guid? usuarioId, CancellationToken ct = default)
     {
         if (quantidade <= 0) return false;
+        if (!await AppLock.TentarLockAsync(_db, AppLock.RecursoSaldo(armazemId, produtoId, tamanhoId, certificadoId), ct))
+            throw new InvalidOperationException("Não foi possível bloquear o saldo para a baixa. Tente novamente.");
         var saldo = await _db.SaldosEstoque.AsNoTracking().FirstOrDefaultAsync(s =>
             s.ArmazemId == armazemId && s.ProdutoId == produtoId && s.TamanhoId == tamanhoId && s.CertificadoId == certificadoId, ct);
         if (saldo == null || saldo.Quantidade < quantidade) return false;
@@ -49,6 +51,8 @@ public sealed class EstoqueMotor
     public async Task<decimal> EntrarAsync(Guid armazemId, Guid produtoId, Guid tamanhoId, Guid? certificadoId, decimal quantidade,
         TipoMovimentacao tipo, OrigemMovimentacao origem, Guid? origemId, string? motivo, Guid? usuarioId, Guid? empresaIdOverride = null, CancellationToken ct = default)
     {
+        if (!await AppLock.TentarLockAsync(_db, AppLock.RecursoSaldo(armazemId, produtoId, tamanhoId, certificadoId), ct))
+            throw new InvalidOperationException("Não foi possível bloquear o saldo para a entrada. Tente novamente.");
         var saldo = await _db.SaldosEstoque.AsNoTracking().FirstOrDefaultAsync(s =>
             s.ArmazemId == armazemId && s.ProdutoId == produtoId && s.TamanhoId == tamanhoId && s.CertificadoId == certificadoId, ct);
         decimal anterior = saldo?.Quantidade ?? 0;
@@ -128,6 +132,11 @@ public sealed class EstoqueService : IEstoqueService
         var erro = await ValidarAsync(armazemId, produtoId, tamanhoId, certificadoId, ct);
         if (erro != null) return OperacaoResultado.Falha(erro);
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        if (!await AppLock.TentarLockAsync(_db, AppLock.RecursoSaldo(armazemId, produtoId, tamanhoId, certificadoId), ct))
+        {
+            await tx.RollbackAsync(ct);
+            return OperacaoResultado.Falha("Não foi possível bloquear o saldo para o ajuste. Tente novamente.");
+        }
         var saldo = await _db.SaldosEstoque.AsNoTracking().FirstOrDefaultAsync(s =>
             s.ArmazemId == armazemId && s.ProdutoId == produtoId && s.TamanhoId == tamanhoId && s.CertificadoId == certificadoId, ct);
         decimal anterior = saldo?.Quantidade ?? 0;
@@ -165,6 +174,19 @@ public sealed class EstoqueService : IEstoqueService
         if (erro != null) return OperacaoResultado.Falha(erro);
         if (!await _db.Armazens.AnyAsync(a => a.Id == armazemDestinoId, ct)) return OperacaoResultado.Falha("Armazém de destino não encontrado.");
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        var recursos = new[]
+        {
+            AppLock.RecursoSaldo(armazemOrigemId, produtoId, tamanhoId, certificadoId),
+            AppLock.RecursoSaldo(armazemDestinoId, produtoId, tamanhoId, certificadoId)
+        }.OrderBy(x => x, StringComparer.Ordinal).ToArray();
+        foreach (var recurso in recursos)
+        {
+            if (!await AppLock.TentarLockAsync(_db, recurso, ct))
+            {
+                await tx.RollbackAsync(ct);
+                return OperacaoResultado.Falha("Não foi possível bloquear os saldos da transferência. Tente novamente.");
+            }
+        }
         var ok = await _motor.BaixarAsync(armazemOrigemId, produtoId, tamanhoId, certificadoId, quantidade, TipoMovimentacao.TransferenciaSaida,
             OrigemMovimentacao.Manual, null, motivo ?? "Transferência", usuarioId, ct);
         if (!ok)

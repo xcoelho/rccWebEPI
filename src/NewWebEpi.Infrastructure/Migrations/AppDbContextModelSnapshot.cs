@@ -436,6 +436,129 @@ namespace NewWebEpi.Infrastructure.Migrations
                     b.ToTable("CentrosCusto");
                 });
 
+            modelBuilder.Entity("NewWebEpi.Domain.ConfiguracaoBiometria", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("AtualizadoEmUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("AtualizadoPorUsuarioId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EmpresaId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("ExigirConfirmacao")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ExigirVivacidade")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("LimiarSimilaridade")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("PermitirFallbackSenha")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("PermitirFallbackSupervisor")
+                        .HasColumnType("bit");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EmpresaId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ConfiguracoesBiometria_Empresa");
+
+                    b.ToTable("ConfiguracoesBiometria", (string)null);
+                });
+
+            modelBuilder.Entity("NewWebEpi.Domain.ConfirmacaoEntrega", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ClientId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CodigoVerificacao")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(24)");
+
+                    b.Property<DateTimeOffset>("ConfirmadoEmUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("EmpresaId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EntregaId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("FuncionarioId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Ip")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<int>("Metodo")
+                        .HasColumnType("int");
+
+                    b.Property<string>("MotivoFallback")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid>("OperadorUsuarioId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Origem")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("PontoEntregaId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("RetiradaId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("SupervisorNome")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<Guid?>("SupervisorUsuarioId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("UserAgent")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<Guid?>("VerificacaoFacialId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EmpresaId", "CodigoVerificacao")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ConfirmacoesEntrega_Codigo");
+
+                    b.HasIndex("EmpresaId", "ConfirmadoEmUtc")
+                        .HasDatabaseName("IX_ConfirmacoesEntrega_Empresa_Data");
+
+                    b.HasIndex("EmpresaId", "EntregaId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ConfirmacoesEntrega_Entrega");
+
+                    b.HasIndex("EmpresaId", "RetiradaId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ConfirmacoesEntrega_Retirada");
+
+                    b.ToTable("ConfirmacoesEntrega", (string)null);
+                });
+
             modelBuilder.Entity("NewWebEpi.Domain.Devolucao", b =>
                 {
                     b.Property<Guid>("Id")
@@ -608,6 +731,133 @@ namespace NewWebEpi.Infrastructure.Migrations
                         .HasDatabaseName("UX_Empresas_Slug");
 
                     b.ToTable("Empresas", (string)null);
+                });
+
+            modelBuilder.Entity("NewWebEpi.Domain.EntregaPendente", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ArmazemId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("CanceladaEmUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("ClientId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("ConfirmadaEmUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("CriadaEmUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("EmpresaId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("ExpiraEmUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("FuncionarioId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Observacao")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid>("OperadorUsuarioId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Origem")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("PontoEntregaId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("RetiradaId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<int>("TentativasFallback")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ArmazemId");
+
+                    b.HasIndex("FuncionarioId");
+
+                    b.HasIndex("PontoEntregaId");
+
+                    b.HasIndex("EmpresaId", "PontoEntregaId", "Status")
+                        .HasDatabaseName("IX_EntregasPendentes_Posto_Status");
+
+                    b.HasIndex("EmpresaId", "Status", "ExpiraEmUtc")
+                        .HasDatabaseName("IX_EntregasPendentes_Empresa_Expira");
+
+                    b.ToTable("EntregasPendentes", (string)null);
+                });
+
+            modelBuilder.Entity("NewWebEpi.Domain.EntregaPendenteItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AutorizadoPor")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid?>("CertificadoId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EmpresaId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EntregaId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("MotivoAutorizacao")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("ProdutoId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Quantidade")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<bool>("TamanhoAutorizado")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("TamanhoId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CertificadoId");
+
+                    b.HasIndex("EntregaId");
+
+                    b.HasIndex("ProdutoId");
+
+                    b.HasIndex("TamanhoId");
+
+                    b.HasIndex("EmpresaId", "EntregaId")
+                        .HasDatabaseName("IX_EntregaPendenteItens_Entrega");
+
+                    b.ToTable("EntregaPendenteItens", (string)null);
                 });
 
             modelBuilder.Entity("NewWebEpi.Domain.Exportacao", b =>
@@ -850,6 +1100,77 @@ namespace NewWebEpi.Infrastructure.Migrations
                         .HasDatabaseName("IX_Funcionarios_Empresa_Setor");
 
                     b.ToTable("Funcionarios");
+                });
+
+            modelBuilder.Entity("NewWebEpi.Domain.FuncionarioBiometria", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("ConsentimentoAceitoEmUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ConsentimentoVersao")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<DateTimeOffset>("CriadoEmUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CriadoPorUsuarioId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EmpresaId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Engine")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<Guid>("FuncionarioId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ModeloVersao")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<int>("Qualidade")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset?>("RevogadoEmUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("RevogadoMotivo")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<Guid?>("RevogadoPorUsuarioId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<string>("TemplateProtegido")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FuncionarioId");
+
+                    b.HasIndex("EmpresaId", "FuncionarioId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_FuncionarioBiometrias_Ativa")
+                        .HasFilter("[Status] = 1");
+
+                    b.HasIndex("EmpresaId", "FuncionarioId", "Status")
+                        .HasDatabaseName("IX_FuncionarioBiometrias_Funcionario");
+
+                    b.ToTable("FuncionarioBiometrias", (string)null);
                 });
 
             modelBuilder.Entity("NewWebEpi.Domain.FuncionarioProdutoBloqueado", b =>
@@ -1468,6 +1789,74 @@ namespace NewWebEpi.Infrastructure.Migrations
                     b.ToTable("NotificacaoEnvios");
                 });
 
+            modelBuilder.Entity("NewWebEpi.Domain.PontoEntrega", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ArmazemId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("Ativo")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTimeOffset?>("CodigoPareamentoExpiraEmUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("CodigoPareamentoHash")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<DateTimeOffset>("CriadoEmUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CriadoPorUsuarioId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EmpresaId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Nome")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<DateTimeOffset?>("RevogadoEmUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("TokenEmitidoEmUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("TokenHash")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<DateTimeOffset?>("UltimoAcessoEmUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ArmazemId");
+
+                    b.HasIndex("CodigoPareamentoHash")
+                        .HasDatabaseName("IX_PontosEntrega_CodigoPareamento")
+                        .HasFilter("[CodigoPareamentoHash] IS NOT NULL");
+
+                    b.HasIndex("TokenHash")
+                        .HasDatabaseName("IX_PontosEntrega_TokenHash")
+                        .HasFilter("[TokenHash] IS NOT NULL");
+
+                    b.HasIndex("EmpresaId", "Nome")
+                        .IsUnique()
+                        .HasDatabaseName("UX_PontosEntrega_Empresa_Nome")
+                        .HasFilter("[RevogadoEmUtc] IS NULL");
+
+                    b.ToTable("PontosEntrega", (string)null);
+                });
+
             modelBuilder.Entity("NewWebEpi.Domain.Produto", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1687,6 +2076,9 @@ namespace NewWebEpi.Infrastructure.Migrations
                     b.Property<int?>("CanalMaquina")
                         .HasColumnType("int");
 
+                    b.Property<Guid?>("ChaveIdempotencia")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTimeOffset>("CriadoEmUtc")
                         .HasColumnType("datetimeoffset");
 
@@ -1750,6 +2142,11 @@ namespace NewWebEpi.Infrastructure.Migrations
                     b.HasIndex("ArmazemId");
 
                     b.HasIndex("FuncionarioId");
+
+                    b.HasIndex("EmpresaId", "ChaveIdempotencia")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Retiradas_Idempotencia")
+                        .HasFilter("[ChaveIdempotencia] IS NOT NULL");
 
                     b.HasIndex("EmpresaId", "DataEntrega")
                         .HasDatabaseName("IX_Retiradas_Empresa_Data");
@@ -2257,6 +2654,79 @@ namespace NewWebEpi.Infrastructure.Migrations
                     b.ToTable("TrocaItens");
                 });
 
+            modelBuilder.Entity("NewWebEpi.Domain.VerificacaoFacial", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("ConcluidaEmUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("DesafioId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EmpresaId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Engine")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<Guid>("EntregaId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("ExpiraEmUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("FuncionarioBiometriaId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("FuncionarioId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("IniciadaEmUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ModeloVersao")
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<string>("Motivo")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid>("OperadorUsuarioId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("PontoEntregaId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Resultado")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("ScoreSimilaridade")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<DateTimeOffset?>("UsadaEmUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool?>("VivacidadeAprovada")
+                        .HasColumnType("bit");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DesafioId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_VerificacoesFaciais_Desafio");
+
+                    b.HasIndex("EmpresaId", "EntregaId")
+                        .HasDatabaseName("IX_VerificacoesFaciais_Entrega");
+
+                    b.ToTable("VerificacoesFaciais", (string)null);
+                });
+
             modelBuilder.Entity("NewWebEpi.Domain.Webhook", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2567,6 +3037,24 @@ namespace NewWebEpi.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("NewWebEpi.Domain.ConfiguracaoBiometria", b =>
+                {
+                    b.HasOne("NewWebEpi.Domain.Empresa", null)
+                        .WithMany()
+                        .HasForeignKey("EmpresaId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("NewWebEpi.Domain.ConfirmacaoEntrega", b =>
+                {
+                    b.HasOne("NewWebEpi.Domain.Empresa", null)
+                        .WithMany()
+                        .HasForeignKey("EmpresaId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("NewWebEpi.Domain.Devolucao", b =>
                 {
                     b.HasOne("NewWebEpi.Domain.Armazem", "Armazem")
@@ -2617,6 +3105,77 @@ namespace NewWebEpi.Infrastructure.Migrations
                         .HasForeignKey("TamanhoId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
+
+                    b.Navigation("Produto");
+
+                    b.Navigation("Tamanho");
+                });
+
+            modelBuilder.Entity("NewWebEpi.Domain.EntregaPendente", b =>
+                {
+                    b.HasOne("NewWebEpi.Domain.Armazem", "Armazem")
+                        .WithMany()
+                        .HasForeignKey("ArmazemId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("NewWebEpi.Domain.Empresa", null)
+                        .WithMany()
+                        .HasForeignKey("EmpresaId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("NewWebEpi.Domain.Funcionario", "Funcionario")
+                        .WithMany()
+                        .HasForeignKey("FuncionarioId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("NewWebEpi.Domain.PontoEntrega", "PontoEntrega")
+                        .WithMany()
+                        .HasForeignKey("PontoEntregaId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("Armazem");
+
+                    b.Navigation("Funcionario");
+
+                    b.Navigation("PontoEntrega");
+                });
+
+            modelBuilder.Entity("NewWebEpi.Domain.EntregaPendenteItem", b =>
+                {
+                    b.HasOne("NewWebEpi.Domain.ProdutoCertificado", "Certificado")
+                        .WithMany()
+                        .HasForeignKey("CertificadoId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("NewWebEpi.Domain.Empresa", null)
+                        .WithMany()
+                        .HasForeignKey("EmpresaId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("NewWebEpi.Domain.EntregaPendente", null)
+                        .WithMany("Itens")
+                        .HasForeignKey("EntregaId")
+                        .OnDelete(DeleteBehavior.ClientNoAction)
+                        .IsRequired();
+
+                    b.HasOne("NewWebEpi.Domain.Produto", "Produto")
+                        .WithMany()
+                        .HasForeignKey("ProdutoId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("NewWebEpi.Domain.ProdutoTamanho", "Tamanho")
+                        .WithMany()
+                        .HasForeignKey("TamanhoId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("Certificado");
 
                     b.Navigation("Produto");
 
@@ -2700,6 +3259,21 @@ namespace NewWebEpi.Infrastructure.Migrations
                     b.Navigation("Grupo");
 
                     b.Navigation("Setor");
+                });
+
+            modelBuilder.Entity("NewWebEpi.Domain.FuncionarioBiometria", b =>
+                {
+                    b.HasOne("NewWebEpi.Domain.Empresa", null)
+                        .WithMany()
+                        .HasForeignKey("EmpresaId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("NewWebEpi.Domain.Funcionario", null)
+                        .WithMany()
+                        .HasForeignKey("FuncionarioId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("NewWebEpi.Domain.FuncionarioProdutoBloqueado", b =>
@@ -2910,6 +3484,21 @@ namespace NewWebEpi.Infrastructure.Migrations
 
             modelBuilder.Entity("NewWebEpi.Domain.NotificacaoEnvio", b =>
                 {
+                    b.HasOne("NewWebEpi.Domain.Empresa", null)
+                        .WithMany()
+                        .HasForeignKey("EmpresaId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("NewWebEpi.Domain.PontoEntrega", b =>
+                {
+                    b.HasOne("NewWebEpi.Domain.Armazem", null)
+                        .WithMany()
+                        .HasForeignKey("ArmazemId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("NewWebEpi.Domain.Empresa", null)
                         .WithMany()
                         .HasForeignKey("EmpresaId")
@@ -3222,6 +3811,15 @@ namespace NewWebEpi.Infrastructure.Migrations
                     b.Navigation("ProdutoNovo");
                 });
 
+            modelBuilder.Entity("NewWebEpi.Domain.VerificacaoFacial", b =>
+                {
+                    b.HasOne("NewWebEpi.Domain.Empresa", null)
+                        .WithMany()
+                        .HasForeignKey("EmpresaId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("NewWebEpi.Domain.Webhook", b =>
                 {
                     b.HasOne("NewWebEpi.Domain.Empresa", null)
@@ -3248,6 +3846,11 @@ namespace NewWebEpi.Infrastructure.Migrations
                 });
 
             modelBuilder.Entity("NewWebEpi.Domain.Devolucao", b =>
+                {
+                    b.Navigation("Itens");
+                });
+
+            modelBuilder.Entity("NewWebEpi.Domain.EntregaPendente", b =>
                 {
                     b.Navigation("Itens");
                 });

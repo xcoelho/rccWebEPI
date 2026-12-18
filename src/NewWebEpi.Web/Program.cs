@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using Hangfire;
@@ -6,6 +7,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Net.Http.Headers;
 using NewWebEpi.Application;
@@ -35,6 +37,7 @@ builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
 builder.Services.AddScoped<PermissionService>();
+builder.Services.AddScoped<PontoEntregaDeviceFilter>();
 
 var keysPath = builder.Configuration["DataProtection:KeysPath"] ?? Path.Combine(AppContext.BaseDirectory, "App_Data", "keys");
 Directory.CreateDirectory(keysPath);
@@ -42,6 +45,7 @@ builder.Services.AddDataProtection()
     .PersistKeysToFileSystem(new DirectoryInfo(keysPath))
     .SetApplicationName("NewWebEpi");
 builder.Services.AddSingleton<ISecretProtector, DataProtectionSecretProtector>();
+builder.Services.AddSingleton<IBiometriaTemplateProtector, DataProtectionBiometriaTemplateProtector>();
 
 builder.Services.AddIdentity<ApplicationUser, IdentityRole<Guid>>(o =>
 {
@@ -78,8 +82,17 @@ builder.Services.ConfigureApplicationCookie(o =>
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
     o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-    o.KnownProxies.Clear();
-    o.KnownIPNetworks.Clear();
+    // Mantém os defaults (loopback) e confia apenas nos proxies/redes configurados.
+    // Nunca limpar KnownProxies/KnownNetworks: sem configuração, X-Forwarded-For de
+    // qualquer origem seria aceito e o IP de auditoria/allowlist/rate-limit seria forjável.
+    foreach (var proxy in builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? Array.Empty<string>())
+    {
+        if (IPAddress.TryParse(proxy.Trim(), out var ip)) o.KnownProxies.Add(ip);
+    }
+    foreach (var rede in builder.Configuration.GetSection("ForwardedHeaders:KnownNetworks").Get<string[]>() ?? Array.Empty<string>())
+    {
+        if (System.Net.IPNetwork.TryParse(rede.Trim(), out var network)) o.KnownIPNetworks.Add(network);
+    }
 });
 
 builder.Services.AddControllersWithViews(o =>
@@ -96,6 +109,12 @@ builder.Services.AddRateLimiter(o =>
         new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = 10, QueueLimit = 0 }));
     o.AddPolicy("api", ctx => RateLimitPartition.GetFixedWindowLimiter(ChaveLimite(ctx), _ =>
         new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = 240, QueueLimit = 0 }));
+    o.AddPolicy("facial", ctx => RateLimitPartition.GetFixedWindowLimiter(ChaveLimite(ctx), _ =>
+        new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = 30, QueueLimit = 0 }));
+    o.AddPolicy("confirmacao", ctx => RateLimitPartition.GetFixedWindowLimiter(ChaveLimite(ctx), _ =>
+        new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = 60, QueueLimit = 0 }));
+    o.AddPolicy("publica", ctx => RateLimitPartition.GetFixedWindowLimiter(ChaveLimite(ctx), _ =>
+        new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = 30, QueueLimit = 0 }));
 });
 
 if (builder.Configuration.GetValue("Hangfire:ServerEnabled", true))
@@ -114,6 +133,7 @@ if (builder.Configuration.GetValue("Hangfire:ServerEnabled", true))
             UseRecommendedIsolationLevel = true
         }));
     builder.Services.AddHangfireServer(o => { o.WorkerCount = 2; });
+    builder.Services.AddHostedService<AgendadorJobsRecorrentes>();
 }
 
 var app = builder.Build();
@@ -152,17 +172,64 @@ try
 catch (Exception ex)
 {
     Log.Fatal(ex, "Falha ao aplicar migrations/seed.");
-    if (migrateFlag) throw;
+    throw;
+}
+
+if (!migrateFlag && app.Environment.IsProduction())
+{
+    using var escopoFace = app.Services.CreateScope();
+    var face = escopoFace.ServiceProvider.GetRequiredService<IFaceBiometriaService>();
+    if (face.EhStub)
+    {
+        Log.Fatal("FaceEngine:UseStub não é permitido em Production.");
+        throw new InvalidOperationException("FaceEngine:UseStub não é permitido em Production.");
+    }
+    var saude = await face.ObterSaudeAsync();
+    if (!saude.Ok)
+    {
+        Log.Fatal("Não foi possível validar o motor facial em Production: {Erro}", saude.Erro);
+        throw new InvalidOperationException($"Não foi possível validar o motor facial em Production: {saude.Erro}");
+    }
+    var permitirPlaceholder = app.Configuration.GetValue("FaceEngine:PermitirPlaceholderEmProducao", false);
+    if (saude.IndicaPlaceholder)
+    {
+        if (!permitirPlaceholder)
+        {
+            Log.Fatal("Motor facial em Production reporta identidade placeholder ({Engine}/{Modelo}). Configure o engine real ou, conscientemente, FaceEngine:PermitirPlaceholderEmProducao=true.", saude.Engine, saude.ModelVersion);
+            throw new InvalidOperationException(
+                $"O motor facial em Production está em modo placeholder ({saude.Engine}/{saude.ModelVersion}). " +
+                "Configure o engine homologado ou defina FaceEngine:PermitirPlaceholderEmProducao=true de forma consciente.");
+        }
+        Log.Warning("Motor facial em Production está em modo placeholder ({Engine}/{Modelo}); confirmações faciais não devem ser usadas até a homologação.", saude.Engine, saude.ModelVersion);
+    }
+    else
+    {
+        Log.Information("Motor facial validado em Production: {Engine} {Modelo}.", saude.Engine, saude.ModelVersion);
+    }
+}
+
+if (app.Environment.IsProduction())
+{
+    var proxiesConfigurados = (app.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>()?.Length ?? 0)
+        + (app.Configuration.GetSection("ForwardedHeaders:KnownNetworks").Get<string[]>()?.Length ?? 0);
+    if (proxiesConfigurados == 0)
+        Log.Warning("Nenhum proxy/rede confiável de ForwardedHeaders configurado em Production; X-Forwarded-For será ignorado (RemoteIp será o do proxy).");
 }
 
 app.UseForwardedHeaders();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseMiddleware<SecurityHeadersMiddleware>();
+var contentTypes = new FileExtensionContentTypeProvider();
+contentTypes.Mappings[".webmanifest"] = "application/manifest+json";
 app.UseStaticFiles(new StaticFileOptions
 {
+    ContentTypeProvider = contentTypes,
     OnPrepareResponse = ctx =>
     {
-        ctx.Context.Response.Headers[HeaderNames.CacheControl] = "public,max-age=86400";
+        var caminho = ctx.Context.Request.Path.Value ?? "";
+        var semCache = caminho.Equals("/sw.js", StringComparison.OrdinalIgnoreCase)
+            || caminho.Equals("/manifest.webmanifest", StringComparison.OrdinalIgnoreCase);
+        ctx.Context.Response.Headers[HeaderNames.CacheControl] = semCache ? "no-cache" : "public,max-age=86400";
     }
 });
 app.UseRouting();
@@ -206,17 +273,27 @@ app.MapGet("/health/ready", async (AppDbContext db, IFileStorageService storage,
     }
 });
 
-if (app.Configuration.GetValue("Hangfire:ServerEnabled", true))
+app.MapGet("/internal/caddy/ask", async (HttpRequest request, AppDbContext db, IConfiguration cfg, CancellationToken ct) =>
 {
-    try
-    {
-        RecurringJob.AddOrUpdate<ManutencaoJobs>("newwebepi-manutencao-diaria", j => j.ExecutarDiario(), Cron.Daily(3), new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
-    }
-    catch (Exception ex)
-    {
-        Log.Warning(ex, "Não foi possível registrar o job recorrente.");
-    }
-}
+    var dominio = request.Query["domain"].ToString();
+    if (string.IsNullOrWhiteSpace(dominio)) return Results.BadRequest();
+
+    var baseDomain = (cfg["Tenant:BaseDomain"] ?? "").Trim().TrimEnd('.').ToLowerInvariant();
+    if (baseDomain.Length == 0) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+
+    var host = dominio.Trim().TrimEnd('.').ToLowerInvariant();
+    if (host == baseDomain || host == "admin." + baseDomain || host == "www." + baseDomain)
+        return Results.Ok();
+    if (!host.EndsWith("." + baseDomain, StringComparison.Ordinal))
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+    var slug = host[..^(baseDomain.Length + 1)];
+    if (slug.Contains('.') || !Regras.SlugValido(slug))
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+    var ativa = await db.Empresas.AsNoTracking().AnyAsync(e => e.Slug == slug && e.Ativo, ct);
+    return ativa ? Results.Ok() : Results.StatusCode(StatusCodes.Status403Forbidden);
+});
 
 app.Run();
 

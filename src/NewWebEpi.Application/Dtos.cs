@@ -40,6 +40,7 @@ public sealed class RetiradaInput
     public Guid ArmazemId { get; set; }
     public string? Observacao { get; set; }
     public string TipoEntrega { get; set; } = "Normal";
+    public Guid? ChaveIdempotencia { get; set; }
     public List<RetiradaItemInput> Itens { get; set; } = new();
 }
 
@@ -154,5 +155,6 @@ public sealed class FichaMovimentacaoLinha
     public string Total { get; set; } = "";
     public string TipoEntrega { get; set; } = "";
     public string Status { get; set; } = "";
+    public string ConfirmadoPor { get; set; } = "";
     public string Observacao { get; set; } = "";
 }

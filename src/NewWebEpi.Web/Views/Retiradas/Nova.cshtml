@@ -56,6 +56,7 @@ else if (Model.Funcionario != null && Model.Itens.Count > 0)
     <form method="post" action="/retiradas/registrar" style="display:grid;gap:16px">
         @Html.AntiForgeryToken()
         <input type="hidden" name="funcionarioId" value="@Model.FuncionarioId" />
+        <input type="hidden" name="idempotencyKey" value="@Guid.NewGuid()" />
         <div class="card">
             <div class="card-head">
                 <h2>2. Itens da retirada</h2>

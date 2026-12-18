@@ -59,7 +59,7 @@ public class AuditSaveChangesInterceptor : SaveChangesInterceptor
         nameof(TempoUsoEpiSnapshot), nameof(TokenUsuario), nameof(SaldoEstoque), nameof(RetiradaItem), nameof(DevolucaoItem),
         nameof(TrocaItem), nameof(NivelAcessoSetor), nameof(NivelAcessoPermissao), nameof(GrupoProduto), nameof(GrupoTreinamento),
         nameof(AlertaNotificacaoProduto), nameof(AlertaNotificacaoDestinatario), nameof(FuncionarioTamanhoFixado),
-        nameof(FuncionarioProdutoBloqueado), nameof(MaquinaCanal), nameof(ModeloFichaSecao)
+        nameof(FuncionarioProdutoBloqueado), nameof(MaquinaCanal), nameof(ModeloFichaSecao), nameof(EntregaPendenteItem)
     };
 
     public AuditSaveChangesInterceptor(ITenantContext tenant, ICurrentUser user, IDateTimeProvider dt)
@@ -129,7 +129,7 @@ public class AuditSaveChangesInterceptor : SaveChangesInterceptor
         foreach (var p in entry.Properties)
         {
             var nome = p.Metadata.Name;
-            if (nome is "RowVersion" or "SenhaDispositivoHash" or "ImagemSha256") continue;
+            if (nome is "RowVersion" or "SenhaDispositivoHash" or "ImagemSha256" or "TemplateProtegido" or "TokenHash" or "CodigoPareamentoHash" or "ChaveHash") continue;
             if (apenasAlteradas && !original && !p.IsModified) continue;
             if (apenasAlteradas && original)
             {
@@ -149,42 +149,27 @@ public class AuditSaveChangesInterceptor : SaveChangesInterceptor
     public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
     {
         Preparar(eventData.Context);
+        AnexarAuditoria(eventData.Context);
         return base.SavingChanges(eventData, result);
     }
 
     public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
     {
         Preparar(eventData.Context);
+        AnexarAuditoria(eventData.Context);
         return base.SavingChangesAsync(eventData, result, cancellationToken);
     }
 
-    public override int SavedChanges(SaveChangesCompletedEventData eventData, int result)
-    {
-        Gravar(eventData.Context);
-        return base.SavedChanges(eventData, result);
-    }
-
-    public override async ValueTask<int> SavedChangesAsync(SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
-    {
-        await GravarAsync(eventData.Context, cancellationToken);
-        return await base.SavedChangesAsync(eventData, result, cancellationToken);
-    }
-
-    private void Gravar(DbContext? ctx)
+    /// <summary>
+    /// Adiciona os AuditLog ao MESMO SaveChanges da alteração (uma só transação).
+    /// Antes os logs eram gravados em um segundo SaveChanges em SavedChanges, depois do commit.
+    /// </summary>
+    private void AnexarAuditoria(DbContext? ctx)
     {
         if (ctx == null || _pendentes.Count == 0) return;
         var logs = _pendentes.ToList();
         _pendentes.Clear();
         ctx.Set<AuditLog>().AddRange(logs);
-        ctx.SaveChanges();
-    }
-
-    private async Task GravarAsync(DbContext? ctx, CancellationToken ct)
-    {
-        if (ctx == null || _pendentes.Count == 0) return;
-        var logs = _pendentes.ToList();
-        _pendentes.Clear();
-        ctx.Set<AuditLog>().AddRange(logs);
-        await ctx.SaveChangesAsync(ct);
+        ctx.ChangeTracker.DetectChanges();
     }
 }

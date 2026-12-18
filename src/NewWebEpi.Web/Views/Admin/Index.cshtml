@@ -98,7 +98,7 @@
                     <label class="field"><span>Nome fantasia</span><input name="nomeFantasia" required maxlength="150" /></label>
                     <label class="field"><span>Razão social</span><input name="razaoSocial" required maxlength="150" /></label>
                     <label class="field"><span>CNPJ</span><input name="cnpj" required placeholder="00.000.000/0000-00" /></label>
-                    <label class="field"><span>Slug (subdomínio)</span><input name="slug" required pattern="[a-z0-9][a-z0-9\-]{1,30}" placeholder="minha-empresa" /></label>
+                    <label class="field"><span>Slug (subdomínio)</span><input name="slug" required pattern="[a-z0-9][a-z0-9\-]{1,38}[a-z0-9]" minlength="3" maxlength="40" placeholder="minha-empresa" /></label>
                     <label class="field"><span>Cidade</span><input name="cidade" maxlength="100" /></label>
                     <label class="field"><span>UF</span><input name="estado" maxlength="2" placeholder="SP" /></label>
                 </div>
