@@ -568,6 +568,9 @@ namespace NewWebEpi.Infrastructure.Migrations
                     b.Property<Guid>("ArmazemId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("ChaveIdempotencia")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTimeOffset>("CriadoEmUtc")
                         .HasColumnType("datetimeoffset");
 
@@ -586,6 +589,12 @@ namespace NewWebEpi.Infrastructure.Migrations
                     b.Property<int>("Origem")
                         .HasColumnType("int");
 
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
                     b.Property<int>("Status")
                         .HasColumnType("int");
 
@@ -597,6 +606,11 @@ namespace NewWebEpi.Infrastructure.Migrations
                     b.HasIndex("ArmazemId");
 
                     b.HasIndex("FuncionarioId");
+
+                    b.HasIndex("EmpresaId", "ChaveIdempotencia")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Devolucoes_Idempotencia")
+                        .HasFilter("[ChaveIdempotencia] IS NOT NULL");
 
                     b.HasIndex("EmpresaId", "DataHora")
                         .HasDatabaseName("IX_Devolucoes_Empresa_Data");
@@ -2570,6 +2584,9 @@ namespace NewWebEpi.Infrastructure.Migrations
                     b.Property<Guid>("ArmazemId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("ChaveIdempotencia")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTimeOffset>("CriadoEmUtc")
                         .HasColumnType("datetimeoffset");
 
@@ -2585,6 +2602,12 @@ namespace NewWebEpi.Infrastructure.Migrations
                     b.Property<string>("Observacao")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
                     b.Property<int>("Status")
                         .HasColumnType("int");
 
@@ -2596,6 +2619,11 @@ namespace NewWebEpi.Infrastructure.Migrations
                     b.HasIndex("ArmazemId");
 
                     b.HasIndex("FuncionarioId");
+
+                    b.HasIndex("EmpresaId", "ChaveIdempotencia")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Trocas_Idempotencia")
+                        .HasFilter("[ChaveIdempotencia] IS NOT NULL");
 
                     b.HasIndex("EmpresaId", "DataHora")
                         .HasDatabaseName("IX_Trocas_Empresa_Data");

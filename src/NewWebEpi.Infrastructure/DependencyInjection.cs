@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NewWebEpi.Application;
@@ -12,12 +13,15 @@ namespace NewWebEpi.Infrastructure;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration cfg)
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration cfg, IHostEnvironment? hostEnv = null)
     {
         var conn = cfg.GetConnectionString("Default") ?? throw new InvalidOperationException("ConnectionStrings:Default não configurada.");
 
-        var ambiente = cfg["ASPNETCORE_ENVIRONMENT"] ?? "";
+        // BUG-074: fonte única de ambiente (DOTNET_ENVIRONMENT/ASPNETCORE_ENVIRONMENT via host).
+        var ambiente = hostEnv?.EnvironmentName ?? AmbienteCfg(cfg);
         var ehProducao = string.Equals(ambiente, "Production", StringComparison.OrdinalIgnoreCase);
+
+        static string AmbienteCfg(IConfiguration c) => c["DOTNET_ENVIRONMENT"] ?? c["ASPNETCORE_ENVIRONMENT"] ?? "";
         var usarStub = cfg.GetValue("FaceEngine:UseStub", false);
         if (usarStub && ehProducao)
             throw new InvalidOperationException("FaceEngine:UseStub não é permitido em Production. Configure o face-engine real (FaceEngine:BaseUrl).");
@@ -46,7 +50,11 @@ public static class DependencyInjection
         services.AddScoped<ExportacaoDadosService>();
         services.AddScoped<TokenService>();
         services.AddScoped<SeedService>();
-        services.AddScoped<IJobScheduler, HangfireJobScheduler>();
+        // BUG-092.5: com Hangfire:ServerEnabled=false, registra scheduler no-op (não quebra o DI).
+        if (cfg.GetValue("Hangfire:ServerEnabled", true))
+            services.AddScoped<IJobScheduler, HangfireJobScheduler>();
+        else
+            services.AddScoped<IJobScheduler, NoOpJobScheduler>();
         services.AddScoped<ExportacaoJobs>();
         services.AddScoped<ManutencaoJobs>();
 

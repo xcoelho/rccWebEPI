@@ -77,7 +77,8 @@ public class BiometriaController : BaseController
         if (!await FuncionarioNoEscopoAsync(funcionarioId, ct)) return StatusCode(403, new { ok = false, erro = "sem_permissao", mensagem = "Funcionário fora dos setores permitidos para o seu nível de acesso." });
         if (req == null || !req.ConsentimentoAceito)
             return BadRequest(new { ok = false, erro = "consentimento_obrigatorio", mensagem = "O aceite do termo de consentimento é obrigatório para o cadastro biométrico." });
-        var versao = string.IsNullOrWhiteSpace(req.ConsentimentoVersao) ? RegrasBiometria.VersaoConsentimentoAtual : req.ConsentimentoVersao.Trim();
+        // BUG-073: versão fixada no servidor (ignora o valor do cliente).
+        var versao = RegrasBiometria.VersaoConsentimentoAtual;
         var resultado = await _biometria.CapturarAsync(funcionarioId, versao, req.Frames ?? new(), ct);
         if (!resultado.Ok) return BadRequest(new { ok = false, erro = "captura_recusada", mensagem = resultado.Mensagem });
         var bio = resultado.Id.HasValue ? await Db.FuncionarioBiometrias.AsNoTracking().FirstOrDefaultAsync(b => b.Id == resultado.Id.Value && b.EmpresaId == EmpresaId, ct) : null;

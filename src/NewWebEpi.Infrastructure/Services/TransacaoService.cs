@@ -16,13 +16,14 @@ public sealed class TransacaoService : ITransacaoService
     private readonly ITenantContext _tenant;
     private readonly IDateTimeProvider _dt;
     private readonly INotificacaoService _notificacoes;
+    private readonly IJobScheduler _jobs;
     private readonly WebhookDispatcher _webhooks;
     private readonly ICurrentUser _user;
     private readonly UserManager<ApplicationUser> _users;
     private readonly ILogger<TransacaoService> _log;
-    public TransacaoService(AppDbContext db, EstoqueMotor motor, ITenantContext tenant, IDateTimeProvider dt, INotificacaoService notificacoes, WebhookDispatcher webhooks, ICurrentUser user, UserManager<ApplicationUser> users, ILogger<TransacaoService> log)
+    public TransacaoService(AppDbContext db, EstoqueMotor motor, ITenantContext tenant, IDateTimeProvider dt, INotificacaoService notificacoes, IJobScheduler jobs, WebhookDispatcher webhooks, ICurrentUser user, UserManager<ApplicationUser> users, ILogger<TransacaoService> log)
     {
-        _db = db; _motor = motor; _tenant = tenant; _dt = dt; _notificacoes = notificacoes; _webhooks = webhooks; _user = user; _users = users; _log = log;
+        _db = db; _motor = motor; _tenant = tenant; _dt = dt; _notificacoes = notificacoes; _jobs = jobs; _webhooks = webhooks; _user = user; _users = users; _log = log;
     }
 
     private sealed class ContextoValidacao
@@ -46,9 +47,37 @@ public sealed class TransacaoService : ITransacaoService
         {
             ProdutoId = i.ProdutoId, TamanhoId = i.TamanhoId, CertificadoId = i.CertificadoId,
             Quantidade = i.Quantidade, TamanhoAutorizado = i.TamanhoAutorizado,
-            AutorizadoPor = i.AutorizadoPor, MotivoAutorizacao = i.MotivoAutorizacao
+            AutorizadoPor = i.AutorizadoPor, MotivoAutorizacao = i.MotivoAutorizacao,
+            SupervisorUsuarioId = i.SupervisorUsuarioId, SupervisorSenha = i.SupervisorSenha
         }).ToList()
     };
+
+    // BUG-051 (D3): autentica o supervisor da R03 (espelha o fallback do Ponto de Entrega).
+    private async Task<string?> ValidarSupervisorR03Async(RetiradaItemInput item, string produtoNome, Guid empresaId, CancellationToken ct)
+    {
+        if (!item.SupervisorUsuarioId.HasValue)
+            return $"Informe o supervisor autorizador (conta) para o tamanho autorizado de \"{produtoNome}\" (R03).";
+        if (string.IsNullOrWhiteSpace(item.SupervisorSenha))
+            return $"Informe a senha do supervisor para o tamanho autorizado de \"{produtoNome}\" (R03).";
+        var supervisor = await _db.Users.FirstOrDefaultAsync(u => u.Id == item.SupervisorUsuarioId.Value
+            && u.EmpresaId == empresaId && u.Ativo && u.TipoEscopo == TipoEscopoUsuario.Empresa, ct);
+        if (supervisor == null) return $"Supervisor não encontrado ou inativo para \"{produtoNome}\" (R03).";
+        if (_user.Id.HasValue && _user.Id.Value == supervisor.Id)
+            return $"O supervisor autorizador deve ser diferente do operador (\"{produtoNome}\") (R03).";
+        var temPermissao = supervisor.NivelAcessoId.HasValue && await _db.NiveisAcessoPermissoes.AnyAsync(p =>
+            p.EmpresaId == empresaId && p.NivelAcessoId == supervisor.NivelAcessoId.Value && p.Editar, ct);
+        if (!temPermissao) return $"O supervisor informado não tem permissão de edição para autorizar \"{produtoNome}\" (R03).";
+        if (await _users.IsLockedOutAsync(supervisor))
+            return $"Supervisor temporariamente bloqueado por tentativas inválidas (\"{produtoNome}\") (R03).";
+        if (!await _users.CheckPasswordAsync(supervisor, item.SupervisorSenha))
+        {
+            await _users.AccessFailedAsync(supervisor);
+            return $"Credenciais do supervisor inválidas para \"{produtoNome}\" (R03).";
+        }
+        await _users.ResetAccessFailedCountAsync(supervisor);
+        item.AutorizadoPor = supervisor.NomeExibicao ?? supervisor.Email ?? supervisor.UserName;
+        return null;
+    }
 
     private async Task<(ContextoValidacao? Contexto, OperacaoResultado? Falha)> ConstruirValidarAsync(RetiradaInput input, bool validarEstoque, CancellationToken ct, bool validarR02 = true)
     {
@@ -62,7 +91,7 @@ public sealed class TransacaoService : ITransacaoService
         if (_tenant.SetoresPermitidos is { } permitidosRet && (func.SetorId == null || !permitidosRet.Contains(func.SetorId.Value)))
             return (null, OperacaoResultado.Falha("Funcionário fora dos setores permitidos para o seu nível de acesso."));
         if (func.Situacao != SituacaoFuncionario.Ativo) return (null, OperacaoResultado.Falha("Funcionário inativo ou desligado não pode participar de retiradas."));
-        if (!await _db.Armazens.AnyAsync(a => a.Id == input.ArmazemId && a.EmpresaId == empresaId, ct)) return (null, OperacaoResultado.Falha("Armazém não encontrado."));
+        if (!await _db.Armazens.AnyAsync(a => a.Id == input.ArmazemId && a.EmpresaId == empresaId && a.Ativo, ct)) return (null, OperacaoResultado.Falha("Armazém não encontrado ou inativo."));
         if (func.GrupoId == null) return (null, OperacaoResultado.Falha("Funcionário não possui grupo de EPI definido."));
 
         var regras = await _db.RegrasNegocio.FirstOrDefaultAsync(r => r.EmpresaId == empresaId, ct) ?? new RegraNegocio();
@@ -74,12 +103,19 @@ public sealed class TransacaoService : ITransacaoService
         var bloqueados = (await _db.FuncionarioProdutosBloqueados.Where(b => b.FuncionarioId == func.Id && b.Bloqueado).Select(b => b.ProdutoId).ToListAsync(ct)).ToHashSet();
 
         // Histórico de retiradas do funcionário para R02 (pendências vencidas).
+        // BUG-055 (D1): troca reinicia o relógio — última entrega = retiradas ∪ trocas (lado novo).
         var hist = await (
             from r in _db.Retiradas
             join it in _db.RetiradaItens on r.Id equals it.RetiradaId
             where r.FuncionarioId == func.Id && r.Status == StatusRetirada.Entregue
-            select new { it.ProdutoId, r.DataEntrega }).ToListAsync(ct);
-        var ultimaPorProduto = hist.GroupBy(h => h.ProdutoId).ToDictionary(g => g.Key, g => g.Max(x => x.DataEntrega));
+            select new { it.ProdutoId, Data = r.DataEntrega }).ToListAsync(ct);
+        var histTroca = await (
+            from t in _db.Trocas
+            join ti in _db.TrocaItens on t.Id equals ti.TrocaId
+            where t.FuncionarioId == func.Id && t.Status == StatusRetirada.Entregue
+            select new { ProdutoId = ti.ProdutoNovoId, Data = t.DataHora }).ToListAsync(ct);
+        var ultimaPorProduto = hist.Concat(histTroca)
+            .GroupBy(h => h.ProdutoId).ToDictionary(g => g.Key, g => g.Max(x => x.Data));
 
         var erros = new List<string>();
         var vistos = new HashSet<(Guid, Guid)>();
@@ -87,19 +123,32 @@ public sealed class TransacaoService : ITransacaoService
         {
             var gp = grupoProdutos.FirstOrDefault(g => g.ProdutoId == item.ProdutoId);
             if (gp?.Produto == null) { erros.Add("Produto selecionado não faz parte do grupo do funcionário (R01/R05)."); continue; }
+            if (!gp.Produto.Ativo) { erros.Add($"O produto \"{gp.Produto.Nome}\" está inativo e não pode ser entregue."); continue; }
             if (bloqueados.Contains(item.ProdutoId)) { erros.Add($"O produto \"{gp.Produto.Nome}\" está bloqueado para este funcionário (R05)."); continue; }
-            if (!vistos.Add((item.ProdutoId, item.TamanhoId))) { erros.Add($"Item duplicado para \"{gp.Produto.Nome}\" (R06)."); continue; }
+            if (!vistos.Add((item.ProdutoId, item.TamanhoId))) { erros.Add($"Item duplicado para \"{gp.Produto.Nome}\" (duplicidade)."); continue; }
             var tam = gp.Produto.Tamanhos.FirstOrDefault(t => t.Id == item.TamanhoId);
             if (tam == null) { erros.Add($"Tamanho inválido para \"{gp.Produto.Nome}\"."); continue; }
-            if (item.CertificadoId.HasValue && !gp.Produto.Certificados.Any(c => c.Id == item.CertificadoId)) { erros.Add($"Certificado inválido para \"{gp.Produto.Nome}\"."); continue; }
+            if (item.CertificadoId.HasValue)
+            {
+                var cert = gp.Produto.Certificados.FirstOrDefault(c => c.Id == item.CertificadoId);
+                if (cert == null) { erros.Add($"Certificado inválido para \"{gp.Produto.Nome}\"."); continue; }
+                if (cert.DataValidade.HasValue && cert.DataValidade.Value < _dt.Hoje)
+                { erros.Add($"Certificado (CA {cert.Numero}) vencido em {cert.DataValidade:dd/MM/yyyy} para \"{gp.Produto.Nome}\"."); continue; }
+            }
 
             var fix = func.TamanhosFixados.FirstOrDefault(f => f.ProdutoId == item.ProdutoId);
             if (fix?.TamanhoId != null && fix.TamanhoId != item.TamanhoId
                 && Regras.BloqueiaTamanhoDiferente(fix.RegraBloqueio, regras.BloqueioTamanhoPorFuncionario) && !item.TamanhoAutorizado)
                 erros.Add($"Tamanho divergente para \"{gp.Produto.Nome}\": exige autorização de supervisor e motivo (R03).");
 
-            if (item.TamanhoAutorizado && (string.IsNullOrWhiteSpace(item.AutorizadoPor) || string.IsNullOrWhiteSpace(item.MotivoAutorizacao)))
-                erros.Add($"Informe o supervisor autorizador e o motivo para o tamanho autorizado de \"{gp.Produto.Nome}\" (R03).");
+            if (item.TamanhoAutorizado)
+            {
+                if (string.IsNullOrWhiteSpace(item.MotivoAutorizacao))
+                    erros.Add($"Informe o motivo para o tamanho autorizado de \"{gp.Produto.Nome}\" (R03).");
+                // BUG-051 (D3): supervisor autenticado (conta + senha + permissão), diferente do operador.
+                var supErro = await ValidarSupervisorR03Async(item, gp.Produto.Nome, empresaId.Value, ct);
+                if (supErro != null) erros.Add(supErro);
+            }
         }
 
         // R02 — EPI vencido com retirada obrigatória precisa ser reposto na mesma retirada.
@@ -234,7 +283,7 @@ public sealed class TransacaoService : ITransacaoService
                     if (verificacao.EntregaId != pendente.Id) return OperacaoResultado.Falha("Verificação facial pertence a outra entrega.");
                     if (verificacao.FuncionarioId != input.FuncionarioId) return OperacaoResultado.Falha("Verificação facial de outro funcionário.");
                     if (verificacao.PontoEntregaId != pendente.PontoEntregaId) return OperacaoResultado.Falha("Verificação facial de outro ponto de entrega.");
-                    if (!RegrasBiometria.VerificacaoConfirmavel(verificacao.Resultado, verificacao.ExpiraEmUtc, verificacao.UsadaEmUtc, agora))
+                    if (!RegrasBiometria.VerificacaoConfirmavelAposConclusao(verificacao.Resultado, verificacao.ConcluidaEmUtc, verificacao.UsadaEmUtc, agora))
                         return OperacaoResultado.Falha("A verificação facial não está aprovada, expirou ou já foi utilizada.");
                     if (!RegrasBiometria.ScoreAprovado(verificacao.ScoreSimilaridade ?? 0m, config.LimiarSimilaridade))
                         return OperacaoResultado.Falha("Similaridade facial abaixo do limiar configurado.");
@@ -281,7 +330,8 @@ public sealed class TransacaoService : ITransacaoService
                         return OperacaoResultado.Falha("Supervisor temporariamente bloqueado por tentativas inválidas. Tente novamente em 15 minutos.");
                     if (!await _users.CheckPasswordAsync(supervisor, confirmacao.SupervisorSenha))
                     {
-                        await _users.AccessFailedAsync(supervisor);
+                        // BUG-087: contenção — não alimenta o lockout Identity por terceiros (rate-limit da rota já freia).
+                        _log.LogWarning("Senha de supervisor inválida na confirmação da entrega {EntregaId} (operador {Operador}).", pendente.Id, _user.Id);
                         return OperacaoResultado.Falha("Credenciais do supervisor inválidas.");
                     }
                     await _users.ResetAccessFailedCountAsync(supervisor);
@@ -289,6 +339,10 @@ public sealed class TransacaoService : ITransacaoService
                     supervisorNome = supervisor.NomeExibicao ?? supervisor.Email ?? supervisor.UserName;
                     break;
                 }
+
+                default:
+                    // BUG-062: enum fora do intervalo falha fechado (nunca confirma sem método válido).
+                    return OperacaoResultado.Falha("Método de confirmação inválido.");
             }
         }
         else if (config.ExigirConfirmacao)
@@ -489,9 +543,10 @@ public sealed class TransacaoService : ITransacaoService
     {
         try
         {
-            await _notificacoes.DispararAsync(empresaId, TipoAlerta.EstoqueBaixo, null, ct);
+            // BUG-088: enfileira (não bloqueia a entrega); dedup fica no NotificacaoService.
+            _jobs.AgendarNotificacoes(empresaId, TipoAlerta.EstoqueBaixo);
         }
-        catch { /* notificação não deve impedir a transação */ }
+        catch (Exception ex) { _log.LogWarning(ex, "Falha ao enfileirar alerta de estoque baixo da empresa {EmpresaId}.", empresaId); }
         try
         {
             await _webhooks.EnviarAsync(empresaId, "retirada.criada", new { retiradaId = retirada.Id, funcionario = nomeFuncionario, dataEntrega = retirada.DataEntrega }, ct);
@@ -512,30 +567,39 @@ public sealed class TransacaoService : ITransacaoService
                   && it.Id == retiradaItemId && it.ProdutoId == produtoId && it.TamanhoId == tamanhoId
             select it.Id).AnyAsync(ct);
 
-    private async Task<decimal> QuantidadeRetiradaDisponivelAsync(Guid funcionarioId, Guid produtoId, Guid tamanhoId, Guid? retiradaItemId, CancellationToken ct)
+    private async Task<decimal> QuantidadeDisponivelAsync(Guid funcionarioId, Guid produtoId, Guid tamanhoId, Guid? certificadoId, CancellationToken ct)
     {
-        // O disponível é sempre agregado por funcionário/produto/tamanho: é assim que a baixa e a
-        // elegibilidade funcionam. O RetiradaItemId, quando informado, serve para conferir que o item
-        // existe e pertence ao funcionário — filtrar só o "retirado" por ele causava falso 0 quando
-        // outra retirada do mesmo produto/tamanho já tinha sido devolvida ou trocada.
-        if (retiradaItemId.HasValue && !await RetiradaItemPertenceAsync(funcionarioId, produtoId, tamanhoId, retiradaItemId.Value, ct))
-            return 0m;
-
+        // BUG-049/060: disponível por (produto, tamanho, CA) = retiradas + recebido-em-troca
+        // − devolvido − trocado-devolvido. O lado novo da troca soma (item recebido volta a ser devolvível).
         var retirado = await (
             from r in _db.Retiradas
             join it in _db.RetiradaItens on r.Id equals it.RetiradaId
             where r.FuncionarioId == funcionarioId && r.Status == StatusRetirada.Entregue
-                  && it.ProdutoId == produtoId && it.TamanhoId == tamanhoId
+                  && it.ProdutoId == produtoId && it.TamanhoId == tamanhoId && it.CertificadoId == certificadoId
             select it.Quantidade).SumAsync(ct);
-        var devolvido = await _db.DevolucaoItens.Where(di => di.ProdutoId == produtoId && di.TamanhoId == tamanhoId
+        var recebidoTroca = await (
+            from t in _db.Trocas
+            join ti in _db.TrocaItens on t.Id equals ti.TrocaId
+            where t.FuncionarioId == funcionarioId && t.Status == StatusRetirada.Entregue
+                  && ti.ProdutoNovoId == produtoId && ti.TamanhoNovoId == tamanhoId && ti.CertificadoNovoId == certificadoId
+            select ti.Quantidade).SumAsync(ct);
+        var devolvido = await _db.DevolucaoItens.Where(di => di.ProdutoId == produtoId && di.TamanhoId == tamanhoId && di.CertificadoId == certificadoId
                 && _db.Devolucoes.Any(d => d.Id == di.DevolucaoId && d.FuncionarioId == funcionarioId && d.Status == StatusRetirada.Entregue))
             .SumAsync(di => di.Quantidade, ct);
         var trocado = await (from t in _db.Trocas
                              join ti in _db.TrocaItens on t.Id equals ti.TrocaId
                              where t.FuncionarioId == funcionarioId && t.Status == StatusRetirada.Entregue
-                                   && ti.ProdutoDevolvidoId == produtoId && ti.TamanhoDevolvidoId == tamanhoId
+                                   && ti.ProdutoDevolvidoId == produtoId && ti.TamanhoDevolvidoId == tamanhoId && ti.CertificadoDevolvidoId == certificadoId
                              select ti.Quantidade).SumAsync(ct);
-        return retirado - devolvido - trocado;
+        return retirado + recebidoTroca - devolvido - trocado;
+    }
+
+    private async Task<decimal> QuantidadeRetiradaDisponivelAsync(Guid funcionarioId, Guid produtoId, Guid tamanhoId, Guid? retiradaItemId, CancellationToken ct)
+    {
+        // O RetiradaItemId valida a posse; o saldo é por (produto, tamanho, CA) — ver QuantidadeDisponivelAsync.
+        if (retiradaItemId.HasValue && !await RetiradaItemPertenceAsync(funcionarioId, produtoId, tamanhoId, retiradaItemId.Value, ct))
+            return 0m;
+        return await QuantidadeDisponivelAsync(funcionarioId, produtoId, tamanhoId, null, ct);
     }
 
     public async Task<OperacaoResultado> RegistrarDevolucaoAsync(DevolucaoInput input, CancellationToken ct = default)
@@ -548,7 +612,13 @@ public sealed class TransacaoService : ITransacaoService
         if (func == null) return OperacaoResultado.Falha("Funcionário não encontrado.");
         if (_tenant.SetoresPermitidos is { } permitidosDev && (func.SetorId == null || !permitidosDev.Contains(func.SetorId.Value)))
             return OperacaoResultado.Falha("Funcionário fora dos setores permitidos para o seu nível de acesso.");
-        if (!await _db.Armazens.AnyAsync(a => a.Id == input.ArmazemId, ct)) return OperacaoResultado.Falha("Armazém não encontrado.");
+        if (!await _db.Armazens.AnyAsync(a => a.Id == input.ArmazemId && a.Ativo, ct)) return OperacaoResultado.Falha("Armazém não encontrado ou inativo.");
+        if (input.ChaveIdempotencia.HasValue)
+        {
+            var existenteDev = await _db.Devolucoes.AsNoTracking().FirstOrDefaultAsync(d =>
+                d.EmpresaId == empresaId.Value && d.ChaveIdempotencia == input.ChaveIdempotencia.Value, ct);
+            if (existenteDev != null) return OperacaoResultado.Sucesso(existenteDev.Id, "Devolução já registrada.");
+        }
 
         var erros = new List<string>();
         var produtos = new Dictionary<Guid, Produto>();
@@ -566,7 +636,8 @@ public sealed class TransacaoService : ITransacaoService
         var devolucao = new Devolucao
         {
             EmpresaId = empresaId.Value, FuncionarioId = func.Id, ArmazemId = input.ArmazemId, Status = StatusRetirada.Entregue,
-            Origem = OrigemTransacao.Web, DataHora = _dt.UtcNow, Observacao = input.Observacao, UsuarioId = _user.Id, CriadoEmUtc = _dt.UtcNow
+            Origem = OrigemTransacao.Web, DataHora = _dt.UtcNow, Observacao = input.Observacao, UsuarioId = _user.Id, CriadoEmUtc = _dt.UtcNow,
+            ChaveIdempotencia = input.ChaveIdempotencia
         };
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
         try
@@ -578,7 +649,8 @@ public sealed class TransacaoService : ITransacaoService
             }
 
             // R07 dentro da transação e serializado por funcionário (evita duas devoluções simultâneas).
-            foreach (var grupo in input.Itens.Where(i => produtos.ContainsKey(i.ProdutoId)).GroupBy(i => new { i.ProdutoId, i.TamanhoId }))
+            // BUG-049: o saldo é por (produto, tamanho, CA) — dono do crédito é o certificado informado.
+            foreach (var grupo in input.Itens.Where(i => produtos.ContainsKey(i.ProdutoId)).GroupBy(i => new { i.ProdutoId, i.TamanhoId, i.CertificadoId }))
             {
                 var produto = produtos[grupo.Key.ProdutoId];
                 foreach (var retiradaItemId in grupo.Select(i => i.RetiradaItemId).Where(id => id.HasValue).Select(id => id!.Value).Distinct())
@@ -586,7 +658,7 @@ public sealed class TransacaoService : ITransacaoService
                     if (!await RetiradaItemPertenceAsync(func.Id, grupo.Key.ProdutoId, grupo.Key.TamanhoId, retiradaItemId, ct))
                         erros.Add($"Item de retirada inválido para \"{produto.Nome}\".");
                 }
-                var disponivel = await QuantidadeRetiradaDisponivelAsync(func.Id, grupo.Key.ProdutoId, grupo.Key.TamanhoId, null, ct);
+                var disponivel = await QuantidadeDisponivelAsync(func.Id, grupo.Key.ProdutoId, grupo.Key.TamanhoId, grupo.Key.CertificadoId, ct);
                 var total = grupo.Sum(i => i.Quantidade);
                 if (total > disponivel)
                     erros.Add($"Quantidade devolvida de \"{produto.Nome}\" excede a quantidade retirada ({disponivel:0.####}) (R07).");
@@ -622,6 +694,10 @@ public sealed class TransacaoService : ITransacaoService
             await _db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         }
+        catch (OperacaoBloqueadaException ex) { await tx.RollbackAsync(ct); _db.ChangeTracker.Clear(); return OperacaoResultado.Falha(ex.Message); }
+        catch (DbUpdateConcurrencyException ex) { _log.LogError(ex, "Conflito de concorrência ao salvar devolução (empresa {EmpresaId}).", empresaId.Value); await tx.RollbackAsync(ct); _db.ChangeTracker.Clear(); return OperacaoResultado.Falha("Conflito ao salvar a devolução (concorrência). Tente novamente."); }
+        catch (DbUpdateException ex) { _log.LogError(ex, "Conflito ao salvar devolução (empresa {EmpresaId}). Interno: {Inner}", empresaId.Value, ex.InnerException?.Message); await tx.RollbackAsync(ct); _db.ChangeTracker.Clear(); return OperacaoResultado.Falha("Conflito ao salvar a devolução (concorrência/deadlock). Tente novamente."); }
+        catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number is 1205 or 1222) { await tx.RollbackAsync(ct); _db.ChangeTracker.Clear(); return OperacaoResultado.Falha("Operação bloqueada por concorrência. Tente novamente."); }
         catch
         {
             await tx.RollbackAsync(ct);
@@ -639,6 +715,12 @@ public sealed class TransacaoService : ITransacaoService
         if (empresaId == null) return OperacaoResultado.Falha("Empresa não identificada.");
         if (input.Itens == null || input.Itens.Count == 0) return OperacaoResultado.Falha("Adicione ao menos um item à troca.");
         if (input.Itens.Any(i => i.Quantidade <= 0)) return OperacaoResultado.Falha("A quantidade deve ser maior que zero.");
+        if (input.ChaveIdempotencia.HasValue)
+        {
+            var existenteTro = await _db.Trocas.AsNoTracking().FirstOrDefaultAsync(t =>
+                t.EmpresaId == empresaId.Value && t.ChaveIdempotencia == input.ChaveIdempotencia.Value, ct);
+            if (existenteTro != null) return OperacaoResultado.Sucesso(existenteTro.Id, "Troca já registrada.");
+        }
 
         var erros = new List<string>();
         var produtos = new Dictionary<Guid, Produto>();
@@ -678,7 +760,8 @@ public sealed class TransacaoService : ITransacaoService
         var troca = new Troca
         {
             EmpresaId = empresaId.Value, FuncionarioId = func.Id, ArmazemId = input.ArmazemId, Status = StatusRetirada.Entregue,
-            DataHora = _dt.UtcNow, Observacao = input.Observacao, UsuarioId = _user.Id, CriadoEmUtc = _dt.UtcNow
+            DataHora = _dt.UtcNow, Observacao = input.Observacao, UsuarioId = _user.Id, CriadoEmUtc = _dt.UtcNow,
+            ChaveIdempotencia = input.ChaveIdempotencia
         };
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
         try
@@ -689,11 +772,30 @@ public sealed class TransacaoService : ITransacaoService
                 return OperacaoResultado.Falha("Não foi possível bloquear as transações deste funcionário. Tente novamente.");
             }
 
+            // BUG-069: locks de saldo em ordem determinística (evita ciclo troca×troca/retirada).
+            var recursosTroca = input.Itens
+                .SelectMany(i => new[]
+                {
+                    AppLock.RecursoSaldo(input.ArmazemId, i.ProdutoDevolvidoId, i.TamanhoDevolvidoId, i.CertificadoDevolvidoId),
+                    AppLock.RecursoSaldo(input.ArmazemId, i.ProdutoNovoId, i.TamanhoNovoId, i.CertificadoNovoId)
+                })
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(x => x, StringComparer.Ordinal);
+            foreach (var recurso in recursosTroca)
+            {
+                if (!await AppLock.TentarLockAsync(_db, recurso, ct))
+                {
+                    await tx.RollbackAsync(ct);
+                    return OperacaoResultado.Falha("Não foi possível bloquear os saldos da troca. Tente novamente.");
+                }
+            }
+
             var errosR07 = new List<string>();
-            foreach (var grupo in input.Itens.GroupBy(i => new { i.ProdutoDevolvidoId, i.TamanhoDevolvidoId }))
+            // BUG-049: saldo devolvido por (produto, tamanho, CA devolvido) — crédito no CA certo.
+            foreach (var grupo in input.Itens.GroupBy(i => new { i.ProdutoDevolvidoId, i.TamanhoDevolvidoId, i.CertificadoDevolvidoId }))
             {
                 var dev = produtos[grupo.Key.ProdutoDevolvidoId];
-                var disponivel = await QuantidadeRetiradaDisponivelAsync(func.Id, grupo.Key.ProdutoDevolvidoId, grupo.Key.TamanhoDevolvidoId, null, ct);
+                var disponivel = await QuantidadeDisponivelAsync(func.Id, grupo.Key.ProdutoDevolvidoId, grupo.Key.TamanhoDevolvidoId, grupo.Key.CertificadoDevolvidoId, ct);
                 var total = grupo.Sum(i => i.Quantidade);
                 if (total > disponivel)
                     errosR07.Add($"Quantidade devolvida de \"{dev.Nome}\" excede a quantidade retirada ({disponivel:0.####}) (R07).");
@@ -739,6 +841,10 @@ public sealed class TransacaoService : ITransacaoService
             await _db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         }
+        catch (OperacaoBloqueadaException ex) { await tx.RollbackAsync(ct); _db.ChangeTracker.Clear(); return OperacaoResultado.Falha(ex.Message); }
+        catch (DbUpdateConcurrencyException ex) { _log.LogError(ex, "Conflito de concorrência ao salvar troca (empresa {EmpresaId}).", empresaId.Value); await tx.RollbackAsync(ct); _db.ChangeTracker.Clear(); return OperacaoResultado.Falha("Conflito ao salvar a troca (concorrência). Tente novamente."); }
+        catch (DbUpdateException ex) { _log.LogError(ex, "Conflito ao salvar troca (empresa {EmpresaId}). Interno: {Inner}", empresaId.Value, ex.InnerException?.Message); await tx.RollbackAsync(ct); _db.ChangeTracker.Clear(); return OperacaoResultado.Falha("Conflito ao salvar a troca (concorrência/deadlock). Tente novamente."); }
+        catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number is 1205 or 1222) { await tx.RollbackAsync(ct); _db.ChangeTracker.Clear(); return OperacaoResultado.Falha("Operação bloqueada por concorrência. Tente novamente."); }
         catch
         {
             await tx.RollbackAsync(ct);
@@ -761,14 +867,25 @@ public sealed class TransacaoService : ITransacaoService
         var produtos = await _db.Produtos.IgnoreQueryFilters().Where(p => p.EmpresaId == empresaId).Select(p => new { p.Id, p.TempoMaximoUsoDias }).ToListAsync(ct);
         // Histórico completo (sem corte de 6 meses): o período do grupo aceita até 3650 dias,
         // então EPIs de vida longa precisam continuar no snapshot e virar "Vencido" quando aplicável.
-        var ultimasPorProduto = await (
+        // BUG-055 (D1): troca reinicia o relógio — última entrega = retiradas ∪ trocas (lado novo).
+        var ultimasRetiradas = await (
             from r in _db.Retiradas
             join it in _db.RetiradaItens on r.Id equals it.RetiradaId
             where r.EmpresaId == empresaId && r.Status == StatusRetirada.Entregue
             group new { r, it } by new { r.FuncionarioId, it.ProdutoId } into g
             select new { g.Key.FuncionarioId, g.Key.ProdutoId, Ultima = g.Max(x => x.r.DataEntrega) }).ToListAsync(ct);
-        var mapaUltimas = ultimasPorProduto.ToDictionary(x => (x.FuncionarioId, x.ProdutoId), x => x.Ultima);
-        var ultimaGeral = ultimasPorProduto.GroupBy(x => x.FuncionarioId).ToDictionary(g => g.Key, g => g.Max(x => x.Ultima));
+        var ultimasTrocas = await (
+            from t in _db.Trocas
+            join ti in _db.TrocaItens on t.Id equals ti.TrocaId
+            where t.EmpresaId == empresaId && t.Status == StatusRetirada.Entregue
+            group new { t, ti } by new { t.FuncionarioId, ti.ProdutoNovoId } into g
+            select new { FuncionarioId = g.Key.FuncionarioId, ProdutoId = g.Key.ProdutoNovoId, Ultima = g.Max(x => x.t.DataHora) }).ToListAsync(ct);
+        var todasUltimas = ultimasRetiradas.Select(x => new { x.FuncionarioId, x.ProdutoId, x.Ultima })
+            .Concat(ultimasTrocas)
+            .GroupBy(x => new { x.FuncionarioId, x.ProdutoId })
+            .Select(g => new { g.Key.FuncionarioId, g.Key.ProdutoId, Ultima = g.Max(x => x.Ultima) }).ToList();
+        var mapaUltimas = todasUltimas.ToDictionary(x => (x.FuncionarioId, x.ProdutoId), x => x.Ultima);
+        var ultimaGeral = todasUltimas.GroupBy(x => x.FuncionarioId).ToDictionary(g => g.Key, g => g.Max(x => x.Ultima));
 
         var resultado = new List<TempoUsoEpiSnapshot>();
         var agora = _dt.UtcNow;
@@ -793,9 +910,22 @@ public sealed class TransacaoService : ITransacaoService
             }
         }
 
-        await _db.TempoUsoEpiSnapshots.Where(s => s.EmpresaId == empresaId).ExecuteDeleteAsync(ct);
-        _db.TempoUsoEpiSnapshots.AddRange(resultado);
-        await _db.SaveChangesAsync(ct);
+        // BUG-081: delete+insert na mesma transação, serializado por empresa (applock).
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        try
+        {
+            if (!await AppLock.TentarLockAsync(_db, $"webepi:tempo-uso:{empresaId:N}", ct))
+                throw new InvalidOperationException("Não foi possível bloquear o recálculo de tempo de uso. Tente novamente.");
+            await _db.TempoUsoEpiSnapshots.Where(s => s.EmpresaId == empresaId).ExecuteDeleteAsync(ct);
+            _db.TempoUsoEpiSnapshots.AddRange(resultado);
+            await _db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        catch
+        {
+            await tx.RollbackAsync(ct);
+            throw;
+        }
         return resultado.Count;
     }
 }

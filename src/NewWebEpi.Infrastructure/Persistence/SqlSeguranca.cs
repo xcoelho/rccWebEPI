@@ -25,7 +25,7 @@ public static class SqlSeguranca
         sb.AppendLine(@"
 IF OBJECT_ID('dbo.fn_TenantFilter','IF') IS NULL
 BEGIN
-  EXEC(N'CREATE FUNCTION dbo.fn_TenantFilter(@EmpresaId uniqueidentifier) RETURNS TABLE WITH SCHEMABINDING AS RETURN SELECT 1 AS ok WHERE CAST(SESSION_CONTEXT(N''EmpresaId'') AS uniqueidentifier) IS NULL OR @EmpresaId = CAST(SESSION_CONTEXT(N''EmpresaId'') AS uniqueidentifier)');
+  EXEC(N'CREATE FUNCTION dbo.fn_TenantFilter(@EmpresaId uniqueidentifier) RETURNS TABLE WITH SCHEMABINDING AS RETURN SELECT 1 AS ok WHERE CAST(SESSION_CONTEXT(N''PermitirBypassTenant'') AS int) = 1 OR @EmpresaId = CAST(SESSION_CONTEXT(N''EmpresaId'') AS uniqueidentifier)');
 END");
         foreach (var t in TabelasTenant)
         {

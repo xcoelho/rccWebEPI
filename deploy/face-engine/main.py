@@ -23,8 +23,9 @@ from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
 API_KEY = os.environ.get("FACE_ENGINE_API_KEY", "")
-ENGINE = os.environ.get("FACE_ENGINE_NAME", "face-engine-placeholder")
-MODEL_VERSION = os.environ.get("FACE_ENGINE_MODEL_VERSION", "placeholder-1.0")
+# BUG-048: identidade fixa do stub (não vem do ambiente) — renomear não engana a guarda.
+ENGINE = "face-engine-placeholder"
+MODEL_VERSION = "placeholder-1.0"
 
 app = FastAPI(title="NewWebEpi face-engine", docs_url=None, redoc_url=None)
 
@@ -120,5 +121,6 @@ def verify(req: VerifyRequest, x_api_key: str | None = Header(default=None)):
     verificar_chave(x_api_key)
     resultado, erro = verificar(req.template, req.frames, req.threshold)
     if erro:
-        raise HTTPException(status_code=503, detail=erro)
+        # BUG-084: erro de entrada/validação é 422 (não conta no circuit breaker do cliente).
+        raise HTTPException(status_code=422, detail=erro)
     return {**resultado, "engine": ENGINE, "modelVersion": MODEL_VERSION}

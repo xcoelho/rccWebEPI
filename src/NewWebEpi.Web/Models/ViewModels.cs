@@ -160,6 +160,7 @@ public class ItemRetiradaVm
 
 public class RetiradaNovaVm
 {
+    public List<SupervisorOpcao> Supervisores { get; set; } = new();
     public List<Funcionario> Funcionarios { get; set; } = new();
     public List<Armazem> Armazens { get; set; } = new();
     public Guid? FuncionarioId { get; set; }
@@ -171,8 +172,15 @@ public class RetiradaNovaVm
 
 public class ItemElegivelVm
 {
-    public RetiradaItem Item { get; set; } = null!;
-    public Retirada Retirada { get; set; } = null!;
+    // BUG-049/060: elegível por (produto, tamanho, CA), incluindo itens recebidos por troca.
+    public Guid ProdutoId { get; set; }
+    public Guid TamanhoId { get; set; }
+    public Guid? CertificadoId { get; set; }
+    public string ProdutoNome { get; set; } = "";
+    public string TamanhoNome { get; set; } = "";
+    public string? TamanhoCodigo { get; set; }
+    public string? CaNumero { get; set; }
+    public DateTimeOffset UltimaEntrega { get; set; }
     public decimal Disponivel { get; set; }
     public bool PermiteDevolucao { get; set; } = true;
 }
@@ -368,6 +376,7 @@ public static class RetiradaVmMap
 {
     public static RetiradaNovaVm ParaVm(this RetiradaPreparoResultado r) => new()
     {
+        Supervisores = r.Supervisores,
         Funcionarios = r.Funcionarios,
         Armazens = r.Armazens,
         FuncionarioId = r.FuncionarioId,

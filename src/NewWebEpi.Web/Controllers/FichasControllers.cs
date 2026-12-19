@@ -282,7 +282,7 @@ public class FichasController : BaseController
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Emitir(Guid funcionarioId, Guid? modeloId, DateOnly? inicio, DateOnly? fim, bool baixar = false, CancellationToken ct = default)
     {
-        if (!await PodeEditar("modelos_ficha") && !await PodeVer("modelos_ficha")) return Negar();
+        if (!await PodeEditar("modelos_ficha")) return Negar();
         var func = await Db.Funcionarios.FirstOrDefaultAsync(f => f.Id == funcionarioId && f.EmpresaId == EmpresaId, ct);
         if (func == null) { Erro("Funcionário não encontrado."); return Redirect("/fichas/emitir"); }
         if (!SetorPermitido(func.SetorId)) return Negar();
@@ -328,7 +328,7 @@ public class FichasController : BaseController
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Lote(Guid? modeloId, Guid? setorId, DateOnly? inicio, DateOnly? fim, bool incluirInativos, bool gerarSemMovimentacoes, Guid[]? funcionarioIds, CancellationToken ct = default)
     {
-        if (!await PodeEditar("modelos_ficha") && !await PodeVer("modelos_ficha")) return Negar();
+        if (!await PodeEditar("modelos_ficha")) return Negar();
         if (setorId.HasValue && Tenant.SetoresPermitidos is not null && !Tenant.SetoresPermitidos.Contains(setorId.Value)) { Erro("Setor não permitido para o seu nível de acesso."); return Redirect("/fichas/lote"); }
         var f = new RelatorioFiltro
         {

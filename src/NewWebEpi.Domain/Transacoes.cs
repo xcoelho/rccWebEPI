@@ -61,7 +61,9 @@ public class Devolucao : EntityBase, ITenantEntity
     public DateTimeOffset DataHora { get; set; } = DateTimeOffset.UtcNow;
     public string? Observacao { get; set; }
     public Guid? UsuarioId { get; set; }
+    public Guid? ChaveIdempotencia { get; set; }
     public DateTimeOffset CriadoEmUtc { get; set; } = DateTimeOffset.UtcNow;
+    public byte[] RowVersion { get; set; } = Array.Empty<byte>();
     public List<DevolucaoItem> Itens { get; set; } = new();
 }
 
@@ -90,7 +92,9 @@ public class Troca : EntityBase, ITenantEntity
     public DateTimeOffset DataHora { get; set; } = DateTimeOffset.UtcNow;
     public string? Observacao { get; set; }
     public Guid? UsuarioId { get; set; }
+    public Guid? ChaveIdempotencia { get; set; }
     public DateTimeOffset CriadoEmUtc { get; set; } = DateTimeOffset.UtcNow;
+    public byte[] RowVersion { get; set; } = Array.Empty<byte>();
     public List<TrocaItem> Itens { get; set; } = new();
 }
 

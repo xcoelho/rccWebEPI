@@ -139,6 +139,8 @@ public sealed class FichaPdfGenerator : IPdfFichaGenerator
                 {
                     if (m.QrCodePng is { Length: > 0 }) c.Item().AlignRight().Width(36).Image(m.QrCodePng);
                     c.Item().AlignRight().Text("Código: " + m.CodigoVerificacao).FontSize(7).FontColor("#4c647e");
+                    if (!string.IsNullOrWhiteSpace(m.UrlVerificacao))
+                        c.Item().AlignRight().Text(m.UrlVerificacao).FontSize(6).FontColor("#4c647e");
                 });
             }
         });
@@ -259,10 +261,7 @@ public sealed class FichaPdfGenerator : IPdfFichaGenerator
 
         var tipos = Lista(o, "tipos");
         if (tipos.Count == 0) tipos = new() { "retirada", "devolucao", "troca" };
-        bool Inclui(string tipo) => tipos.Any(t => string.Equals(t, tipo, StringComparison.OrdinalIgnoreCase))
-            || (string.Equals(tipo, "Retirada", StringComparison.OrdinalIgnoreCase) && tipos.Contains("retiradas"))
-            || (string.Equals(tipo, "Devolução", StringComparison.OrdinalIgnoreCase) && tipos.Contains("devolucoes"))
-            || (string.Equals(tipo, "Troca", StringComparison.OrdinalIgnoreCase) && tipos.Contains("trocas"));
+        bool Inclui(string tipo) => IncluiTipo(tipos, tipo);
 
         var agrupado = Bool(o, "agrupado", false);
         var ordenacao = Str(o, "ordenacao", "data_desc");
@@ -314,6 +313,16 @@ public sealed class FichaPdfGenerator : IPdfFichaGenerator
             }
         });
     }
+
+    public static bool IncluiTipo(IReadOnlyCollection<string> tipos, string tipo) =>
+        tipos.Any(t => string.Equals(t, tipo, StringComparison.OrdinalIgnoreCase))
+        || (string.Equals(tipo, "Retirada", StringComparison.OrdinalIgnoreCase) && tipos.Contains("retiradas"))
+        || ((string.Equals(tipo, "Devolução", StringComparison.OrdinalIgnoreCase) || string.Equals(tipo, "Devolucao", StringComparison.OrdinalIgnoreCase))
+            && (tipos.Contains("devolucoes") || tipos.Contains("devolucao")))
+        || (string.Equals(tipo, "Troca", StringComparison.OrdinalIgnoreCase) && tipos.Contains("trocas"));
+
+    public static bool IncluiTipoDevolucao(FichaPdfModel modelo, IEnumerable<string> tipos, string tipo) =>
+        IncluiTipo(tipos.ToList(), tipo);
 
     private static void AdicionarLinhaTabela(TableDescriptor table, List<string> colunas, FichaMovimentacaoLinha linha, bool mostrarHorario)
     {

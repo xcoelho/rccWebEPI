@@ -33,7 +33,7 @@ builder.Host.UseSerilog((ctx, lc) => lc
     .WriteTo.Console()
     .WriteTo.File(Path.Combine("logs", "web-.log"), rollingInterval: RollingInterval.Day, retainedFileCountLimit: 7));
 
-builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
 builder.Services.AddScoped<PermissionService>();
@@ -41,9 +41,26 @@ builder.Services.AddScoped<PontoEntregaDeviceFilter>();
 
 var keysPath = builder.Configuration["DataProtection:KeysPath"] ?? Path.Combine(AppContext.BaseDirectory, "App_Data", "keys");
 Directory.CreateDirectory(keysPath);
-builder.Services.AddDataProtection()
+var dpBuilder = builder.Services.AddDataProtection()
     .PersistKeysToFileSystem(new DirectoryInfo(keysPath))
     .SetApplicationName("NewWebEpi");
+// BUG-076: protege o key-ring com certificado quando configurado (thumbprint em DataProtection:CertificateThumbprint).
+var dpCertThumb = (builder.Configuration["DataProtection:CertificateThumbprint"] ?? "").Trim();
+if (!string.IsNullOrWhiteSpace(dpCertThumb))
+{
+    using var store = new System.Security.Cryptography.X509Certificates.X509Store(
+        System.Security.Cryptography.X509Certificates.StoreName.My, System.Security.Cryptography.X509Certificates.StoreLocation.LocalMachine);
+    store.Open(System.Security.Cryptography.X509Certificates.OpenFlags.ReadOnly);
+    var cert = store.Certificates.Find(System.Security.Cryptography.X509Certificates.X509FindType.FindByThumbprint, dpCertThumb.Replace(" ", ""), false)
+        .OfType<System.Security.Cryptography.X509Certificates.X509Certificate2>().FirstOrDefault();
+    if (cert == null) throw new InvalidOperationException($"Certificado Data Protection ({dpCertThumb}) não encontrado na loja LocalMachine/My.");
+    dpBuilder.ProtectKeysWithCertificate(cert);
+    Log.Information("Data Protection: key-ring protegido com certificado {Thumb}.", dpCertThumb);
+}
+else if (builder.Environment.IsProduction())
+{
+    Log.Warning("Data Protection sem certificado (DataProtection:CertificateThumbprint vazio): key-ring em texto no volume. Configure o certificado em produção.");
+}
 builder.Services.AddSingleton<ISecretProtector, DataProtectionSecretProtector>();
 builder.Services.AddSingleton<IBiometriaTemplateProtector, DataProtectionBiometriaTemplateProtector>();
 
@@ -205,6 +222,12 @@ if (!migrateFlag && app.Environment.IsProduction())
     else
     {
         Log.Information("Motor facial validado em Production: {Engine} {Modelo}.", saude.Engine, saude.ModelVersion);
+    }
+    // BUG-048: sonda comportamental — renomear o stub não basta; ele aprova qualquer rosto.
+    if (!permitirPlaceholder && !await face.SondaAntiStubAsync())
+    {
+        Log.Fatal("O motor facial em Production falhou na sonda anti-stub (aprovou rosto alheio ou reprovou o próprio). Configure o engine homologado.");
+        throw new InvalidOperationException("O motor facial em Production falhou na sonda anti-stub. Configure o engine homologado.");
     }
 }
 

@@ -1,0 +1,47 @@
+O bugs.md já registra 47 itens, quase todos corrigidos. Nesta leitura do código atual aparecem falhas novas, principalmente em estoque, tempo de uso e permissão de ficha.
+
+
+Alta
+
+
+1. Devolução e troca creditam o certificado errado
+O saldo é por armazém + produto + tamanho + CA. A elegibilidade (R07) soma só produto + tamanho e a tela usa o CA da retirada mais recente para a quantidade inteira.
+Em FiltrosHelper.ElegiveisAsync [blocked] o agrupamento é ProdutoId + TamanhoId, e o item exibido é o da última retirada. O hidden da tela manda esse CA:
+91:93:src/NewWebEpi.Web/Views/Devolucoes/Nova.cshtml<input type="hidden" name="produto_@i" value="@item.Item.ProdutoId" />
+<input type="hidden" name="tamanho_@i" value="@item.Item.TamanhoId" />
+<input type="hidden" name="certificado_@i" value="@item.Item.CertificadoId" />
+QuantidadeRetiradaDisponivelAsync faz a mesma conta, sem CA. Exemplo: 2 luvas G no CA 12.345 e depois 1 no CA 99.999. A tela mostra disponível 3 com o CA 99.999. Devolver 3 aumenta o estoque do CA errado e não repõe o 12.345. O R07 aceita.
+
+
+2. Troca não reinicia o tempo de uso, e a R02 continua cobrando o item antigo
+R09 define vencimento como última retirada + PeriodoDias. RegistrarTrocaAsync grava só Troca, sem nova Retirada. RecalcularTempoUsoAsync e a R02 leem apenas Retiradas com status entregue, e não descontam devolução nem troca.
+Efeito no caso do seed (botina 41 trocada pela 42):
+
+O prazo continua a partir da entrega original, não da troca.
+O item novo não entra no relatório de tempo de uso.
+Se o prazo do item devolvido vence, a R02 bloqueia a próxima retirada até “repor” um EPI que o funcionário já não tem (saldo líquido zero).
+
+
+Média
+
+
+3. Saldo sem CA pode duplicar, e o motor só enxerga uma linha
+O índice UX_SaldosEstoque_Chave é único só quando CertificadoId IS NOT NULL. “Nenhum” no select de retirada é um caminho normal. Várias linhas com CA nulo para a mesma chave passam no banco.
+EntrarAsync consulta AsNoTracking e, se não achar linha, dá Add. Duas entradas da mesma chave no mesmo SaveChanges (devolução/troca para um armazém que ainda não tem saldo, ou POST com duas linhas) não se enxergam. Sem CA, as duas linhas são gravadas. BaixarAsync usa FirstOrDefault e pode recusar baixa com estoque parado na outra linha.
+
+
+O sp_getapplock evita a corrida entre transações, mas não esse caso nem uma duplicata que já exista.
+4. Quem só pode ver modelo de ficha consegue emitir e gerar lote
+Em FichasControllers, o POST de emitir e o de lote negam só quando faltam as duas permissões:
+285:285:src/NewWebEpi.Web/Controllers/FichasControllers.csif (!await PodeEditar("modelos_ficha") && !await PodeVer("modelos_ficha")) return Negar();
+PodeVer("modelos_ficha") basta para gravar FichaEmitida, PDF e webhook. O lote ainda gera ZIP de vários funcionários. O GET, por outro lado, abre a tela também para quem só vê funcionários — e o POST desse usuário é recusado. Ver e editar estão invertidos em relação ao restante do sistema.
+
+
+5. R01 não limita quantidade nem nova entrega dentro do período
+O grupo define quantidade e período, mas o servidor aceita qualquer quantidade > 0 (o campo nem tem max). Dá para retirar 1000 unidades e repetir no dia seguinte, com o prazo ainda válido. A R02 só obriga a incluir o que já venceu; não impede reposição antecipada. A tela chama isso de “Sugerido”, então pode ser flexibilidade de propósito — o texto da regra não está alinhado com o código.
+6. Webhook é um SSRF para a rede interna
+CriarWebhook aceita qualquer http/https. WebhookService posta com HttpClient (redirect ligado) a partir do servidor. Um admin da empresa com integracao_api pode apontar para 127.0.0.1, a rede do Docker ou o metadata da nuvem, inclusive via redirect. A mensagem de erro da entrega ainda grava ex.Message (até 400 caracteres), o que vaza detalhe interno na tela.
+
+
+7. O job diário engole falha por empresa
+Em ManutencaoJobs.ExecutarDiario, o catch { } por empresa não registra log. Se o recálculo de tempo de uso ou o e-mail de uma empresa falhar, o job segue e o alerta daquele dia some sem rastro.

@@ -1,0 +1,71 @@
+1. EPI recebido por troca nunca mais pode ser devolvido ou trocado (R07)
+Onde: TransacaoService.QuantidadeRetiradaDisponivelAsync (linhas 515–539) e FiltrosHelper.ElegiveisAsync (TransacoesControllers.cs, linhas 44–75).
+O "disponível para devolução" é calculado assim:
+
+disponível = Σ retiradas − Σ devoluções − Σ trocas (lado ProdutoDevolvido)
+
+
+O lado novo da troca (ProdutoNovoId/TamanhoNovoId) nunca entra na conta. O BUG-021 corrigiu a subtração dos itens trocados, mas esqueceram a soma dos itens recebidos. Consequências:
+Trocou botina 41 → 42: o funcionário está com a 42, mas ela não aparece na lista de elegíveis (a lista só agrupa RetiradaItens) e um POST forçado é rejeitado com "excede a quantidade retirada (0)".
+Troca do mesmo produto/tamanho (troca por defeito): o disponível diminui mesmo o funcionário continuando com o EPI. Trocou 1 de 1 → disponível vira 0 → item "não devolvível".
+Isso quebra o fluxo de desligamento (devolver todos os EPIs) para qualquer item que passou por troca.
+Reprodução no seu Docker: retirada de 1 botina 41 → troca 41→42 → abrir Devoluções para o funcionário: a 42 não aparece; forçar o POST retorna erro R07.
+Correção: somar o lado novo das trocas no disponível:
+
+csharp
+
+var recebidoEmTroca = await (from t in _db.Trocas
+    join ti in _db.TrocaItens on t.Id equals ti.TrocaId
+    where t.FuncionarioId == funcionarioId && t.Status == StatusRetirada.Entregue
+          && ti.ProdutoNovoId == produtoId && ti.TamanhoNovoId == tamanhoId
+    select ti.Quantidade).SumAsync(ct);
+return retirado + recebidoEmTroca - devolvido - trocado;
+
+
+E espelhar a mesma lógica em ElegiveisAsync (incluir os itens novos de trocas no agrupamento). Nenhum teste de integração cobre "devolução após troca" — o teste R07 só cobre retirada→devolução.
+🔴 2. Troca não reinicia o tempo de uso → R02 bloqueia retiradas seguintes e o relatório acusa "Vencido" para EPI recém-trocado
+Onde: ConstruirValidarAsync (histórico R02, linhas 77–82 e 105–119) e RecalcularTempoUsoAsync (linhas 764–770) — ambos olham apenas Retiradas.DataEntrega.
+Cenário: funcionário troca um EPI vencido por um novo (mesmo produto). Para o sistema:
+O snapshot de Tempo de Uso continua calculando vencimento pela retirada antiga → o EPI novo nasce "Vencido" no relatório e no e-mail diário de Tempo Máximo de Uso.
+Pior: na próxima retirada de qualquer outro item, a R02 bloqueia: "o EPI X está vencido e deve ser reposto nesta retirada" — forçando uma segunda entrega do produto que já foi substituído (baixa dupla de estoque).
+Reprodução: deixe um produto vencer (ou use período curto no grupo), faça uma troca dele, rode Relatórios → Tempo de Uso (recalcular) e tente registrar uma retirada de outro EPI.
+O plano define R09 como "última retirada + PeriodoDias", então é "conforme spec" — mas a spec não previu a interação com trocas. Sugestão: tratar o item novo da troca como entrega para fins de vencimento (unificar a consulta de "última entrega" considerando retiradas e trocas), ou documentar explicitamente a decisão.
+🟠 3. Ficha de EPI (PDF legal): troca sai sem número do CA
+Onde: FichaService.GerarAsync — linhas de Troca: Certificado = "-" e TempoMaxUso = "-", mesmo com TrocaItem.CertificadoNovoId gravado no banco. Devolução também imprime Certificado = "-" apesar de DevolucaoItem.CertificadoId existir.
+A ficha é o documento de comprovação de entrega de EPI; um EPI entregue via troca aparece sem Certificado de Aprovação, enquanto o mesmo EPI via retirada aparece com CA. É só resolver o certificado pelo dicionário de tamanhos/certificados que o método já carrega.
+🟠 4. Flags Ativo não fazem o que deveriam
+Produto.Ativo: ConstruirValidarAsync nunca checa Produto.Ativo. A UI de troca e de movimentação manual filtra ativos, mas o preparo de retirada lista todos os produtos do grupo e o serviço aceita produto inativo (tanto no fluxo legado quanto no Ponto de Entrega). Inativar um produto não impede a entrega dele.
+Armazem.Ativo: é uma flag morta — ArmazensController só tem Criar/Detalhe/Excluir/Exportar, não existe ação para editar/desativar, e nenhum fluxo de transação checa Ativo. O badge "Ativo/Inativo" na tela é decorativo.
+🟠 5. Alerta "Erro de Retirada" nunca dispara em produção
+Onde: NotificacaoService (linha 86) busca StatusEntrega == Falha || Status == Cancelada. Mas o único código que cria retiradas com esses status é o SeedService (demo). TransacaoService só grava retirada em caso de sucesso, e não existe endpoint de ingestão de máquinas (a API v1 é somente leitura). Ou seja: é uma rotina que hoje só "funciona" com dados de demonstração — falhas reais de confirmação facial/fallback não geram retirada com falha e o alerta jamais dispara.
+🟡 6. Menores / latentes (vale registrar no bugs.md)
+#
+Onde
+Problema
+a
+NotificacaoService L45, WebhookDispatcher.EnviarEstoqueBaixoAsync L54, ExportacaoDadosService L162
+Usam produto.EstoqueMinimo ?? padrão, ignorando SaldoEstoque.EstoqueMinimo — que a tela de Detalhe do Armazém (L376) prioriza. Hoje nada grava esse campo (sempre NULL), então é divergência latente + campo morto.
+b
+ManutencaoJobs.ExecutarDiario
+catch { } sem log nenhum por empresa; se o recálculo falha, os 4 tipos de notificação daquela empresa também são pulados, silenciosamente (o BUG-041 dizia ter corrigido falhas silenciosas, mas esse catch continua mudo).
+c
+EstoqueMotor.EntrarAsync
+var empresa = quantidade >= 0 ? saldo.EmpresaId : Guid.Empty — quantidade negativa geraria movimentação órfã de tenant; não valida quantidade > 0 (o BaixarAsync valida); e o fallback _db.SaldosEstoque.Local.FirstOrDefault()?.EmpresaId pode pegar EmpresaId de outro tenant por acaso. Hoje todos os chamadores passam override/validam, mas é código frágil.
+d
+TransacaoService.ExecutarRetiradaAsync L228–292
+O switch (confirmacao.Metodo) não tem default: um valor de enum fora do intervalo pularia toda a verificação e confirmaria a entrega mesmo assim (fail-open). Os controllers atuais sempre setam método válido, então não é explorável via HTTP hoje — mas o serviço é público; adicione default: return Falha(...).
+e
+RegistrarDevolucaoAsync L607
+TotalUnidades da devolução usa UnidadesPorEmbalagem atual do produto; a retirada congelou o fator na época. Se a embalagem mudar, totais de entrega e devolução divergem na ficha/relatórios.
+f
+NotificacaoService
+Envio para N destinatários: se o 2º falha, o registro fica Falha embora o 1º já tenha sido enviado (status parcial não representado).
+✅ O que verifiquei e está correto (para você não perder tempo)
+Concorrência de estoque: UPDATE condicional + sp_getapplock transacional por saldo/funcionário — sólido.
+Idempotência de retirada: pré-checagem + índice único UX_Retiradas_Idempotencia + tratamento do conflito no DbUpdateException — ok.
+Isolamento multi-tenant: query filter global + filtros explícitos nos jobs — ok.
+Filtros de data: InicioDiaUtc converte meia-noite local→UTC corretamente (não tem o bug clássico de fuso).
+R02 vs R09 com PeriodoDias = 0: parecia inconsistente, mas o CHECK CK_GrupoProdutos_Periodo >= 1 torna o caso impossível — não é bug.
+Fallback do supervisor: lockout, não pode ser o operador, limite atômico de 5 tentativas por sessão — ok.
+CNPJ, PBKDF2 (tempo constante), assinatura HMAC de webhook, retry de webhook — ok.
+Prioridade prática: corrigir o #1 primeiro (quebra devolução/desligamento e é fácil de reproduzir no seu Docker), depois decidir a política do #2 (troca reinicia ou não o tempo de uso — hoje a resposta é "não", e isso trava a R02), e então o #3 (CA na ficha, que é risco documental/legal). Se quiser, monto o patch dos itens 1–3 e um teste de integração "devolução após troca" para você rodar no container.

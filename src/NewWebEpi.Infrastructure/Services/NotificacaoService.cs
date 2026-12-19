@@ -40,24 +40,28 @@ public sealed class NotificacaoService : INotificacaoService
                     var saldos = await _db.SaldosEstoque.AsNoTracking()
                         .Include(s => s.Produto).Include(s => s.Armazem).Include(s => s.Tamanho)
                         .Where(s => s.EmpresaId == empresaId).ToListAsync(ct);
+                    // BUG-063: mínimo unificado saldo > produto > padrão (idem tela/webhook/exportação).
                     var baixos = saldos.Where(s => s.Produto != null && s.Armazem != null &&
                             (prodIds.Count == 0 || prodIds.Contains(s.ProdutoId)) &&
-                            s.Quantidade <= (s.Produto.EstoqueMinimo ?? regras.EstoqueBaixoPadrao))
+                            s.Quantidade <= (s.EstoqueMinimo ?? s.Produto.EstoqueMinimo ?? regras.EstoqueBaixoPadrao))
                         .OrderBy(s => s.Produto!.Nome).ToList();
                     if (baixos.Count == 0) continue;
                     houveOcorrencia = true;
                     assunto = $"[EPI] Estoque baixo — {alerta.Nome}";
                     corpo.Append("<h2>Alerta de estoque baixo</h2><p>Os itens abaixo estão no limite ou abaixo do estoque mínimo:</p><ul>");
                     foreach (var s in baixos)
-                        corpo.Append($"<li><b>{WebUtility.HtmlEncode(s.Produto!.Nome)}</b> — {WebUtility.HtmlEncode(s.Tamanho?.Nome ?? "-")} em {WebUtility.HtmlEncode(s.Armazem!.Nome)}: <b>{s.Quantidade:0.####}</b> (mínimo {s.Produto.EstoqueMinimo ?? regras.EstoqueBaixoPadrao:0.###})</li>");
+                        corpo.Append($"<li><b>{WebUtility.HtmlEncode(s.Produto!.Nome)}</b> — {WebUtility.HtmlEncode(s.Tamanho?.Nome ?? "-")} em {WebUtility.HtmlEncode(s.Armazem!.Nome)}: <b>{s.Quantidade:0.####}</b> (mínimo {(s.EstoqueMinimo ?? s.Produto.EstoqueMinimo ?? regras.EstoqueBaixoPadrao):0.###})</li>");
                     corpo.Append("</ul>");
                     break;
                 }
                 case TipoAlerta.TempoMaximoUso:
                 {
+                    // BUG-071: respeita os Produtos Monitorados do alerta (como EstoqueBaixo).
+                    var prodIdsUso = alerta.Produtos.Select(p => p.ProdutoId).ToHashSet();
                     var snaps = await _db.TempoUsoEpiSnapshots.AsNoTracking()
                         .Include(s => s.Funcionario).Include(s => s.Produto)
-                        .Where(s => s.EmpresaId == empresaId && s.Status != StatusUsoEpi.Ok).ToListAsync(ct);
+                        .Where(s => s.EmpresaId == empresaId && s.Status != StatusUsoEpi.Ok
+                            && (prodIdsUso.Count == 0 || prodIdsUso.Contains(s.ProdutoId))).ToListAsync(ct);
                     if (snaps.Count == 0) continue;
                     houveOcorrencia = true;
                     assunto = $"[EPI] Tempo máximo de uso — {alerta.Nome}";
@@ -96,6 +100,12 @@ public sealed class NotificacaoService : INotificacaoService
                 }
             }
             if (!houveOcorrencia) continue;
+            // BUG-088: dedup por (alerta, tipo) — suprime reenvio dentro de 6h se já enviado.
+            var desdeDedup = _dt.UtcNow.AddHours(-6);
+            var jaEnviado = await _db.NotificacaoEnvios.AsNoTracking()
+                .AnyAsync(e => e.EmpresaId == empresaId && e.AlertaId == alerta.Id && e.Tipo == tipo.ToString()
+                    && e.Status == StatusEnvio.Enviado && e.CriadoEmUtc >= desdeDedup, ct);
+            if (jaEnviado) continue;
             corpo.Append($"<p style=\"color:#666\">Enviado automaticamente pelo sistema de Gestão de EPI em {_dt.ParaLocal(_dt.UtcNow):dd/MM/yyyy HH:mm}.</p>");
             var html = corpo.ToString();
 
@@ -139,13 +149,39 @@ public sealed class WebhookService
         if (webhook == null || !webhook.Ativo) { entrega.Status = StatusEnvio.Falha; entrega.RespostaHttp = "Webhook inativo"; entrega.ConcluidoEmUtc = _dt.UtcNow; await _db.SaveChangesAsync(ct); return; }
         try
         {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+            // BUG-058: anti-SSRF na entrega (revalida DNS) + redirects desligados.
+            string motivoUrl = "";
+            if (!Uri.TryCreate(webhook.Url, UriKind.Absolute, out var uriAlvo) || !WebhookSeguranca.UrlPermitida(uriAlvo, out motivoUrl))
+            {
+                entrega.Tentativas++;
+                entrega.RespostaHttp = $"URL rejeitada: {motivoUrl}";
+                entrega.Status = StatusEnvio.Falha;
+                entrega.ConcluidoEmUtc = _dt.UtcNow;
+                await _db.SaveChangesAsync(ct);
+                return;
+            }
+            var (okHost, motivoHost) = await WebhookSeguranca.HostPermitidoAsync(uriAlvo.Host, async h => await System.Net.Dns.GetHostAddressesAsync(h, ct));
+            if (!okHost)
+            {
+                entrega.Tentativas++;
+                entrega.RespostaHttp = $"Destino rejeitado: {motivoHost}";
+                entrega.Status = StatusEnvio.Falha;
+                entrega.ConcluidoEmUtc = _dt.UtcNow;
+                await _db.SaveChangesAsync(ct);
+                return;
+            }
+            using var handler = new HttpClientHandler { AllowAutoRedirect = false };
+            using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
             var segredo = _protector.Unprotect(webhook.SegredoCriptografado ?? "");
-            var assinatura = WebhookAssinatura.HmacSha256Hex(segredo, entrega.PayloadJson);
+            var ts = _dt.UtcNow.ToUnixTimeSeconds();
+            var nonce = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+            var assinatura = WebhookAssinatura.AssinaturaComTimestamp(segredo, entrega.PayloadJson, ts, nonce);
             using var req = new HttpRequestMessage(HttpMethod.Post, webhook.Url);
             req.Content = new StringContent(entrega.PayloadJson, Encoding.UTF8, "application/json");
             req.Headers.Add("X-Webhook-Event", entrega.Evento);
             req.Headers.Add("X-Webhook-Signature", assinatura);
+            req.Headers.Add("X-Webhook-Timestamp", ts.ToString());
+            req.Headers.Add("X-Webhook-Nonce", nonce);
             var resp = await http.SendAsync(req, ct);
             entrega.Tentativas++;
             entrega.RespostaHttp = $"{(int)resp.StatusCode} {resp.ReasonPhrase}";

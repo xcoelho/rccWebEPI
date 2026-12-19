@@ -52,6 +52,8 @@ public interface IFaceBiometriaService
     bool EhStub { get; }
     Task<FaceEnrollResult> InscreverAsync(IReadOnlyList<string> framesJpegBase64, CancellationToken ct = default);
     Task<FaceVerifyResult> VerificarAsync(string template, IReadOnlyList<string> framesJpegBase64, int limiarSimilaridade, bool exigirVivacidade, CancellationToken ct = default);
+    /// <summary>BUG-048: sonda comportamental (inscrever A → verificar A aprova; verificar B reprova).</summary>
+    Task<bool> SondaAntiStubAsync(CancellationToken ct = default) => Task.FromResult(true);
     Task<FaceEngineHealth> ObterSaudeAsync(CancellationToken ct = default);
 }
 
@@ -94,6 +96,16 @@ public static class RegrasBiometria
         resultado == ResultadoVerificacaoFacial.Aprovada && usadaEmUtc == null && expiraEmUtc > agora;
 
     public static bool TentativasExcedidas(int tentativas, int maximo = MaxTentativasFaciais) => tentativas >= maximo;
+
+    // BUG-087: prazo de confirmação conta da conclusão da verificação (não do GET/desafio).
+    public static bool VerificacaoConfirmavelAposConclusao(ResultadoVerificacaoFacial resultado, DateTimeOffset? concluidaEmUtc, DateTimeOffset? usadaEmUtc, DateTimeOffset agora, int janelaSegundos = ExpiracaoVerificacaoSegundos) =>
+        resultado == ResultadoVerificacaoFacial.Aprovada && usadaEmUtc == null && concluidaEmUtc.HasValue
+        && agora <= concluidaEmUtc.Value.AddSeconds(janelaSegundos);
+
+    // BUG-087: falhas de infra/entrada não contam tentativas.
+    public static bool ContaTentativaFacial(string? motivo, ResultadoVerificacaoFacial resultado) =>
+        motivo is not ("erro_engine" or "frames_invalidos" or "desafio_expirado" or "template_invalido" or "sem_cadastro")
+        && resultado != ResultadoVerificacaoFacial.Erro;
 }
 
 /// <summary>Senha do dispositivo (PBKDF2) — hash e verificação em tempo constante.</summary>
@@ -139,10 +151,15 @@ public static class CodigoEntrega
     }
     public static string GerarCodigoPareamento()
     {
-        var bytes = RandomNumberGenerator.GetBytes(4);
+        // BUG-092.2: 8 bytes (64 bits) em vez de 4 (32 bits).
+        var bytes = RandomNumberGenerator.GetBytes(8);
         var texto = Convert.ToHexString(bytes);
-        return $"{texto[..4]}-{texto[4..8]}";
+        return $"{texto[..4]}-{texto[4..8]}-{texto[8..12]}-{texto[12..16]}";
     }
+
+    /// <summary>BUG-092.2: normaliza o código digitado (remove `-`/espaços) para casar com o hash.</summary>
+    public static string NormalizarCodigoPareamento(string? codigo) =>
+        (codigo ?? "").Replace("-", "").Replace(" ", "").Trim().ToUpperInvariant();
 }
 
 // ---------- Serviço de administração biométrica ----------
@@ -189,8 +206,12 @@ public sealed class ConfirmacaoRetiradaInput
     public Guid? ClientId { get; set; }
 }
 
+public sealed record SupervisorOpcao(Guid Id, string Nome);
+
 public sealed class RetiradaPreparoResultado
 {
+    // BUG-051 (D3): candidatos a supervisor da R03 (contas com permissão de edição).
+    public List<SupervisorOpcao> Supervisores { get; set; } = new();
     public List<Funcionario> Funcionarios { get; set; } = new();
     public List<Armazem> Armazens { get; set; } = new();
     public Guid? FuncionarioId { get; set; }

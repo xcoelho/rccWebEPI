@@ -1,12 +1,23 @@
 using Hangfire;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using NewWebEpi.Application;
 using NewWebEpi.Domain;
 using NewWebEpi.Infrastructure.Persistence;
 using NewWebEpi.Infrastructure.Services;
 
 namespace NewWebEpi.Infrastructure.Jobs;
+
+/// <summary>BUG-092.5: scheduler no-op quando Hangfire:ServerEnabled=false (não quebra o DI).</summary>
+public sealed class NoOpJobScheduler : IJobScheduler
+{
+    public void AgendarExportacao(Guid exportacaoId) { }
+    public void AgendarLoteFichas(Guid exportacaoId) { }
+    public void AgendarCalculoUso(Guid empresaId) { }
+    public void AgendarNotificacoes(Guid empresaId, TipoAlerta tipo) { }
+    public void AgendarWebhook(Guid entregaId) { }
+}
 
 public sealed class HangfireJobScheduler : IJobScheduler
 {
@@ -53,8 +64,9 @@ public sealed class ManutencaoJobs
     private readonly ITransacaoService _transacao;
     private readonly INotificacaoService _notificacoes;
     private readonly Microsoft.Extensions.Configuration.IConfiguration _cfg;
-    public ManutencaoJobs(AppDbContext db, ITransacaoService transacao, INotificacaoService notificacoes, Microsoft.Extensions.Configuration.IConfiguration cfg)
-    { _db = db; _transacao = transacao; _notificacoes = notificacoes; _cfg = cfg; }
+    private readonly ILogger<ManutencaoJobs> _log;
+    public ManutencaoJobs(AppDbContext db, ITransacaoService transacao, INotificacaoService notificacoes, Microsoft.Extensions.Configuration.IConfiguration cfg, ILogger<ManutencaoJobs> log)
+    { _db = db; _transacao = transacao; _notificacoes = notificacoes; _cfg = cfg; _log = log; }
 
     [AutomaticRetry(Attempts = 1)]
     public async Task ExecutarDiario()
@@ -72,7 +84,12 @@ public sealed class ManutencaoJobs
                 await _notificacoes.DispararAsync(id, TipoAlerta.DispositivoOffline);
                 await _notificacoes.DispararAsync(id, TipoAlerta.ErroRetirada);
             }
-            catch { /* continua nas demais empresas */ }
+            catch (Exception ex)
+            {
+                // BUG-059: loga com tenant e limpa o tracker p/ não contaminar as próximas empresas.
+                _log.LogError(ex, "Falha na manutenção diária da empresa {EmpresaId}.", id);
+                _db.ChangeTracker.Clear();
+            }
         }
     }
 

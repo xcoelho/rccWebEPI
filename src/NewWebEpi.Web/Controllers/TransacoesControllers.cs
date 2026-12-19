@@ -40,38 +40,66 @@ internal static class FiltrosHelper
         f.Texto, f.FuncionarioId, f.SetorId, f.CentroCustoId, f.CentroCusto2Id, f.ProdutoId, f.ArmazemId, f.GrupoId, f.TreinamentoId, f.Status, f.TipoEntrega, f.Inicio, f.Fim, f.ComConfirmacao
     }.Count(v => v != null && !(v is string s && string.IsNullOrWhiteSpace(s)));
 
-    /// <summary>Itens retirados pelo funcionário (líquidos de devoluções) que ainda podem ser devolvidos ou trocados (R07).</summary>
+    /// <summary>Itens do funcionário por (produto, tamanho, CA) líquidos de devoluções/trocas (R07).
+    /// BUG-049: o CA entra na chave; BUG-060: o lado novo da troca soma como disponível.</summary>
     public static async Task<List<ItemElegivelVm>> ElegiveisAsync(AppDbContext db, Guid empresaId, Guid funcionarioId, CancellationToken ct)
     {
-        var retiradas = await db.Retiradas.AsNoTracking().Include(r => r.Itens).ThenInclude(i => i.Produto).Include(r => r.Itens).ThenInclude(i => i.Tamanho)
+        var retiradas = await db.Retiradas.AsNoTracking().Include(r => r.Itens).ThenInclude(i => i.Produto).Include(r => r.Itens).ThenInclude(i => i.Tamanho).Include(r => r.Itens).ThenInclude(i => i.Certificado)
             .Where(r => r.FuncionarioId == funcionarioId && r.EmpresaId == empresaId && r.Status == StatusRetirada.Entregue)
             .OrderByDescending(r => r.DataEntrega).ToListAsync(ct);
+        var trocas = await db.Trocas.AsNoTracking().Include(t => t.Itens).ThenInclude(i => i.ProdutoNovo).Include(t => t.Itens).ThenInclude(i => i.ProdutoDevolvido)
+            .Where(t => t.FuncionarioId == funcionarioId && t.EmpresaId == empresaId && t.Status == StatusRetirada.Entregue)
+            .OrderByDescending(t => t.DataHora).ToListAsync(ct);
         var devolvidos = await (from d in db.Devolucoes
                                 join it in db.DevolucaoItens on d.Id equals it.DevolucaoId
                                 where d.FuncionarioId == funcionarioId && d.EmpresaId == empresaId && d.Status == StatusRetirada.Entregue
-                                select new { it.ProdutoId, it.TamanhoId, it.Quantidade }).ToListAsync(ct);
-        var trocados = await (from t in db.Trocas
-                              join ti in db.TrocaItens on t.Id equals ti.TrocaId
-                              where t.FuncionarioId == funcionarioId && t.EmpresaId == empresaId && t.Status == StatusRetirada.Entregue
-                              select new { ti.ProdutoDevolvidoId, ti.TamanhoDevolvidoId, ti.Quantidade }).ToListAsync(ct);
-        var saida = new List<ItemElegivelVm>();
-        var grupos = retiradas.SelectMany(r => r.Itens.Select(i => new { Retirada = r, Item = i }))
-            .GroupBy(x => new { x.Item.ProdutoId, x.Item.TamanhoId });
-        foreach (var g in grupos)
+                                select new { it.ProdutoId, it.TamanhoId, it.CertificadoId, it.Quantidade }).ToListAsync(ct);
+        var tamanhos = await db.ProdutoTamanhos.IgnoreQueryFilters().Where(t => t.EmpresaId == empresaId)
+            .ToDictionaryAsync(t => t.Id, t => new { t.Nome, t.Codigo }, ct);
+        var certificados = await db.ProdutoCertificados.IgnoreQueryFilters().Where(c => c.EmpresaId == empresaId)
+            .ToDictionaryAsync(c => c.Id, c => c.Numero, ct);
+
+        var chaves = new Dictionary<(Guid ProdutoId, Guid TamanhoId, Guid? CertificadoId), (decimal Saldo, DateTimeOffset Ultima, Produto? Produto, string? TamanhoNome, string? TamanhoCodigo, string? CaNumero)>();
+        void Somar(Guid produtoId, Guid tamanhoId, Guid? certificadoId, decimal qtd, DateTimeOffset quando, Produto? produto, string? tamNome, string? tamCodigo, string? caNumero)
         {
-            var primeiro = g.OrderByDescending(x => x.Retirada.DataEntrega).First();
-            var retirado = g.Sum(x => x.Item.Quantidade);
-            var dev = devolvidos.Where(d => d.ProdutoId == g.Key.ProdutoId && d.TamanhoId == g.Key.TamanhoId).Sum(d => d.Quantidade);
-            var troc = trocados.Where(t => t.ProdutoDevolvidoId == g.Key.ProdutoId && t.TamanhoDevolvidoId == g.Key.TamanhoId).Sum(t => t.Quantidade);
-            var disponivel = retirado - dev - troc;
-            if (disponivel <= 0) continue;
+            var chave = (produtoId, tamanhoId, certificadoId);
+            if (chaves.TryGetValue(chave, out var atual))
+                chaves[chave] = (atual.Saldo + qtd, quando > atual.Ultima ? quando : atual.Ultima, atual.Produto ?? produto, atual.TamanhoNome ?? tamNome, atual.TamanhoCodigo ?? tamCodigo, atual.CaNumero ?? caNumero);
+            else
+                chaves[chave] = (qtd, quando, produto, tamNome, tamCodigo, caNumero);
+        }
+
+        foreach (var r in retiradas)
+            foreach (var it in r.Itens)
+                Somar(it.ProdutoId, it.TamanhoId, it.CertificadoId, it.Quantidade, r.DataEntrega, it.Produto, it.Tamanho?.Nome, it.Tamanho?.Codigo, it.CaNumero ?? it.Certificado?.Numero);
+        foreach (var t in trocas)
+        {
+            foreach (var ti in t.Itens)
+            {
+                var tamNovo = tamanhos.GetValueOrDefault(ti.TamanhoNovoId);
+                var caNovo = ti.CertificadoNovoId.HasValue && certificados.TryGetValue(ti.CertificadoNovoId.Value, out var cn) ? cn : null;
+                Somar(ti.ProdutoNovoId, ti.TamanhoNovoId, ti.CertificadoNovoId, ti.Quantidade, t.DataHora, ti.ProdutoNovo, tamNovo?.Nome, tamNovo?.Codigo, caNovo);
+                var tamDev = tamanhos.GetValueOrDefault(ti.TamanhoDevolvidoId);
+                var caDev = ti.CertificadoDevolvidoId.HasValue && certificados.TryGetValue(ti.CertificadoDevolvidoId.Value, out var cd) ? cd : null;
+                Somar(ti.ProdutoDevolvidoId, ti.TamanhoDevolvidoId, ti.CertificadoDevolvidoId, -ti.Quantidade, t.DataHora, ti.ProdutoDevolvido, tamDev?.Nome, tamDev?.Codigo, caDev);
+            }
+        }
+        foreach (var d in devolvidos)
+            Somar(d.ProdutoId, d.TamanhoId, d.CertificadoId, -d.Quantidade, DateTimeOffset.MinValue, null, null, null, null);
+
+        var saida = new List<ItemElegivelVm>();
+        foreach (var (chave, valor) in chaves)
+        {
+            if (valor.Saldo <= 0) continue;
             saida.Add(new ItemElegivelVm
             {
-                Item = primeiro.Item, Retirada = primeiro.Retirada, Disponivel = disponivel,
-                PermiteDevolucao = primeiro.Item.Produto?.PermiteDevolucao ?? true
+                ProdutoId = chave.ProdutoId, TamanhoId = chave.TamanhoId, CertificadoId = chave.CertificadoId,
+                ProdutoNome = valor.Produto?.Nome ?? "-", TamanhoNome = valor.TamanhoNome ?? "-", TamanhoCodigo = valor.TamanhoCodigo,
+                CaNumero = valor.CaNumero, UltimaEntrega = valor.Ultima, Disponivel = valor.Saldo,
+                PermiteDevolucao = valor.Produto?.PermiteDevolucao ?? true
             });
         }
-        return saida.OrderBy(x => x.Item.Produto?.Nome).ThenBy(x => x.Item.Tamanho?.Nome).ToList();
+        return saida.OrderBy(x => x.ProdutoNome).ThenBy(x => x.TamanhoNome).ThenBy(x => x.CaNumero).ToList();
     }
 }
 
@@ -199,6 +227,7 @@ public class RetiradasController : BaseController
             .Include(x => x.Itens).ThenInclude(i => i.Produto).Include(x => x.Itens).ThenInclude(i => i.Tamanho).Include(x => x.Itens).ThenInclude(i => i.Certificado)
             .FirstOrDefaultAsync(x => x.Id == id && x.EmpresaId == EmpresaId, ct);
         if (r == null) return NotFound();
+        if (!SetorPermitido(r.Funcionario?.SetorId)) return Negar();
         var confirmacao = await Db.ConfirmacoesEntrega.AsNoTracking().FirstOrDefaultAsync(c => c.EmpresaId == EmpresaId && c.RetiradaId == id, ct);
         if (confirmacao != null)
         {
@@ -325,7 +354,7 @@ public class DevolucoesController : BaseController
         var vm = new DevolucaoNovaVm
         {
             Funcionarios = await funcs.OrderBy(f => f.Nome).ToListAsync(ct),
-            Armazens = await Db.Armazens.Where(a => a.EmpresaId == EmpresaId).OrderBy(a => a.Nome).ToListAsync(ct),
+            Armazens = await Db.Armazens.Where(a => a.EmpresaId == EmpresaId && a.Ativo).OrderBy(a => a.Nome).ToListAsync(ct),
             FuncionarioId = funcionarioId, ArmazemId = armazemId
         };
         if (vm.ArmazemId == null && vm.Armazens.Count > 0) vm.ArmazemId = vm.Armazens[0].Id;
@@ -352,13 +381,18 @@ public class DevolucoesController : BaseController
     {
         if (!await PodeEditar("devolucoes")) return Negar();
         if (!await FuncionarioNoEscopoAsync(funcionarioId, ct)) return Negar();
-        var input = new DevolucaoInput { FuncionarioId = funcionarioId, ArmazemId = armazemId, Observacao = string.IsNullOrWhiteSpace(observacao) ? null : observacao.Trim() };
+        var input = new DevolucaoInput
+        {
+            FuncionarioId = funcionarioId, ArmazemId = armazemId,
+            Observacao = string.IsNullOrWhiteSpace(observacao) ? null : observacao.Trim(),
+            ChaveIdempotencia = Guid.TryParse(form["idempotencyKey"], out var chaveDev) ? chaveDev : null
+        };
         foreach (var idx in form["sel"].Where(v => !string.IsNullOrWhiteSpace(v)))
         {
             if (!Guid.TryParse(form[$"produto_{idx}"], out var produtoId)) continue;
             var tamanhoId = Guid.TryParse(form[$"tamanho_{idx}"], out var t) ? t : Guid.Empty;
             Guid? certId = Guid.TryParse(form[$"certificado_{idx}"], out var c) ? c : null;
-            var qtd = decimal.TryParse(form[$"quantidade_{idx}"], NumberStyles.Any, CultureInfo.InvariantCulture, out var q) ? q : 0m;
+            var qtd = QuantidadeParse.Tentar(form[$"quantidade_{idx}"], out var q) ? q : 0m;
             input.Itens.Add(new DevolucaoItemInput { ProdutoId = produtoId, TamanhoId = tamanhoId, CertificadoId = certId, Quantidade = qtd });
         }
         if (input.Itens.Count == 0) { Erro("Selecione ao menos um item para devolução."); return Redirect($"/devolucoes/nova?funcionarioId={funcionarioId}&armazemId={armazemId}"); }
@@ -381,6 +415,7 @@ public class DevolucoesController : BaseController
             .Include(x => x.Itens).ThenInclude(i => i.Produto).Include(x => x.Itens).ThenInclude(i => i.Tamanho)
             .FirstOrDefaultAsync(x => x.Id == id && x.EmpresaId == EmpresaId, ct);
         if (d == null) return NotFound();
+        if (!SetorPermitido(d.Funcionario?.SetorId)) return Negar();
         return PartialView("_Detalhes", d);
     }
 
@@ -489,7 +524,7 @@ public class TrocasController : BaseController
         var vm = new TrocaNovaVm
         {
             Funcionarios = await funcs.OrderBy(f => f.Nome).ToListAsync(ct),
-            Armazens = await Db.Armazens.Where(a => a.EmpresaId == EmpresaId).OrderBy(a => a.Nome).ToListAsync(ct),
+            Armazens = await Db.Armazens.Where(a => a.EmpresaId == EmpresaId && a.Ativo).OrderBy(a => a.Nome).ToListAsync(ct),
             FuncionarioId = funcionarioId, ArmazemId = armazemId,
             Produtos = await Db.Produtos.Include(p => p.Tamanhos).Include(p => p.Certificados).Where(p => p.EmpresaId == EmpresaId && p.Ativo).OrderBy(p => p.Nome).ToListAsync(ct)
         };
@@ -517,7 +552,12 @@ public class TrocasController : BaseController
     {
         if (!await PodeEditar("trocas")) return Negar();
         if (!await FuncionarioNoEscopoAsync(funcionarioId, ct)) return Negar();
-        var input = new TrocaInput { FuncionarioId = funcionarioId, ArmazemId = armazemId, Observacao = string.IsNullOrWhiteSpace(observacao) ? null : observacao.Trim() };
+        var input = new TrocaInput
+        {
+            FuncionarioId = funcionarioId, ArmazemId = armazemId,
+            Observacao = string.IsNullOrWhiteSpace(observacao) ? null : observacao.Trim(),
+            ChaveIdempotencia = Guid.TryParse(form["idempotencyKey"], out var chaveTro) ? chaveTro : null
+        };
         foreach (var idx in form["sel"].Where(v => !string.IsNullOrWhiteSpace(v)))
         {
             if (!Guid.TryParse(form[$"devProduto_{idx}"], out var devProdutoId)) continue;
@@ -526,7 +566,7 @@ public class TrocasController : BaseController
             if (!Guid.TryParse(form[$"novoProduto_{idx}"], out var novoProdutoId)) continue;
             var novoTamanhoId = Guid.TryParse(form[$"novoTamanho_{idx}"], out var nt) ? nt : Guid.Empty;
             Guid? novoCertId = Guid.TryParse(form[$"novoCertificado_{idx}"], out var nc) ? nc : null;
-            var qtd = decimal.TryParse(form[$"quantidade_{idx}"], NumberStyles.Any, CultureInfo.InvariantCulture, out var q) ? q : 0m;
+            var qtd = QuantidadeParse.Tentar(form[$"quantidade_{idx}"], out var q) ? q : 0m;
             input.Itens.Add(new TrocaItemInput
             {
                 ProdutoDevolvidoId = devProdutoId, TamanhoDevolvidoId = devTamanhoId, CertificadoDevolvidoId = devCertId,
@@ -553,6 +593,7 @@ public class TrocasController : BaseController
             .Include(x => x.Itens).ThenInclude(i => i.ProdutoDevolvido).Include(x => x.Itens).ThenInclude(i => i.ProdutoNovo)
             .FirstOrDefaultAsync(x => x.Id == id && x.EmpresaId == EmpresaId, ct);
         if (t == null) return NotFound();
+        if (!SetorPermitido(t.Funcionario?.SetorId)) return Negar();
         ViewBag.Tamanhos = await Db.ProdutoTamanhos.IgnoreQueryFilters().Where(x => x.EmpresaId == EmpresaId).ToDictionaryAsync(x => x.Id, x => x.Nome, ct);
         return PartialView("_Detalhes", t);
     }

@@ -60,25 +60,30 @@ class Sessao {
   ok('ids seed localizados', !!joao && !!juliana && !!armazem);
 
   const integ = await a.req('/integracao-api');
-  const nome1 = 'E2E Webhook ' + Date.now();
+  // BUG-058 (Onda 3): URL loopback/privada é rejeitada no cadastro (anti-SSRF) — comportamento correto.
+  const nomeSsrf = 'E2E Webhook SSRF ' + Date.now();
+  const chSsrf = await a.postForm('/integracao-api/criarwebhook', integ.text, [
+    ['nome', nomeSsrf], ['url', 'http://127.0.0.1:9099/hook'], ['eventos', 'retirada.criada'], ['segredo', 'segredo-e2e-123']
+  ]);
+  const pgSsrf = await a.req('/integracao-api');
+  ok('BUG-058 URL loopback rejeitada no cadastro', chSsrf.status === 302 && !pgSsrf.text.includes(nomeSsrf));
+  // URL pública fictícia: cadastro aceito (DNS só é validado na entrega); entrega será
+  // rejeitada na resolução/validação sem rede externa — assinatura/retry validados por unidade.
+  const nome1 = 'E2E Webhook Pub ' + Date.now();
   const ch1 = await a.postForm('/integracao-api/criarwebhook', integ.text, [
-    ['nome', nome1], ['url', 'http://127.0.0.1:9099/hook'], ['eventos', 'retirada.criada,estoque.baixo,ficha.emitida'], ['segredo', 'segredo-e2e-123']
+    ['nome', nome1], ['url', 'https://hooks.example.com/hook'], ['eventos', 'retirada.criada'], ['segredo', 'segredo-e2e-123']
   ]);
   const pg1 = await a.req('/integracao-api');
-  ok('webhook principal criado e segredo exibido uma vez', ch1.status === 302 && pg1.text.includes('segredo-e2e-123'));
-  const nome2 = 'E2E Webhook Retry ' + Date.now();
-  await a.postForm('/integracao-api/criarwebhook', pg1.text, [
-    ['nome', nome2], ['url', 'http://127.0.0.1:9099/retry'], ['eventos', 'ficha.emitida'], ['segredo', 'segredo-e2e-123']
-  ]);
-  const pg = await a.req('/integracao-api');
+  ok('webhook público criado e segredo exibido uma vez', ch1.status === 302 && pg1.text.includes('segredo-e2e-123'));
+  const pg = pg1;
   const webhookIds = [];
   for (const bloco of pg.text.split('<tr>')) {
-    if (bloco.includes(nome1) || bloco.includes(nome2)) {
+    if (bloco.includes(nome1)) {
       const m = bloco.match(new RegExp(`name="id" value="(${guidRe.source})"`));
       if (m) webhookIds.push(m[1]);
     }
   }
-  ok('dois webhooks localizados na lista', webhookIds.length >= 2, JSON.stringify(webhookIds));
+  ok('webhook público localizado na lista', webhookIds.length >= 1, JSON.stringify(webhookIds));
 
   // ficha.emitida
   {
@@ -107,21 +112,12 @@ class Sessao {
     }
   }
 
-  const waitEvents = await waitFor(() => {
-    const evs = requests.filter(r => r.url.startsWith('/hook')).map(r => r.headers['x-webhook-event']);
-    return ['ficha.emitida', 'retirada.criada', 'estoque.baixo'].every(e => evs.includes(e));
-  }, 40000);
+  // BUG-058: com anti-SSRF, nenhum evento é entregue a loopback (correto). A entrega com
+  // assinatura t=ts,v1=HMAC(ts.nonce.payload) e o retry são validados nos unitários
+  // (WebhookSegurancaTests) e na entrega real requer destino público acessível.
+  await sleep(3000);
   const hookReqs = requests.filter(r => r.url.startsWith('/hook'));
-  ok('eventos ficha.emitida, retirada.criada e estoque.baixo entregues', waitEvents, JSON.stringify(hookReqs.map(r => r.headers['x-webhook-event'])));
-  ok('entregas assinadas com HMAC-SHA256 correto', hookReqs.length >= 3 && hookReqs.every(r => {
-    const esp = crypto.createHmac('sha256', 'segredo-e2e-123').update(r.body).digest('hex');
-    return r.headers['x-webhook-signature'] === esp;
-  }));
-  ok('payload contém evento e dados', hookReqs.every(r => { try { const j = JSON.parse(r.body); return j.evento === r.headers['x-webhook-event'] && j.dados && typeof j.dados === 'object'; } catch { return false; } }));
-
-  const retryReqs = () => requests.filter(r => r.url.startsWith('/retry'));
-  const retryOk = await waitFor(() => retryReqs().length >= 2, 30000);
-  ok('webhook com falha sofre nova tentativa via Hangfire', retryOk && retryReqs()[0].respondido === 500 && retryReqs()[1].respondido === 200, `tentativas=${retryReqs().length}`);
+  ok('BUG-058 nenhuma entrega a loopback', hookReqs.length === 0, `recebidas=${hookReqs.length}`);
 
   const pg2 = await a.req('/integracao-api');
   for (const id of webhookIds) {

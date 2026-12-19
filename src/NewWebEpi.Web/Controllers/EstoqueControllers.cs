@@ -381,6 +381,22 @@ public class ArmazensController : BaseController
         return View(vm);
     }
 
+    // BUG-063: Ativo funcional — alterna ativo/inativo (inativo some dos preparos e é rejeitado no servidor).
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> AlternarAtivo(Guid id, CancellationToken ct)
+    {
+        if (!await PodeEditar("armazens")) return Negar();
+        var armazem = await Db.Armazens.FirstOrDefaultAsync(a => a.Id == id && a.EmpresaId == EmpresaId, ct);
+        if (armazem == null) return NotFound();
+        armazem.Ativo = !armazem.Ativo;
+        armazem.AtualizadoEmUtc = Dt.UtcNow;
+        await Db.SaveChangesAsync(ct);
+        await Audit.RegistrarAsync(armazem.Ativo ? "Ativar" : "Desativar", "Armazem", id.ToString(), $"Armazém {armazem.Nome} {(armazem.Ativo ? "ativado" : "desativado")}.");
+        Ok(armazem.Ativo ? "Armazém ativado." : "Armazém desativado (não aparece nos preparos).");
+        return Redirect("/armazens");
+    }
+
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Excluir(Guid id, CancellationToken ct)

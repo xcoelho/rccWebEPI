@@ -101,12 +101,16 @@ public sealed class ExportService : IExportService
         return resultado;
     }
 
-    private static string CsvCampo(string? valor, char sep)
+    internal static string CsvCampo(string? valor, char sep)
     {
         valor ??= "";
-        if (valor.Contains(sep) || valor.Contains('"') || valor.Contains('\n') || valor.Contains('\r'))
-            return "\"" + valor.Replace("\"", "\"\"") + "\"";
-        return valor;
+        // Anti CSV-injection: campo de texto iniciando com = + - @ (após espaços) vira fórmula no Excel.
+        var aparado = valor.TrimStart();
+        var eFormula = aparado.Length > 0 && (aparado[0] is '=' or '+' or '-' or '@');
+        var seguro = eFormula ? "'" + valor : valor;
+        if (seguro.Contains(sep) || seguro.Contains('"') || seguro.Contains('\n') || seguro.Contains('\r'))
+            return "\"" + seguro.Replace("\"", "\"\"") + "\"";
+        return seguro;
     }
 }
 

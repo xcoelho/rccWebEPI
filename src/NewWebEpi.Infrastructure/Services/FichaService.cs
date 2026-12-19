@@ -168,16 +168,19 @@ public sealed class FichaService
         var devolucoes = await _db.Devolucoes.Include(d => d.Armazem).Include(d => d.Itens).ThenInclude(i => i.Produto)
             .Include(d => d.Itens).ThenInclude(i => i.Tamanho)
             .Where(d => d.FuncionarioId == funcionarioId && d.EmpresaId == empresaId).ToListAsync(ct);
+        var certNumerosDev = await _db.ProdutoCertificados.IgnoreQueryFilters().Where(c => c.EmpresaId == empresaId)
+            .Select(c => new { c.Id, c.Numero }).ToDictionaryAsync(c => c.Id, c => c.Numero, ct);
         foreach (var d in devolucoes.Where(d => NoPeriodo(d.DataHora)))
         {
             foreach (var it in d.Itens)
             {
+                var certDevNumero = it.CertificadoId.HasValue && certNumerosDev.TryGetValue(it.CertificadoId.Value, out var cdn) ? cdn : "-";
                 linhas.Add(new FichaMovimentacaoLinha
                 {
-                    Quando = d.DataHora, Tipo = "Devolução", Produto = it.Produto?.Nome ?? "-",
-                    Tamanho = it.Tamanho?.Nome ?? "-", Codigo = it.Tamanho?.Codigo ?? "-", Certificado = "-",
+                    Quando = d.DataHora, Tipo = "Devolucao", Produto = it.Produto?.Nome ?? "-",
+                    Tamanho = it.Tamanho?.Nome ?? "-", Codigo = it.Tamanho?.Codigo ?? "-", Certificado = certDevNumero,
                     DataEntrega = TimeZoneInfo.ConvertTime(d.DataHora, local).ToString("dd/MM/yyyy HH:mm", CultureInfo.GetCultureInfo("pt-BR")),
-                    TempoMaxUso = "-", LocalSolicitacao = d.Armazem?.Nome ?? "-", Autorizacao = "-",
+                    TempoMaxUso = it.Produto != null ? $"{it.Produto.TempoMaximoUsoDias} dias" : "-", LocalSolicitacao = d.Armazem?.Nome ?? "-", Autorizacao = "-",
                     Quantidade = it.Quantidade.ToString("0.####", CultureInfo.GetCultureInfo("pt-BR")),
                     Total = it.TotalUnidades.ToString("0.####", CultureInfo.GetCultureInfo("pt-BR")),
                     TipoEntrega = "-", Status = d.Status.ToString(), ConfirmadoPor = "-", Observacao = d.Observacao ?? ""
@@ -189,6 +192,8 @@ public sealed class FichaService
             .Include(t => t.Itens).ThenInclude(i => i.ProdutoNovo)
             .Where(t => t.FuncionarioId == funcionarioId && t.EmpresaId == empresaId).ToListAsync(ct);
         var tamNomes = await _db.ProdutoTamanhos.IgnoreQueryFilters().Where(t => t.EmpresaId == empresaId).ToDictionaryAsync(t => t.Id, t => new { t.Nome, t.Codigo }, ct);
+        var certNumeros = await _db.ProdutoCertificados.IgnoreQueryFilters().Where(c => c.EmpresaId == empresaId)
+            .Select(c => new { c.Id, c.Numero }).ToDictionaryAsync(c => c.Id, c => c.Numero, ct);
         foreach (var t in trocas.Where(t => NoPeriodo(t.DataHora)))
         {
             foreach (var it in t.Itens)
@@ -196,12 +201,13 @@ public sealed class FichaService
                 var tamNovoNome = tamNomes.GetValueOrDefault(it.TamanhoNovoId)?.Nome ?? "-";
                 var tamNovoCodigo = tamNomes.GetValueOrDefault(it.TamanhoNovoId)?.Codigo ?? "-";
                 var tamDevNome = tamNomes.GetValueOrDefault(it.TamanhoDevolvidoId)?.Nome ?? "-";
+                var certNovoNumero = it.CertificadoNovoId.HasValue && certNumeros.TryGetValue(it.CertificadoNovoId.Value, out var cn) ? cn : "-";
                 linhas.Add(new FichaMovimentacaoLinha
                 {
                     Quando = t.DataHora, Tipo = "Troca", Produto = it.ProdutoNovo?.Nome ?? "-",
-                    Tamanho = tamNovoNome, Codigo = tamNovoCodigo, Certificado = "-",
+                    Tamanho = tamNovoNome, Codigo = tamNovoCodigo, Certificado = certNovoNumero,
                     DataEntrega = TimeZoneInfo.ConvertTime(t.DataHora, local).ToString("dd/MM/yyyy HH:mm", CultureInfo.GetCultureInfo("pt-BR")),
-                    TempoMaxUso = "-", LocalSolicitacao = t.Armazem?.Nome ?? "-", Autorizacao = "-",
+                    TempoMaxUso = it.ProdutoNovo != null ? $"{it.ProdutoNovo.TempoMaximoUsoDias} dias" : "-", LocalSolicitacao = t.Armazem?.Nome ?? "-", Autorizacao = "-",
                     Quantidade = it.Quantidade.ToString("0.####", CultureInfo.GetCultureInfo("pt-BR")),
                     Total = it.TotalUnidades.ToString("0.####", CultureInfo.GetCultureInfo("pt-BR")),
                     TipoEntrega = "-", Status = t.Status.ToString(), ConfirmadoPor = "-",
@@ -211,7 +217,8 @@ public sealed class FichaService
         }
 
         string codigo;
-        do { codigo = "EPI-" + Guid.NewGuid().ToString("N")[..16].ToUpperInvariant(); }
+        // BUG-092.3: 8 bytes aleatórios reais (64 bits), sem nibble de versão do Guid.
+        do { codigo = "EPI-" + Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8)).ToUpperInvariant(); }
         while (await _db.FichasEmitidas.IgnoreQueryFilters().AnyAsync(f => f.CodigoVerificacao == codigo, ct));
 
         var urlVerificacao = string.IsNullOrWhiteSpace(urlBase)

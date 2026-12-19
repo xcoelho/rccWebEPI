@@ -138,9 +138,15 @@ public sealed class SqlServerFixture : IAsyncLifetime
         services.AddScoped<RetiradaPreparoService>();
         services.AddScoped<FichaService>();
         services.AddScoped<SeedService>();
+        services.AddScoped<TokenService>();
 
         services.AddDbContext<AppDbContext>((sp, opt) =>
         {
+            if (Environment.GetEnvironmentVariable("NEWWEBEPI_TEST_EFLOG") == "1")
+            {
+                var logPath = Path.Combine(Path.GetTempPath(), "newwebepi-ef.log");
+                opt.EnableSensitiveDataLogging().LogTo(m => File.AppendAllText(logPath, m + Environment.NewLine), Microsoft.Extensions.Logging.LogLevel.Information);
+            }
             opt.UseSqlServer(ConnectionString, sql =>
                 sql.MigrationsAssembly(typeof(AppDbContext).Assembly.FullName));
             opt.AddInterceptors(sp.GetRequiredService<TenantSessionInterceptor>(), sp.GetRequiredService<AuditSaveChangesInterceptor>());

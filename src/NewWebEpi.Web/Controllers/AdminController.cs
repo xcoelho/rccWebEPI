@@ -71,7 +71,8 @@ public class AdminController : Controller
         var result = await _signIn.PasswordSignInAsync(user, model.Senha, isPersistent: false, lockoutOnFailure: true);
         if (result.IsLockedOut)
         {
-            model.Erro = "Conta temporariamente bloqueada por muitas tentativas. Tente novamente em 15 minutos.";
+            // BUG-092.6: mensagem uniforme (não confirma existência/bloqueio da conta).
+            model.Erro = "Usuário ou senha inválidos.";
             return View(model);
         }
         if (result.RequiresTwoFactor)
@@ -123,7 +124,7 @@ public class AdminController : Controller
         var emp = new Empresa
         {
             NomeFantasia = (nomeFantasia ?? "").Trim(), RazaoSocial = (razaoSocial ?? "").Trim(),
-            Cnpj = Regras.SomenteDigitos(cnpj), Slug = (slug ?? "").Trim().ToLowerInvariant(),
+            Cnpj = Regras.SomenteAlfanumerico(cnpj), Slug = (slug ?? "").Trim().ToLowerInvariant(),
             Cidade = cidade?.Trim(), Estado = string.IsNullOrWhiteSpace(estado) ? null : estado.Trim().ToUpperInvariant()
         };
         var erros = new List<string>();

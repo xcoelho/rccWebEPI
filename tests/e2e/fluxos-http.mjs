@@ -161,17 +161,22 @@ if (!funcionarioId || !armazemId) { console.log('Pré-condições não atendidas
     const idx = livre[1];
     const devProduto = (tro.text.match(new RegExp(`name="devProduto_${idx}" value="([^"]*)"`)) || [])[1];
     const devTamanho = (tro.text.match(new RegExp(`name="devTamanho_${idx}" value="([^"]*)"`)) || [])[1];
-    const devNome = (produtos.find(p => p.id === devProduto) || {}).nome || '';
-    const novo = produtos.find(p => p.nome && p.nome.includes('Capacete') && !p.nome.includes('') && p.tamanhos?.length && p.nome !== devNome)
-      || produtos.find(p => p.tamanhos?.length && p.nome !== devNome)
+    // BUG-051 (Onda 3): troca usando o tamanho FIXADO do funcionário p/ esse produto (sem R03),
+    // lido da tela do funcionário; sem fixo, usa o tamanho devolvido.
+    const edTam = await s.req(`/funcionarios/editar/${funcionarioId}?tab=tamanhos`);
+    const selFix = (edTam.text.match(new RegExp(`<select[^>]*name="tamanho_${devProduto}"[^>]*>([\\s\\S]*?)</select>`)) || [])[1] || '';
+    const tamFixoSel = (selFix.match(/<option[^>]*value="([^"]+)"[^>]*selected/) || [])[1];
+    const novo = produtos.find(p => p.id === devProduto && p.tamanhos?.length)
       || produtos.find(p => p.tamanhos?.length);
-    if (novo) {
-      const tam = novo.tamanhos[0].id;
+    const tam = (tamFixoSel && novo?.tamanhos?.some(t => t.id === tamFixoSel)) ? tamFixoSel
+      : (novo && novo.tamanhos.some(t => t.id === devTamanho)) ? devTamanho : novo?.tamanhos?.[0]?.id;
+    if (novo && tam) {
       console.log(`     → troca idx=${idx} dev=${devProduto} novo=${novo.nome} (${novo.id})`);
+      const devCert = (tro.text.match(new RegExp(`name="devCertificado_${idx}" value="([^"]*)"`)) || [])[1] || '';
       const form = [['funcionarioId', funcionarioId], ['armazemId', armazemId], ['observacao', 'Teste automatizado'],
-        ['sel', idx], ['devProduto_' + idx, devProduto], ['devTamanho_' + idx, devTamanho],
+        ['sel', idx], ['devProduto_' + idx, devProduto], ['devTamanho_' + idx, devTamanho], ['devCertificado_' + idx, devCert],
         ['novoProduto_' + idx, novo.id], ['novoTamanho_' + idx, tam], ['quantidade_' + idx, '1']];
-      if (novo.certificados && novo.certificados.length === 1) form.push(['novoCertificado_' + idx, novo.certificados[0].id]);
+      if (novo.certificados && novo.certificados.length) form.push(['novoCertificado_' + idx, (novo.certificados.find(c => c.id === devCert) || novo.certificados[0]).id]);
       const r = await s.postForm('/trocas/registrar', tro.text, form);
       ok('POST /trocas/registrar → /trocas', r.status === 302 && r.location.endsWith('/trocas'), `status=${r.status} loc=${r.location}`);
       ok('GET /trocas após registro', (await s.req('/trocas')).status === 200);

@@ -20,11 +20,15 @@ public class TenantSessionInterceptor : DbConnectionInterceptor
     {
         if (connection.State != System.Data.ConnectionState.Open) connection.Open();
         using var cmd = connection.CreateCommand();
-        cmd.CommandText = "EXEC sp_set_session_context @key=N'EmpresaId', @value=@valor, @read_only=0";
+        cmd.CommandText = "EXEC sp_set_session_context @key=N'EmpresaId', @value=@valor, @read_only=0; EXEC sp_set_session_context @key=N'PermitirBypassTenant', @value=@bypass, @read_only=0";
         var p = cmd.CreateParameter();
         p.ParameterName = "@valor";
         p.Value = Valor();
         cmd.Parameters.Add(p);
+        var pb = cmd.CreateParameter();
+        pb.ParameterName = "@bypass";
+        pb.Value = _tenant.Bypass ? 1 : 0;
+        cmd.Parameters.Add(pb);
         cmd.ExecuteNonQuery();
     }
 
@@ -32,11 +36,15 @@ public class TenantSessionInterceptor : DbConnectionInterceptor
     {
         if (connection.State != System.Data.ConnectionState.Open) await connection.OpenAsync(ct);
         await using var cmd = connection.CreateCommand();
-        cmd.CommandText = "EXEC sp_set_session_context @key=N'EmpresaId', @value=@valor, @read_only=0";
+        cmd.CommandText = "EXEC sp_set_session_context @key=N'EmpresaId', @value=@valor, @read_only=0; EXEC sp_set_session_context @key=N'PermitirBypassTenant', @value=@bypass, @read_only=0";
         var p = cmd.CreateParameter();
         p.ParameterName = "@valor";
         p.Value = Valor();
         cmd.Parameters.Add(p);
+        var pb = cmd.CreateParameter();
+        pb.ParameterName = "@bypass";
+        pb.Value = _tenant.Bypass ? 1 : 0;
+        cmd.Parameters.Add(pb);
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
@@ -55,6 +63,8 @@ public class AuditSaveChangesInterceptor : SaveChangesInterceptor
 
     private static readonly HashSet<string> Ignorados = new()
     {
+        // BUG-080: fonte única — Retirada/Devolucao/Troca têm evento manual no controller/serviço.
+        nameof(Retirada), nameof(Devolucao), nameof(Troca),
         nameof(AuditLog), nameof(Exportacao), nameof(LogOperacional), nameof(NotificacaoEnvio), nameof(WebhookEntrega),
         nameof(TempoUsoEpiSnapshot), nameof(TokenUsuario), nameof(SaldoEstoque), nameof(RetiradaItem), nameof(DevolucaoItem),
         nameof(TrocaItem), nameof(NivelAcessoSetor), nameof(NivelAcessoPermissao), nameof(GrupoProduto), nameof(GrupoTreinamento),
@@ -93,7 +103,7 @@ public class AuditSaveChangesInterceptor : SaveChangesInterceptor
             if (entry.Entity is not ITenantEntity te) continue;
             if (entry.State is not (EntityState.Added or EntityState.Modified) && !eraExcluido) continue;
             if (eraExcluido) { /* intencional */ }
-            else if (entry.State == EntityState.Modified && entry.Entity is ISoftDeletable sd && entry.Property(nameof(ISoftDeletable.ExcluidoEmUtc)).IsModified && sd.ExcluidoEmUtc != null && !entry.Property(nameof(ISoftDeletable.ExcluidoEmUtc)).OriginalValue.Equals(sd.ExcluidoEmUtc)) eraExcluido = true;
+            else if (entry.State == EntityState.Modified && entry.Entity is ISoftDeletable sd && entry.Property(nameof(ISoftDeletable.ExcluidoEmUtc)).IsModified && sd.ExcluidoEmUtc != null && !Equals(entry.Property(nameof(ISoftDeletable.ExcluidoEmUtc)).OriginalValue, sd.ExcluidoEmUtc)) eraExcluido = true;
 
             var acao = eraExcluido ? "Excluir" : entry.State == EntityState.Added ? "Criar" : "Atualizar";
             string? antes = null, depois = null;

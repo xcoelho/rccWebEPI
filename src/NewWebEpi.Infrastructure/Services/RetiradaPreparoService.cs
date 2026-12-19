@@ -23,10 +23,18 @@ public sealed class RetiradaPreparoService
             var ids = _tenant.SetoresPermitidos.ToList();
             funcs = funcs.Where(f => f.SetorId != null && ids.Contains(f.SetorId.Value));
         }
+        // BUG-051 (D3): supervisores elegíveis (conta ativa da empresa com alguma permissão de edição).
+        var supervisores = await (from u in _db.Users.AsNoTracking()
+            where u.EmpresaId == empresaId && u.Ativo && u.TipoEscopo == TipoEscopoUsuario.Empresa
+                && u.NivelAcessoId != null
+                && _db.NiveisAcessoPermissoes.Any(p => p.EmpresaId == empresaId && p.NivelAcessoId == u.NivelAcessoId.Value && p.Editar)
+            orderby u.NomeExibicao
+            select new SupervisorOpcao(u.Id, u.NomeExibicao ?? u.Email ?? u.UserName ?? "Supervisor")).ToListAsync(ct);
         var vm = new RetiradaPreparoResultado
         {
+            Supervisores = supervisores,
             Funcionarios = await funcs.OrderBy(f => f.Nome).ToListAsync(ct),
-            Armazens = await _db.Armazens.Where(a => a.EmpresaId == empresaId).OrderBy(a => a.Nome).ToListAsync(ct),
+            Armazens = await _db.Armazens.Where(a => a.EmpresaId == empresaId && a.Ativo).OrderBy(a => a.Nome).ToListAsync(ct),
             FuncionarioId = funcionarioId, ArmazemId = armazemId
         };
         if (vm.ArmazemId == null && vm.Armazens.Count > 0)
@@ -53,6 +61,7 @@ public sealed class RetiradaPreparoService
         foreach (var gp in gps)
         {
             if (gp.Produto == null) continue;
+            if (!gp.Produto.Ativo) continue;
             var fix = func.TamanhosFixados.FirstOrDefault(x => x.ProdutoId == gp.ProdutoId);
             var ultima = hist.Where(h => h.ProdutoId == gp.ProdutoId).Select(h => (DateTimeOffset?)h.DataEntrega).Max();
             StatusUsoEpi? status = null; int? dias = null;

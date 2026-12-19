@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Logging;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using NewWebEpi.Application;
@@ -42,7 +43,7 @@ public class EmpresaController : BaseController
         if (!await PodeEditar("empresa")) return Negar();
         var empresa = await Db.Empresas.FirstOrDefaultAsync(e => e.Id == EmpresaId, ct);
         if (empresa == null) return NotFound();
-        var cnpjDigitos = Regras.SomenteDigitos(cnpj);
+        var cnpjDigitos = Regras.SomenteAlfanumerico(cnpj);
         var cepDigitos = string.IsNullOrWhiteSpace(cep) ? null : Regras.SomenteDigitos(cep);
         var uf = string.IsNullOrWhiteSpace(estado) ? null : estado.Trim().ToUpperInvariant();
         var teste = new Empresa
@@ -231,10 +232,11 @@ public class UsuariosController : BaseController
     private readonly SignInManager<ApplicationUser> _signIn;
     private readonly TokenService _tokens;
     private readonly IEmailSenderService _email;
+    private readonly ILogger<UsuariosController> _log;
     public UsuariosController(AppDbContext db, ITenantContext tenant, ICurrentUser user, IDateTimeProvider dt, IAuditService audit,
-        PermissionService perm, IConfiguration cfg, UserManager<ApplicationUser> users, SignInManager<ApplicationUser> signIn, TokenService tokens, IEmailSenderService email)
+        PermissionService perm, IConfiguration cfg, UserManager<ApplicationUser> users, SignInManager<ApplicationUser> signIn, TokenService tokens, IEmailSenderService email, ILogger<UsuariosController> log)
         : base(db, tenant, user, dt, audit, perm, cfg)
-    { _users = users; _signIn = signIn; _tokens = tokens; _email = email; }
+    { _users = users; _signIn = signIn; _tokens = tokens; _email = email; _log = log; }
 
     [HttpGet]
     public async Task<IActionResult> Index(CancellationToken ct)
@@ -298,11 +300,12 @@ public class UsuariosController : BaseController
         if (enviarConvite)
         {
             var link = await GerarLinkAsync(user, TipoTokenUsuario.Convite, TimeSpan.FromHours(48), ct);
-            await EnviarEmailAsync(user, "Convite de acesso — Gestão de EPI",
+            var enviado = await EnviarEmailAsync(user, "Convite de acesso — Gestão de EPI",
                 $"<p>Olá, {WebUtility.HtmlEncode(user.NomeExibicao)}.</p><p>Você foi convidado para acessar o sistema de Gestão de EPI. Defina sua senha pelo link abaixo (válido por 48 horas):</p><p><a href=\"{link}\">{link}</a></p>", ct);
-            await Audit.RegistrarAsync("Convidar", "UsuarioWeb", user.Id.ToString(), "Convite de acesso gerado.");
+            await Audit.RegistrarAsync("Convidar", "UsuarioWeb", user.Id.ToString(), enviado ? "Convite de acesso gerado e enviado." : "Convite gerado; envio de e-mail falhou (link válido).");
             if (ExporLinksDev) TempData["LinkDev"] = link;
-            Ok("Usuário criado e convite gerado.");
+            if (enviado) Ok("Usuário criado e convite enviado por e-mail.");
+            else Erro("Usuário criado e convite gerado, mas o e-mail falhou. Use o link em Usuários para reenviar.");
         }
         else Ok("Usuário criado. Use \"Redefinir senha\" para gerar o link de primeiro acesso.");
         return Redirect("/usuarios");
@@ -315,10 +318,19 @@ public class UsuariosController : BaseController
         return $"{BaseUrl}/{rota}?token={Uri.EscapeDataString(token)}&email={Uri.EscapeDataString(user.Email ?? "")}";
     }
 
-    private async Task EnviarEmailAsync(ApplicationUser user, string assunto, string corpo, CancellationToken ct)
+    // BUG-059: retorna sucesso real; chamador não anuncia envio sem confirmação.
+    private async Task<bool> EnviarEmailAsync(ApplicationUser user, string assunto, string corpo, CancellationToken ct)
     {
-        try { await _email.EnviarAsync(new EmailMessage(user.Email ?? "", assunto, corpo, user.NomeExibicao), ct); }
-        catch { /* outbox/falha de e-mail não bloqueia o fluxo */ }
+        try
+        {
+            await _email.EnviarAsync(new EmailMessage(user.Email ?? "", assunto, corpo, user.NomeExibicao), ct);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "Falha ao enviar e-mail para {Email} (assunto: {Assunto}).", user.Email, assunto);
+            return false;
+        }
     }
 
     [HttpPost]
@@ -388,11 +400,12 @@ public class UsuariosController : BaseController
         var user = await Db.Users.FirstOrDefaultAsync(u => u.Id == id && u.EmpresaId == EmpresaId && u.TipoEscopo == TipoEscopoUsuario.Empresa, ct);
         if (user == null) return NotFound();
         var link = await GerarLinkAsync(user, TipoTokenUsuario.Redefinicao, TimeSpan.FromHours(2), ct);
-        await EnviarEmailAsync(user, "Redefinição de senha — Gestão de EPI",
+        var enviado = await EnviarEmailAsync(user, "Redefinição de senha — Gestão de EPI",
             $"<p>Olá, {WebUtility.HtmlEncode(user.NomeExibicao)}.</p><p>Use o link abaixo para redefinir sua senha (válido por 2 horas):</p><p><a href=\"{link}\">{link}</a></p>", ct);
-        await Audit.RegistrarAsync("RedefinirSenha", "UsuarioWeb", user.Id.ToString(), "Link de redefinição gerado pelo administrador.");
+        await Audit.RegistrarAsync("RedefinirSenha", "UsuarioWeb", user.Id.ToString(), enviado ? "Link de redefinição gerado e enviado." : "Link gerado; envio de e-mail falhou.");
         if (ExporLinksDev) TempData["LinkDev"] = link;
-        Ok("Link de redefinição gerado e enviado por e-mail.");
+        if (enviado) Ok("Link de redefinição gerado e enviado por e-mail.");
+        else Erro("Link gerado, mas o e-mail falhou. Verifique o SMTP e tente novamente.");
         return Redirect("/usuarios");
     }
 
@@ -404,11 +417,12 @@ public class UsuariosController : BaseController
         var user = await Db.Users.FirstOrDefaultAsync(u => u.Id == id && u.EmpresaId == EmpresaId && u.TipoEscopo == TipoEscopoUsuario.Empresa, ct);
         if (user == null) return NotFound();
         var link = await GerarLinkAsync(user, TipoTokenUsuario.Convite, TimeSpan.FromHours(48), ct);
-        await EnviarEmailAsync(user, "Convite de acesso — Gestão de EPI",
+        var enviado = await EnviarEmailAsync(user, "Convite de acesso — Gestão de EPI",
             $"<p>Olá, {WebUtility.HtmlEncode(user.NomeExibicao)}.</p><p>Defina sua senha pelo link abaixo (válido por 48 horas):</p><p><a href=\"{link}\">{link}</a></p>", ct);
-        await Audit.RegistrarAsync("ReenviarConvite", "UsuarioWeb", user.Id.ToString(), "Convite reenviado.");
+        await Audit.RegistrarAsync("ReenviarConvite", "UsuarioWeb", user.Id.ToString(), enviado ? "Convite reenviado." : "Reenvio gerou link; e-mail falhou.");
         if (ExporLinksDev) TempData["LinkDev"] = link;
-        Ok("Convite reenviado.");
+        if (enviado) Ok("Convite reenviado.");
+        else Erro("Link gerado, mas o e-mail falhou. Verifique o SMTP e tente novamente.");
         return Redirect("/usuarios");
     }
 }
@@ -723,6 +737,8 @@ public class IntegracaoApiController : BaseController
         if (nome.Length == 0 || nome.Length > 100) { Erro("Informe um nome de 1 a 100 caracteres para o webhook."); return Redirect("/integracao-api"); }
         if (url.Length > 500 || !Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != "http" && uri.Scheme != "https"))
         { Erro("Informe uma URL http(s) válida para o webhook."); return Redirect("/integracao-api"); }
+        // BUG-058: anti-SSRF no cadastro (literal + DNS).
+        if (!WebhookSeguranca.UrlPermitida(uri, out var motivoUrl)) { Erro($"URL não permitida: {motivoUrl}"); return Redirect("/integracao-api"); }
         var permitidos = new[] { "*", "retirada.criada", "estoque.baixo", "ficha.emitida" };
         var listaEventos = (eventos ?? "").Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(e => e.ToLowerInvariant()).Distinct().ToList();
         if (listaEventos.Count == 0) listaEventos.Add("retirada.criada");

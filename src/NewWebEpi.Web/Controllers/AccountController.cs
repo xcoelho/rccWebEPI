@@ -74,8 +74,9 @@ public class AccountController : Controller
         }
         if (result.IsLockedOut)
         {
+            // BUG-092.6: mensagem uniforme (não confirma existência/bloqueio da conta).
             await _audit.RegistrarAsync("Login bloqueado", "Conta", user.Id.ToString(), "Conta bloqueada por tentativas inválidas.", empresaId: empresaId);
-            model.Erro = "Conta temporariamente bloqueada por muitas tentativas. Tente novamente em 15 minutos.";
+            model.Erro = "Usuário ou senha inválidos.";
             return View(model);
         }
         if (result.RequiresTwoFactor)
@@ -150,12 +151,13 @@ public class AccountController : Controller
 
     [HttpGet("/conta/trocar-senha")]
     [Authorize]
-    public IActionResult TrocarSenha()
+    public async Task<IActionResult> TrocarSenha()
     {
         ViewBag.PageTitle = "Trocar senha";
         ViewBag.PageSub = "Defina uma nova senha com no mínimo 10 caracteres, letras maiúsculas, minúsculas, número e símbolo.";
         ViewBag.ActiveNav = "conta";
-        ViewBag.ForcarTroca = _users.GetUserAsync(User).Result?.DeveTrocarSenha == true;
+        var user = await _users.GetUserAsync(User);
+        ViewBag.ForcarTroca = user?.DeveTrocarSenha == true;
         return View(new LoginVm());
     }
 
@@ -241,10 +243,16 @@ public class AccountController : Controller
     [HttpPost("/conta/desativar-2fa")]
     [Authorize]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Desativar2FA()
+    public async Task<IActionResult> Desativar2FA(string? senhaAtual = null)
     {
         var user = await _users.GetUserAsync(User);
         if (user == null) return Redirect("/entrar");
+        // BUG-092.6: reautenticação obrigatória para desativar o 2FA.
+        if (string.IsNullOrWhiteSpace(senhaAtual) || !await _users.CheckPasswordAsync(user, senhaAtual))
+        {
+            TempData["Erro"] = "Informe a senha atual para desativar a autenticação em dois fatores.";
+            return Redirect("/conta");
+        }
         if (user.Requer2FA)
         {
             TempData["Erro"] = "A autenticação em dois fatores é obrigatória para administradores.";
@@ -348,10 +356,14 @@ public class AccountController : Controller
             ViewBag.Erro = string.Join(" ", res.Errors.Select(e => e.Description));
             return View();
         }
+        // BUG-082: consumo atômico antes do reset; reset NÃO reativa conta desativada.
+        if (!await _tokens.ConsumirAsync(empresaId, token ?? "", TipoTokenUsuario.Redefinicao))
+        {
+            ViewBag.Erro = "Link inválido ou expirado. Solicite uma nova redefinição de senha.";
+            return View();
+        }
         user.DeveTrocarSenha = false;
-        user.Ativo = true;
         await _users.UpdateAsync(user);
-        await _tokens.MarcarUsadoAsync(registro);
         await _audit.RegistrarAsync("RedefinirSenha", "Conta", user.Id.ToString(), "Senha redefinida por link.", empresaId: empresaId);
         TempData["Sucesso"] = "Senha redefinida com sucesso. Faça login.";
         return Redirect("/entrar");
@@ -387,11 +399,16 @@ public class AccountController : Controller
         var resetToken = await _users.GeneratePasswordResetTokenAsync(user);
         var res = await _users.ResetPasswordAsync(user, resetToken, novaSenha);
         if (!res.Succeeded) { ViewBag.Erro = string.Join(" ", res.Errors.Select(e => e.Description)); return View("RedefinirSenha"); }
+        // BUG-082: consumo atômico do convite; ativação é intencional no convite (primeiro acesso).
+        if (!await _tokens.ConsumirAsync(empresaId, token ?? "", TipoTokenUsuario.Convite))
+        {
+            ViewBag.Erro = "Convite inválido ou expirado. Solicite um novo convite ao administrador.";
+            return View("RedefinirSenha");
+        }
         user.Ativo = true;
         user.EmailConfirmed = true;
         user.DeveTrocarSenha = false;
         await _users.UpdateAsync(user);
-        await _tokens.MarcarUsadoAsync(registro);
         await _audit.RegistrarAsync("AceitarConvite", "Conta", user.Id.ToString(), "Convite aceito e senha definida.", empresaId: empresaId);
         TempData["Sucesso"] = "Convite aceito. Sua senha foi definida; faça login.";
         return Redirect("/entrar");

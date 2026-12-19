@@ -149,6 +149,10 @@
     try {
       stream = await window.EpiCamera.iniciar(video);
       setCameraVisual('scan', 'Câmera ativa');
+      // BUG-087: desafio criado por POST ao iniciar a captura (janela curta a partir daqui).
+      if (!desafioId && data.urlDesafio) {
+        try { var d = await postJson(data.urlDesafio, {}); desafioId = d.desafioId || null; } catch (_) { /* segue sem desafio */ }
+      }
       var frames = await window.EpiCamera.capturarSequencia(video, canvas, 3, 180);
       pararCamera();
       var payload = { desafioId: desafioId, frames: frames };

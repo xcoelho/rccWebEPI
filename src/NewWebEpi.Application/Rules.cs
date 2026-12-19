@@ -6,25 +6,30 @@ namespace NewWebEpi.Application;
 /// <summary>Regras puras (testáveis) do sistema.</summary>
 public static class Regras
 {
-    // R17 — CNPJ (raiz e filial) com dígitos verificadores.
+    // R17 — CNPJ (numérico legado e alfanumérico RFB desde abr/2026) com DVs.
+    // Alfanumérico: 12 primeiros [0-9A-Z] (valor = caractere-'0'), 2 DVs numéricos.
     public static bool CnpjValido(string? cnpj)
     {
-        var d = SomenteDigitos(cnpj);
+        var d = SomenteAlfanumerico(cnpj);
         if (d.Length != 14 || d.Distinct().Count() == 1) return false;
+        if (!char.IsDigit(d[12]) || !char.IsDigit(d[13])) return false;
         int[] pesos1 = { 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2 };
         int[] pesos2 = { 6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2 };
-        var d1 = Digito(d, pesos1);
-        var d2 = Digito(d, pesos2);
+        var d1 = DigitoAlfanumerico(d, pesos1);
+        var d2 = DigitoAlfanumerico(d, pesos2);
         return d[12] - '0' == d1 && d[13] - '0' == d2;
     }
 
-    private static int Digito(string d, int[] pesos)
+    private static int DigitoAlfanumerico(string d, int[] pesos)
     {
         var soma = 0;
         for (var i = 0; i < pesos.Length; i++) soma += (d[i] - '0') * pesos[i];
         var resto = soma % 11;
         return resto < 2 ? 0 : 11 - resto;
     }
+
+    public static string SomenteAlfanumerico(string? v) =>
+        new((v ?? "").Where(c => char.IsLetterOrDigit(c)).Select(char.ToUpperInvariant).ToArray());
 
     public static string SomenteDigitos(string? v) => new((v ?? "").Where(char.IsDigit).ToArray());
 

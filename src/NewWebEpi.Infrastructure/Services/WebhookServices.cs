@@ -16,6 +16,10 @@ public static class WebhookAssinatura
         var data = Encoding.UTF8.GetBytes(payload ?? "");
         return Convert.ToHexString(HMACSHA256.HashData(key, data)).ToLowerInvariant();
     }
+
+    /// <summary>BUG-058: assinatura com timestamp+nonce (anti-replay): t=ts,v1=HMAC(segredo, $"{ts}.{nonce}.{payload}")</summary>
+    public static string AssinaturaComTimestamp(string segredo, string payload, long timestampUnix, string nonce) =>
+        "t=" + timestampUnix + ",v1=" + HmacSha256Hex(segredo, $"{timestampUnix}.{nonce}.{payload}");
 }
 
 public sealed class WebhookDispatcher
@@ -51,11 +55,13 @@ public sealed class WebhookDispatcher
         var produto = await _db.Produtos.AsNoTracking().FirstOrDefaultAsync(p => p.Id == produtoId && p.EmpresaId == empresaId, ct);
         if (produto == null) return;
         var regras = await _db.RegrasNegocio.AsNoTracking().FirstOrDefaultAsync(r => r.EmpresaId == empresaId, ct) ?? new RegraNegocio();
-        var minimo = produto.EstoqueMinimo ?? regras.EstoqueBaixoPadrao;
+        var minimoProduto = produto.EstoqueMinimo ?? regras.EstoqueBaixoPadrao;
         var saldos = await _db.SaldosEstoque.AsNoTracking()
             .Where(s => s.EmpresaId == empresaId && s.ArmazemId == armazemId && s.ProdutoId == produtoId && s.TamanhoId == tamanhoId)
             .ToListAsync(ct);
-        var baixos = saldos.Where(s => s.Quantidade <= minimo).ToList();
+        // BUG-063: mínimo por saldo (saldo > produto > padrão).
+        var baixos = saldos.Where(s => s.Quantidade <= (s.EstoqueMinimo ?? minimoProduto)).ToList();
+        var minimo = minimoProduto;
         if (baixos.Count == 0) return;
         await EnviarAsync(empresaId, "estoque.baixo", new
         {

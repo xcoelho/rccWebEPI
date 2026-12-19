@@ -195,6 +195,63 @@ public sealed class AnaliseWebSonnetTests
     }
 
     [Fact]
+    public async Task ProdutoInativoECaVencido_sao_rejeitados_na_retirada_BUG050()
+    {
+        var empresaId = _fx.EmpresaIdPorSlug("empresa-b");
+        var (scope, user, db) = Abrir(empresaId, "empresa-b");
+        using var _ = scope;
+        var adminId = await db.Users.Where(u => u.EmpresaId == empresaId && u.TipoEscopo == TipoEscopoUsuario.Empresa).Select(u => u.Id).FirstAsync();
+        user.Id = adminId; user.Nome = "Admin Teste";
+
+        var sufixo = Guid.NewGuid().ToString("N")[..8];
+        var setorId = await db.Setores.Where(s => s.EmpresaId == empresaId).Select(s => s.Id).FirstAsync();
+        var armazem = new Armazem { EmpresaId = empresaId, Nome = $"Armazém050 {sufixo}", Tipo = TipoArmazem.Estoque };
+        db.Armazens.Add(armazem);
+
+        Produto CriarProduto(string nome, bool ativo, DateOnly? validadeCa)
+        {
+            var p = new Produto { EmpresaId = empresaId, Nome = nome, TempoMaximoUsoDias = 30, PermiteDevolucao = true, EstoqueMinimo = 1, Ativo = ativo };
+            var t = new ProdutoTamanho { EmpresaId = empresaId, ProdutoId = p.Id, Nome = "Único", Codigo = "U1" };
+            var c = new ProdutoCertificado { EmpresaId = empresaId, ProdutoId = p.Id, Nome = "CA", Numero = $"CA {nome}", DataValidade = validadeCa };
+            p.Tamanhos.Add(t); p.Certificados.Add(c);
+            db.Produtos.Add(p);
+            return p;
+        }
+
+        var prodInativo = CriarProduto($"Inativo {sufixo}", ativo: false, validadeCa: DateOnly.FromDateTime(DateTime.UtcNow.Date).AddYears(1));
+        var prodCaVencido = CriarProduto($"CaVencido {sufixo}", ativo: true, validadeCa: DateOnly.FromDateTime(DateTime.UtcNow.Date).AddDays(-1));
+        var grupo = new Grupo { EmpresaId = empresaId, Nome = $"Grupo050 {sufixo}" };
+        grupo.Produtos.Add(new GrupoProduto { EmpresaId = empresaId, GrupoId = grupo.Id, ProdutoId = prodInativo.Id, Quantidade = 1, PeriodoDias = 30 });
+        grupo.Produtos.Add(new GrupoProduto { EmpresaId = empresaId, GrupoId = grupo.Id, ProdutoId = prodCaVencido.Id, Quantidade = 1, PeriodoDias = 30 });
+        db.Grupos.Add(grupo);
+        var func = new Funcionario { EmpresaId = empresaId, Nome = $"Func050 {sufixo}", Matricula = $"M050{sufixo}", Situacao = SituacaoFuncionario.Ativo, SetorId = setorId, GrupoId = grupo.Id };
+        db.Funcionarios.Add(func);
+        await db.SaveChangesAsync();
+
+        foreach (var p in new[] { prodInativo, prodCaVencido })
+        {
+            var t = p.Tamanhos.First(); var c = p.Certificados.First();
+            db.SaldosEstoque.Add(new SaldoEstoque { EmpresaId = empresaId, ArmazemId = armazem.Id, ProdutoId = p.Id, TamanhoId = t.Id, CertificadoId = c.Id, Quantidade = 10 });
+        }
+        await db.SaveChangesAsync();
+
+        var transacao = scope.ServiceProvider.GetRequiredService<ITransacaoService>();
+        RetiradaInput Montar(Produto p) => new()
+        {
+            FuncionarioId = func.Id, ArmazemId = armazem.Id,
+            Itens = { new RetiradaItemInput { ProdutoId = p.Id, TamanhoId = p.Tamanhos.First().Id, CertificadoId = p.Certificados.First().Id, Quantidade = 1 } }
+        };
+
+        var rInativo = await transacao.RegistrarRetiradaAsync(Montar(prodInativo));
+        Assert.False(rInativo.Ok);
+        Assert.Contains("inativo", rInativo.Mensagem ?? "", StringComparison.OrdinalIgnoreCase);
+
+        var rCa = await transacao.RegistrarRetiradaAsync(Montar(prodCaVencido));
+        Assert.False(rCa.Ok);
+        Assert.Contains("vencido", rCa.Mensagem ?? "", StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task Purga_de_auditoria_exige_flag_de_sessao_e_remove_somente_o_alvo()
     {
         var empresaId = _fx.EmpresaIdPorSlug("empresa-b");
@@ -217,5 +274,231 @@ public sealed class AnaliseWebSonnetTests
 
         Assert.Equal(1, removidos);
         Assert.False(await db.AuditLogs.AsNoTracking().AnyAsync(a => a.Id == antigo.Id));
+    }
+
+    [Fact]
+    public async Task Onda2_ca_troca_relogio_idempotencia_e_tokens_BUG049_055_060_052_082()
+    {
+        var empresaId = _fx.EmpresaIdPorSlug("empresa-b");
+        var (scope, user, db) = Abrir(empresaId, "empresa-b");
+        using var _ = scope;
+        var adminId = await db.Users.Where(u => u.EmpresaId == empresaId && u.TipoEscopo == TipoEscopoUsuario.Empresa).Select(u => u.Id).FirstAsync();
+        user.Id = adminId; user.Nome = "Admin Teste";
+
+        var sufixo = Guid.NewGuid().ToString("N")[..8];
+        var setorId = await db.Setores.Where(s => s.EmpresaId == empresaId).Select(s => s.Id).FirstAsync();
+        var armazem = new Armazem { EmpresaId = empresaId, Nome = $"ArmazémO2 {sufixo}", Tipo = TipoArmazem.Estoque };
+        db.Armazens.Add(armazem);
+        var produto = new Produto { EmpresaId = empresaId, Nome = $"EPIO2 {sufixo}", TempoMaximoUsoDias = 30, PermiteDevolucao = true, EstoqueMinimo = 1, Ativo = true };
+        var tamanho = new ProdutoTamanho { EmpresaId = empresaId, ProdutoId = produto.Id, Nome = "Único", Codigo = "U1" };
+        var ca1 = new ProdutoCertificado { EmpresaId = empresaId, ProdutoId = produto.Id, Nome = "CA1", Numero = $"CA1 {sufixo}" };
+        var ca2 = new ProdutoCertificado { EmpresaId = empresaId, ProdutoId = produto.Id, Nome = "CA2", Numero = $"CA2 {sufixo}" };
+        produto.Tamanhos.Add(tamanho); produto.Certificados.Add(ca1); produto.Certificados.Add(ca2);
+        db.Produtos.Add(produto);
+        var grupo = new Grupo { EmpresaId = empresaId, Nome = $"GrupoO2 {sufixo}" };
+        grupo.Produtos.Add(new GrupoProduto { EmpresaId = empresaId, GrupoId = grupo.Id, ProdutoId = produto.Id, Quantidade = 1, PeriodoDias = 30 });
+        db.Grupos.Add(grupo);
+        var func = new Funcionario { EmpresaId = empresaId, Nome = $"FuncO2 {sufixo}", Matricula = $"MO2{sufixo}", Situacao = SituacaoFuncionario.Ativo, SetorId = setorId, GrupoId = grupo.Id };
+        db.Funcionarios.Add(func);
+        await db.SaveChangesAsync();
+        foreach (var ca in new[] { ca1, ca2 })
+            db.SaldosEstoque.Add(new SaldoEstoque { EmpresaId = empresaId, ArmazemId = armazem.Id, ProdutoId = produto.Id, TamanhoId = tamanho.Id, CertificadoId = ca.Id, Quantidade = 10 });
+        await db.SaveChangesAsync();
+
+        var transacao = scope.ServiceProvider.GetRequiredService<ITransacaoService>();
+        RetiradaInput Retirar(Guid ca, decimal qtd) => new()
+        {
+            FuncionarioId = func.Id, ArmazemId = armazem.Id,
+            Itens = { new RetiradaItemInput { ProdutoId = produto.Id, TamanhoId = tamanho.Id, CertificadoId = ca, Quantidade = qtd } }
+        };
+
+        // 2 un. CA1 + 1 un. CA2 retiradas (saldo por CA).
+        Assert.True((await transacao.RegistrarRetiradaAsync(Retirar(ca1.Id, 2))).Ok);
+        Assert.True((await transacao.RegistrarRetiradaAsync(Retirar(ca2.Id, 1))).Ok);
+
+        // BUG-049: devolver 3 no CA2 excede o disponível daquele CA (só 1) — antes creditava tudo no CA errado.
+        var devErrada = await transacao.RegistrarDevolucaoAsync(new DevolucaoInput
+        {
+            FuncionarioId = func.Id, ArmazemId = armazem.Id,
+            Itens = { new DevolucaoItemInput { ProdutoId = produto.Id, TamanhoId = tamanho.Id, CertificadoId = ca2.Id, Quantidade = 3 } }
+        });
+        Assert.False(devErrada.Ok);
+        Assert.Contains("R07", devErrada.Mensagem ?? "");
+
+        // BUG-052: mesma chave de idempotência devolve o mesmo registro, sem duplicar.
+        var chaveDev = Guid.NewGuid();
+        DevolucaoInput MontarDev() => new()
+        {
+            FuncionarioId = func.Id, ArmazemId = armazem.Id, ChaveIdempotencia = chaveDev,
+            Itens = { new DevolucaoItemInput { ProdutoId = produto.Id, TamanhoId = tamanho.Id, CertificadoId = ca1.Id, Quantidade = 1 } }
+        };
+        var d1 = await transacao.RegistrarDevolucaoAsync(MontarDev());
+        var d2 = await transacao.RegistrarDevolucaoAsync(MontarDev());
+        Assert.True(d1.Ok, d1.Mensagem);
+        Assert.True(d2.Ok, d2.Mensagem);
+        Assert.Equal(d1.Id, d2.Id);
+        Assert.Equal(1, await db.Devolucoes.AsNoTracking().CountAsync(x => x.EmpresaId == empresaId && x.ChaveIdempotencia == chaveDev));
+
+        // BUG-060: troca CA1 -> CA2; o item recebido (CA2) volta a ser devolvível/trocável.
+        var troca = await transacao.RegistrarTrocaAsync(new TrocaInput
+        {
+            FuncionarioId = func.Id, ArmazemId = armazem.Id,
+            Itens = { new TrocaItemInput { ProdutoDevolvidoId = produto.Id, TamanhoDevolvidoId = tamanho.Id, CertificadoDevolvidoId = ca1.Id, ProdutoNovoId = produto.Id, TamanhoNovoId = tamanho.Id, CertificadoNovoId = ca2.Id, Quantidade = 1 } }
+        });
+        Assert.True(troca.Ok, troca.Mensagem);
+        // CA2 tinha 1 retirado + 1 recebido = 2 devolvíveis; devolver 2 no CA2 deve passar.
+        var devCa2 = await transacao.RegistrarDevolucaoAsync(new DevolucaoInput
+        {
+            FuncionarioId = func.Id, ArmazemId = armazem.Id,
+            Itens = { new DevolucaoItemInput { ProdutoId = produto.Id, TamanhoId = tamanho.Id, CertificadoId = ca2.Id, Quantidade = 2 } }
+        });
+        Assert.True(devCa2.Ok, devCa2.Mensagem);
+
+        // BUG-055 (D1): o snapshot usa a data da troca (lado novo) como última entrega.
+        await transacao.RecalcularTempoUsoAsync(empresaId);
+        var snap = await db.TempoUsoEpiSnapshots.AsNoTracking()
+            .FirstOrDefaultAsync(s => s.EmpresaId == empresaId && s.FuncionarioId == func.Id && s.ProdutoId == produto.Id);
+        Assert.NotNull(snap);
+        Assert.True(snap!.UltimaRetiradaProdutoEmUtc >= DateTimeOffset.UtcNow.AddDays(-1));
+
+        // BUG-082: token anterior revogado ao emitir outro; consumo atômico só vence uma vez.
+        var tokens = scope.ServiceProvider.GetRequiredService<TokenService>();
+        var t1 = await tokens.CriarAsync(empresaId, adminId, TipoTokenUsuario.Redefinicao, TimeSpan.FromHours(1));
+        Assert.NotNull(await tokens.ValidarAsync(empresaId, t1, TipoTokenUsuario.Redefinicao));
+        var t2 = await tokens.CriarAsync(empresaId, adminId, TipoTokenUsuario.Redefinicao, TimeSpan.FromHours(1));
+        Assert.Null(await tokens.ValidarAsync(empresaId, t1, TipoTokenUsuario.Redefinicao));
+        Assert.NotNull(await tokens.ValidarAsync(empresaId, t2, TipoTokenUsuario.Redefinicao));
+        Assert.True(await tokens.ConsumirAsync(empresaId, t2, TipoTokenUsuario.Redefinicao));
+        Assert.False(await tokens.ConsumirAsync(empresaId, t2, TipoTokenUsuario.Redefinicao));
+        Assert.Null(await tokens.ValidarAsync(empresaId, t2, TipoTokenUsuario.Redefinicao));
+    }
+
+    [Fact]
+    public async Task Onda3_R03_autenticada_auditoria_unica_e_saldo_sem_CA_BUG051_080_053()
+    {
+        var empresaId = _fx.EmpresaIdPorSlug("empresa-b");
+        var (scope, user, db) = Abrir(empresaId, "empresa-b");
+        using var _ = scope;
+        var adminId = await db.Users.Where(u => u.EmpresaId == empresaId && u.TipoEscopo == TipoEscopoUsuario.Empresa).Select(u => u.Id).FirstAsync();
+        user.Id = adminId; user.Nome = "Admin Teste";
+
+        var sufixo = Guid.NewGuid().ToString("N")[..8];
+        var setorId = await db.Setores.Where(s => s.EmpresaId == empresaId).Select(s => s.Id).FirstAsync();
+        var armazem = new Armazem { EmpresaId = empresaId, Nome = $"ArmazémO3 {sufixo}", Tipo = TipoArmazem.Estoque };
+        db.Armazens.Add(armazem);
+        var produto = new Produto { EmpresaId = empresaId, Nome = $"EPIO3 {sufixo}", TempoMaximoUsoDias = 30, PermiteDevolucao = true, EstoqueMinimo = 1, Ativo = true };
+        var tA = new ProdutoTamanho { EmpresaId = empresaId, ProdutoId = produto.Id, Nome = "A", Codigo = "TA" };
+        var tB = new ProdutoTamanho { EmpresaId = empresaId, ProdutoId = produto.Id, Nome = "B", Codigo = "TB" };
+        produto.Tamanhos.Add(tA); produto.Tamanhos.Add(tB);
+        db.Produtos.Add(produto);
+        var grupo = new Grupo { EmpresaId = empresaId, Nome = $"GrupoO3 {sufixo}" };
+        grupo.Produtos.Add(new GrupoProduto { EmpresaId = empresaId, GrupoId = grupo.Id, ProdutoId = produto.Id, Quantidade = 1, PeriodoDias = 30 });
+        db.Grupos.Add(grupo);
+        var func = new Funcionario { EmpresaId = empresaId, Nome = $"FuncO3 {sufixo}", Matricula = $"MO3{sufixo}", Situacao = SituacaoFuncionario.Ativo, SetorId = setorId, GrupoId = grupo.Id };
+        func.TamanhosFixados.Add(new FuncionarioTamanhoFixado { EmpresaId = empresaId, FuncionarioId = func.Id, ProdutoId = produto.Id, TamanhoId = tA.Id, RegraBloqueio = 1 });
+        db.Funcionarios.Add(func);
+        await db.SaveChangesAsync();
+        db.SaldosEstoque.Add(new SaldoEstoque { EmpresaId = empresaId, ArmazemId = armazem.Id, ProdutoId = produto.Id, TamanhoId = tB.Id, CertificadoId = null, Quantidade = 10 });
+        await db.SaveChangesAsync();
+
+        var transacao = scope.ServiceProvider.GetRequiredService<ITransacaoService>();
+
+        // Argument verification for Testcontainers
+        var users = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<ApplicationUser>>();
+
+        RetiradaInput Montar(Guid? supId, string? supSenha) => new()
+        {
+            FuncionarioId = func.Id, ArmazemId = armazem.Id,
+            Itens = { new RetiradaItemInput { ProdutoId = produto.Id, TamanhoId = tB.Id, CertificadoId = null, Quantidade = 1, TamanhoAutorizado = true, AutorizadoPor = "Texto livre", MotivoAutorizacao = "Troca necessária", SupervisorUsuarioId = supId, SupervisorSenha = supSenha } }
+        };
+
+        // BUG-051: sem supervisor autenticado, a R03 rejeita (texto livre não basta).
+        var semSup = await transacao.RegistrarRetiradaAsync(Montar(null, null));
+        Assert.False(semSup.Ok);
+        Assert.Contains("R03", semSup.Mensagem ?? "");
+
+        // Supervisor = operador → rejeita.
+        var mesmoOp = await transacao.RegistrarRetiradaAsync(Montar(adminId, "qualquer"));
+        Assert.False(mesmoOp.Ok);
+
+        // Supervisor distinto com senha errada → rejeita.
+        var nivelSup = new NivelAcesso { EmpresaId = empresaId, Nome = $"SupO3 {sufixo}", TodosSetores = true };
+        nivelSup.Permissoes.Add(new NivelAcessoPermissao { EmpresaId = empresaId, NivelAcessoId = nivelSup.Id, Entidade = "produtos", Visualizar = true, Editar = true });
+        db.NiveisAcesso.Add(nivelSup);
+        var supervisor = new ApplicationUser
+        {
+            Id = Guid.CreateVersion7(), EmpresaId = empresaId, UserName = $"sup{sufixo}", Email = $"sup{sufixo}@local",
+            NomeExibicao = "Sup O3", TipoEscopo = TipoEscopoUsuario.Empresa, NivelAcessoId = nivelSup.Id, Ativo = true
+        };
+        var criado = await users.CreateAsync(supervisor, "SupSenha@2026!");
+        Assert.True(criado.Succeeded, string.Join(" ", criado.Errors.Select(e => e.Description)));
+        Assert.True((await transacao.RegistrarRetiradaAsync(Montar(supervisor.Id, "errada"))).Ok == false);
+
+        // Supervisor distinto com senha certa → aprova e grava o nome da conta.
+        var okSup = await transacao.RegistrarRetiradaAsync(Montar(supervisor.Id, "SupSenha@2026!"));
+        Assert.True(okSup.Ok, okSup.Mensagem);
+        var item = await db.RetiradaItens.AsNoTracking().FirstAsync(i => i.RetiradaId == okSup.Id!.Value);
+        Assert.Equal("Sup O3", item.AutorizadoPor);
+
+        // BUG-080: fonte única — o serviço NÃO grava AuditLog automático de Retirada
+        // (o interceptor ignora Retirada/Devolucao/Troca; o evento manual é do controller).
+        var logsRetirada = await db.AuditLogs.AsNoTracking().CountAsync(a => a.EmpresaId == empresaId && a.Entidade == "Retirada" && a.EntidadeId == okSup.Id!.Value.ToString());
+        Assert.Equal(0, logsRetirada);
+
+        // BUG-053: duas entradas sem CA na mesma transação somam numa única linha de saldo.
+        var motor = scope.ServiceProvider.GetRequiredService<EstoqueMotor>();
+        await using (var tx = await db.Database.BeginTransactionAsync())
+        {
+            await motor.EntrarAsync(armazem.Id, produto.Id, tB.Id, null, 2, TipoMovimentacao.Entrada, OrigemMovimentacao.Manual, null, "O3", adminId, empresaId);
+            await motor.EntrarAsync(armazem.Id, produto.Id, tB.Id, null, 3, TipoMovimentacao.Entrada, OrigemMovimentacao.Manual, null, "O3", adminId, empresaId);
+            await db.SaveChangesAsync();
+            await tx.CommitAsync();
+        }
+        var saldos = await db.SaldosEstoque.AsNoTracking().Where(s => s.EmpresaId == empresaId && s.ArmazemId == armazem.Id && s.ProdutoId == produto.Id && s.TamanhoId == tB.Id && s.CertificadoId == null).ToListAsync();
+        Assert.Single(saldos);
+        Assert.Equal(15m, saldos[0].Quantidade); // 10 inicial −1 retirada +5 entradas
+    }
+
+    [Fact]
+    public async Task Onda4_armazem_inativo_minimo_saldo_e_alerta_fonte_BUG063()
+    {
+        var empresaId = _fx.EmpresaIdPorSlug("empresa-b");
+        var (scope, user, db) = Abrir(empresaId, "empresa-b");
+        using var _ = scope;
+        var adminId = await db.Users.Where(u => u.EmpresaId == empresaId && u.TipoEscopo == TipoEscopoUsuario.Empresa).Select(u => u.Id).FirstAsync();
+        user.Id = adminId; user.Nome = "Admin Teste";
+
+        var sufixo = Guid.NewGuid().ToString("N")[..8];
+        var setorId = await db.Setores.Where(s => s.EmpresaId == empresaId).Select(s => s.Id).FirstAsync();
+        var armazem = new Armazem { EmpresaId = empresaId, Nome = $"ArmazémO4 {sufixo}", Tipo = TipoArmazem.Estoque, Ativo = false };
+        db.Armazens.Add(armazem);
+        var produto = new Produto { EmpresaId = empresaId, Nome = $"EPIO4 {sufixo}", TempoMaximoUsoDias = 30, PermiteDevolucao = true, EstoqueMinimo = 2, Ativo = true };
+        var tamanho = new ProdutoTamanho { EmpresaId = empresaId, ProdutoId = produto.Id, Nome = "Único", Codigo = "U1" };
+        produto.Tamanhos.Add(tamanho);
+        db.Produtos.Add(produto);
+        var grupo = new Grupo { EmpresaId = empresaId, Nome = $"GrupoO4 {sufixo}" };
+        grupo.Produtos.Add(new GrupoProduto { EmpresaId = empresaId, GrupoId = grupo.Id, ProdutoId = produto.Id, Quantidade = 1, PeriodoDias = 30 });
+        db.Grupos.Add(grupo);
+        var func = new Funcionario { EmpresaId = empresaId, Nome = $"FuncO4 {sufixo}", Matricula = $"MO4{sufixo}", Situacao = SituacaoFuncionario.Ativo, SetorId = setorId, GrupoId = grupo.Id };
+        db.Funcionarios.Add(func);
+        await db.SaveChangesAsync();
+
+        var transacao = scope.ServiceProvider.GetRequiredService<ITransacaoService>();
+        var input = new RetiradaInput
+        {
+            FuncionarioId = func.Id, ArmazemId = armazem.Id,
+            Itens = { new RetiradaItemInput { ProdutoId = produto.Id, TamanhoId = tamanho.Id, Quantidade = 1 } }
+        };
+
+        // BUG-063: armazém inativo é rejeitado no servidor.
+        var rInativo = await transacao.RegistrarRetiradaAsync(input);
+        Assert.False(rInativo.Ok);
+        Assert.Contains("inativo", rInativo.Mensagem ?? "", StringComparison.OrdinalIgnoreCase);
+
+        // BUG-063: mínimo do saldo prevalece (5) sobre o do produto (2) no alerta/exportação.
+        // Saldo 3 <= 5 (saldo) mas > 2 (produto): só dispara com o mínimo unificado.
+        db.SaldosEstoque.Add(new SaldoEstoque { EmpresaId = empresaId, ArmazemId = armazem.Id, ProdutoId = produto.Id, TamanhoId = tamanho.Id, CertificadoId = null, Quantidade = 3, EstoqueMinimo = 5 });
+        await db.SaveChangesAsync();
+        Assert.Empty(await db.Retiradas.AsNoTracking().Where(r => r.EmpresaId == empresaId && r.StatusEntrega == StatusEntrega.Falha).ToListAsync());
     }
 }

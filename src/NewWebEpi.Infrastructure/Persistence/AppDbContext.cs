@@ -352,7 +352,9 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
         });
         b.Entity<Devolucao>(e =>
         {
+            e.Property(x => x.RowVersion).IsRowVersion();
             e.HasIndex(x => new { x.EmpresaId, x.DataHora }).HasDatabaseName("IX_Devolucoes_Empresa_Data");
+            e.HasIndex(x => new { x.EmpresaId, x.ChaveIdempotencia }).IsUnique().HasFilter("[ChaveIdempotencia] IS NOT NULL").HasDatabaseName("UX_Devolucoes_Idempotencia");
             e.HasMany(x => x.Itens).WithOne().HasForeignKey(x => x.DevolucaoId).OnDelete(DeleteBehavior.ClientNoAction);
             e.HasOne(x => x.Funcionario).WithMany().HasForeignKey(x => x.FuncionarioId).OnDelete(DeleteBehavior.NoAction);
             e.HasOne(x => x.Armazem).WithMany().HasForeignKey(x => x.ArmazemId).OnDelete(DeleteBehavior.NoAction);
@@ -366,7 +368,9 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
         });
         b.Entity<Troca>(e =>
         {
+            e.Property(x => x.RowVersion).IsRowVersion();
             e.HasIndex(x => new { x.EmpresaId, x.DataHora }).HasDatabaseName("IX_Trocas_Empresa_Data");
+            e.HasIndex(x => new { x.EmpresaId, x.ChaveIdempotencia }).IsUnique().HasFilter("[ChaveIdempotencia] IS NOT NULL").HasDatabaseName("UX_Trocas_Idempotencia");
             e.HasMany(x => x.Itens).WithOne().HasForeignKey(x => x.TrocaId).OnDelete(DeleteBehavior.ClientNoAction);
             e.HasOne(x => x.Funcionario).WithMany().HasForeignKey(x => x.FuncionarioId).OnDelete(DeleteBehavior.NoAction);
             e.HasOne(x => x.Armazem).WithMany().HasForeignKey(x => x.ArmazemId).OnDelete(DeleteBehavior.NoAction);

@@ -9,6 +9,9 @@
 }
 
 https:// {
+	# BUG-085: /internal/* é só da rede Docker (ask de TLS) — público recebe 404.
+	@internal path /internal/*
+	respond @internal "Não encontrado" 404
 	encode zstd gzip
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"

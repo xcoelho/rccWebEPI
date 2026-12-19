@@ -60,6 +60,7 @@ else if (Model.Funcionario != null)
     {
         <form method="post" action="/trocas/registrar" style="display:grid;gap:16px">
             @Html.AntiForgeryToken()
+            <input type="hidden" name="idempotencyKey" value="@Guid.NewGuid()" />
             <input type="hidden" name="funcionarioId" value="@Model.FuncionarioId" />
             <div class="card">
                 <div class="card-head">
@@ -91,14 +92,14 @@ else if (Model.Funcionario != null)
                                             <label class="flex" style="align-items:flex-start">
                                                 <input type="checkbox" name="sel" value="@i" checked="@item.PermiteDevolucao" disabled="@(!item.PermiteDevolucao)" style="margin-top:3px" />
                                                 <span>
-                                                    <span class="cell-main">@item.Item.Produto?.Nome</span>
-                                                    <span class="cell-sub">Tamanho: @item.Item.Tamanho?.Nome (@item.Item.Tamanho?.Codigo) · Retirada em @Fmt.Data(item.Retirada.DataEntrega)</span>
+                                                    <span class="cell-main">@item.ProdutoNome</span>
+                                                    <span class="cell-sub">Tamanho: @item.TamanhoNome (@item.TamanhoCodigo)@(item.CaNumero != null ? $" · CA {item.CaNumero}" : "") · Entregue em @Fmt.Data(item.UltimaEntrega)</span>
                                                     @if (!item.PermiteDevolucao) { <span class="badge amber">Produto não permite troca</span> }
                                                 </span>
                                             </label>
-                                            <input type="hidden" name="devProduto_@i" value="@item.Item.ProdutoId" />
-                                            <input type="hidden" name="devTamanho_@i" value="@item.Item.TamanhoId" />
-                                            <input type="hidden" name="devCertificado_@i" value="@item.Item.CertificadoId" />
+                                            <input type="hidden" name="devProduto_@i" value="@item.ProdutoId" />
+                                            <input type="hidden" name="devTamanho_@i" value="@item.TamanhoId" />
+                                            <input type="hidden" name="devCertificado_@i" value="@item.CertificadoId" />
                                         </td>
                                         <td class="right"><strong>@Fmt.Qtd(item.Disponivel)</strong></td>
                                         <td style="width:120px">

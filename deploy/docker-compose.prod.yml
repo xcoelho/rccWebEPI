@@ -8,7 +8,8 @@ name: newwebepi-prod
 x-web-env: &web-env
   ASPNETCORE_ENVIRONMENT: Production
   ASPNETCORE_URLS: http://+:8080
-  ConnectionStrings__Default: "Server=mssql,1433;Database=${DB_NAME:-NewWebEpi};User Id=sa;Password=${MSSQL_SA_PASSWORD:?defina MSSQL_SA_PASSWORD no .env};TrustServerCertificate=True;Encrypt=False;MultipleActiveResultSets=True"
+  # BUG-054: runtime/migrate usam logins dedicados (criar-login-aplicacao.sh); `sa` só manutenção/backup.
+  ConnectionStrings__Default: "Server=mssql,1433;Database=${DB_NAME:-NewWebEpi};User Id=webepi_app;Password=${WEBEPI_APP_PASSWORD:?defina WEBEPI_APP_PASSWORD (login dedicado)};TrustServerCertificate=True;Encrypt=False;MultipleActiveResultSets=True"
   Tenant__BaseDomain: ${BASE_DOMAIN:?defina BASE_DOMAIN no .env}
   Storage__Root: /var/lib/webepi/storage
   DataProtection__KeysPath: /var/lib/webepi/keys
@@ -48,14 +49,10 @@ services:
     restart: unless-stopped
 
   face-engine:
-    image: ${FACE_ENGINE_IMAGE:-ghcr.io/newwebepi/newwebepi-face-engine:latest}
-    build:
-      context: ./face-engine
-      dockerfile: Dockerfile
+    # BUG-048: sem build: local em produção — só imagem homologada (por tag/digest via FACE_ENGINE_IMAGE).
+    image: "${FACE_ENGINE_IMAGE:?defina FACE_ENGINE_IMAGE com o motor facial homologado}"
     environment:
       FACE_ENGINE_API_KEY: ${FACE_ENGINE_API_KEY:?defina FACE_ENGINE_API_KEY no .env}
-      FACE_ENGINE_NAME: ${FACE_ENGINE_NAME:?defina FACE_ENGINE_NAME no .env}
-      FACE_ENGINE_MODEL_VERSION: ${FACE_ENGINE_MODEL_VERSION:?defina FACE_ENGINE_MODEL_VERSION no .env}
     expose:
       - "8000"
     mem_limit: 1024m
@@ -81,7 +78,9 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile
     command: ["dotnet", "NewWebEpi.Web.dll", "--migrate"]
-    environment: *web-env
+    environment:
+      <<: *web-env
+      ConnectionStrings__Default: "Server=mssql,1433;Database=${DB_NAME:-NewWebEpi};User Id=webepi_migracao;Password=${WEBEPI_MIGRACAO_PASSWORD:?defina WEBEPI_MIGRACAO_PASSWORD (login dedicado)};TrustServerCertificate=True;Encrypt=False;MultipleActiveResultSets=True"
     volumes:
       - storage-data:/var/lib/webepi/storage
       - keys-data:/var/lib/webepi/keys

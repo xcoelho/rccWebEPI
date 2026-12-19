@@ -1,0 +1,138 @@
+Analisei o código por leitura estática (src, deploy, scripts, CI e JS). Não há SDK .NET aqui, então nada foi compilado nem executado. Descontei o que o bugs.md já marca como resolvido. Itens com "(confirmar)" dependem de checagem em ambiente.
+
+Alta
+
+1. O stub do face-engine chega à produção pelo caminho normal.
+
+O main.py aprova qualquer rosto (score 96, vivacidade true).
+O guarda de "placeholder" só olha o nome vindo de FACE_ENGINE_NAME, e o compose prod exige essa variável. Qualquer nome diferente de "placeholder" passa.
+O deploy-vps.sh faz up -d --build face-engine, e o CI publica esse stub como newwebepi-face-engine:latest, o mesmo nome que o compose prod puxa.
+Correção: fixar engine="placeholder" no código do stub (não em env) e não publicar o stub como latest.
+
+
+2. Uma entrada inválida derruba o reconhecimento facial de todas as empresas por 30 s.
+
+O /v1/verify devolve 503 para frame inválido, e o HttpFaceBiometriaService conta 5xx como falha de transporte.
+O circuit breaker é singleton, então vale para todos os tenants.
+Cinco POSTs em /entrega/{id}/facial com 3 strings qualquer abrem o circuito. O controller só confere Frames.Count == 3.
+Correção: o engine deve devolver 422 para erro de entrada, e o controller deve validar base64 e tamanho (hoje só o cadastro limita 4 MB).
+
+
+3. Item recebido por troca nunca vira "retirado".
+
+RegistrarTrocaAsync baixa o estoque do item novo, mas não cria RetiradaItem.
+ElegiveisAsync, QuantidadeRetiradaDisponivelAsync e RecalcularTempoUsoAsync só olham retiradas.
+Efeitos: o item novo não pode ser devolvido nem trocado de novo (R07 dá 0), o relógio de vencimento dele nunca começa, e o item devolvido continua "em uso" e gera alerta de vencido.
+O único teste de troca cobre rejeição de funcionário inativo. Vale confirmar a regra de negócio e então incluir TrocaItem.ProdutoNovo na posse.
+
+
+4. SSRF em webhooks.
+
+CriarWebhook valida só o esquema http/https, e WebhookService faz POST para qualquer destino, seguindo redirects.
+Dá para apontar para mssql:1433, face-engine:8000, web:8080/internal/caddy/ask ou 169.254.169.254.
+O ex.Message (400 caracteres) fica em RespostaHttp, o que permite varredura de portas internas.
+Correção: bloquear IP privado, loopback e link-local, resolvendo o DNS na hora da entrega, e desligar AllowAutoRedirect.
+
+
+5. /internal/caddy/ask está público.
+
+O Caddyfile.prod faz reverse_proxy de tudo, e o middleware de tenant ignora esse caminho.
+Qualquer pessoa descobre quais slugs de empresa existem (200 ou 403).
+Correção: bloquear /internal/* no site público com respond 404. O Caddy chama o ask direto em web:8080, então não é afetado.
+
+
+6. Exportação aplica o filtro de período depois do Take.
+
+Em ExportacaoDadosService, Devoluções, Trocas, Treinamentos, Auditoria (10k), Logs operacionais e Retiradas (50k) fazem .Take(N).ToListAsync() e só depois NoPeriodo(...) em memória.
+Se houver mais de N linhas mais novas que o período pedido, o arquivo sai vazio ou incompleto, sem aviso.
+A auditoria é a mais afetada, porque cresce a cada login e a cada salvamento.
+Correção: filtrar na query com InicioDiaUtc, como as telas já fazem.
+
+
+7. Chaves do Data Protection ficam em texto puro e vão no mesmo backup dos templates biométricos.
+
+PersistKeysToFileSystem não usa ProtectKeysWith*.
+O backup junta storage e keys num tar sem criptografia, e o .bak não usa ENCRYPTION. O offsite com rclone crypt é opcional.
+Quem pega o backup decifra os templates (dado sensível pela LGPD) e os segredos de webhook.
+
+
+8. Produção ainda conecta como sa, e o RLS tem uma brecha de projeto.
+
+O compose prod usa sa na web e no migrate. O criar-login-aplicacao.sh existe, mas nenhum passo o chama.
+Com sa, qualquer falha pode dar DROP SECURITY POLICY e remover os triggers de imutabilidade.
+fn_TenantFilter libera todas as linhas quando SESSION_CONTEXT('EmpresaId') é NULL. Os jobs dependem disso, mas qualquer rota de tenant que rode sem DefinirEmpresa passa a ver todas as empresas.
+A ApiV1Controller consulta retiradas, estoque, devoluções e trocas sem EmpresaId ==, só com RLS.
+
+
+9. Redefinição de senha reativa conta desativada. RedefinirSenha faz user.Ativo = true (copiado do convite). Um token emitido antes da desativação, válido por 2 h, reativa o usuário
+
+
+Média
+
+10. A janela de 60 s da verificação facial conta desde o carregamento da tela.
+
+O GET /confirmar cria a VerificacaoFacial com ExpiraEmUtc = agora + 60 s.
+Se a primeira tentativa vier depois disso, volta desafio_expirado e consome uma das 5 tentativas.
+A aprovação também precisa ser confirmada dentro desse prazo original.
+Além disso, o GET grava uma linha a cada F5. O prazo deveria contar a partir de ConcluidaEmUtc, e o desafio deveria ser criado por POST.
+
+
+11. Tentativas são contadas por sessão, não por funcionário.
+
+TentativasFallback e MaxTentativasFaciais valem por EntregaPendente. O operador cria sessões novas à vontade em /entrega/preparar e continua tentando a senha do dispositivo (6–10 caracteres, PBKDF2 100k).
+Falhas de infraestrutura (erro_engine, frames_invalidos, desafio_expirado) também contam como tentativa.
+Cada senha errada de supervisor chama AccessFailedAsync, então um operador consegue bloquear a conta Identity de um supervisor.
+
+
+12. Detalhes de retirada, devolução e troca ignoram o setor. Detalhes busca por Id e EmpresaId, sem SetorPermitido(...). Isso contradiz o BUG-020.
+
+
+13. Auditoria duplicada. O interceptor já grava "Criar" para Retirada, Devolução e Troca, e os controllers chamam Audit.RegistrarAsync("Criar", ...) de novo.
+
+
+14. Deadlock possível no estoque. As retiradas e trocas pegam sp_getapplock por item na ordem do formulário (Transferir ordena). O erro 1205 não é tratado e vira 500.
+
+
+15. O job diário falha sem registro e contamina o DbContext.
+
+ManutencaoJobs.ExecutarDiario tem catch { } sem log e sem ChangeTracker.Clear(). Uma falha de SaveChanges derruba as empresas seguintes em cascata.
+RecalcularTempoUsoAsync faz ExecuteDelete seguido de SaveChanges sem transação.
+DispararPosRetiradaAsync também engole exceções sem log.
+
+
+16. Cada retirada dispara o alerta de estoque baixo dentro do request. DispararAsync carrega todos os saldos da empresa e envia SMTP de forma síncrona. Não há deduplicação, então cada retirada reenvia enquanto o estoque estiver baixo. Isso deveria ir para um job do Hangfire.
+
+
+17. Vídeos são lidos inteiros na memória. Video() usa LerAsync (até 110 MB) a cada requisição Range, ou seja, a cada seek. Use AbrirLeituraAsync com enableRangeProcessing.
+
+
+18. CNPJ alfanumérico. SomenteDigitos e CnpjValido aceitam só dígitos. Pelo que sei, o CNPJ alfanumérico vale desde jul/2026, então empresas novas seriam rejeitadas.
+
+
+19. Scripts de operação.
+
+
+Backup: grava em /var/opt/mssql/backup, que pode não existir na imagem (confirmar). Com set -e, o primeiro deploy abortaria. O tar mistura storage e keys na mesma raiz e esconde erro com 2>/dev/null.
+hardening-vps.sh: desliga login SSH por senha sem checar se há chave autorizada.
+
+
+Baixa e inconsistências
+
+NumberStyles.Any com InvariantCulture faz "1,5" virar 15. RetiradaFormHelper troca quantidade inválida por 1; a devolução usa 0.
+O código de pareamento tem 32 bits, o rate limit é só por IP, e o campo não remove "-" nem espaço.
+Guid.NewGuid().ToString("N")[..16] inclui o nibble de versão fixo, então a ficha tem 60 bits, não os 64 citados no BUG-045.
+"Item duplicado" usa o código R06, que no plano é estoque. O R09 do plano ainda diz "últimos 6 meses", depois do BUG-034.
+Hangfire:ServerEnabled=false deixa IJobScheduler sem IBackgroundJobClient, e os controllers quebram na injeção.
+O login troca a mensagem quando a conta está bloqueada, o que revela a existência dela. Desativar2FA não pede reautenticação. TrocarSenha usa .Result num método síncrono.
+As exportações truncam em 10k/50k sem avisar. O CSP mantém script-src 'unsafe-inline'.
+GHCR_OWNER:-seu-usuario é placeholder, e o compose usa ghcr.io/newwebepi enquanto o CI usa repository_owner. O rollback só troca a imagem; as migrations não voltam.
+Duas linhas iguais numa devolução sem saldo prévio criam dois SaldoEstoque e estouram o índice único (500).
+
+
+O que está correto
+
+O RLS cobre as 53 tabelas com EmpresaId.
+O CSRF é global e o returnUrl é validado com IsLocalUrl.
+O storage protege contra path traversal.
+O lockout de supervisor e os rate limits estão aplicados.
+O seed de produção só cria o AdminRC.

@@ -105,7 +105,9 @@ public sealed class LocalFileStorageService : IFileStorageService
     {
         if (string.IsNullOrWhiteSpace(chave) || chave.Contains("..") || Path.IsPathRooted(chave)) throw new InvalidOperationException("Chave de storage inválida.");
         var caminho = Path.GetFullPath(Path.Combine(_root, chave.Replace('/', Path.DirectorySeparatorChar)));
-        if (!caminho.StartsWith(_root, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Chave de storage inválida.");
+        // BUG-062: exige separador final (prefixo de diretório irmão não passa).
+        var raiz = _root.EndsWith(Path.DirectorySeparatorChar) ? _root : _root + Path.DirectorySeparatorChar;
+        if (!caminho.StartsWith(raiz, StringComparison.OrdinalIgnoreCase) && !string.Equals(caminho, _root, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Chave de storage inválida.");
         return caminho;
     }
 }

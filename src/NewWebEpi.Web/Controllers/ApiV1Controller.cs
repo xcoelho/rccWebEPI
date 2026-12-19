@@ -57,22 +57,25 @@ public class ApiV1Controller : Controller
         return null;
     }
 
+    // BUG-075: teto em page (evita overflow de (p-1)*ps → 500); offset calculado em long nos endpoints.
     private (int Page, int PageSize) Paginacao(int page, int pageSize)
     {
-        page = Math.Max(1, page);
+        page = Math.Clamp(page, 1, 10000);
         pageSize = Math.Clamp(pageSize <= 0 ? 50 : pageSize, 1, 100);
         return (page, pageSize);
     }
+
+    private static int SkipDe(int page, int pageSize) => (int)Math.Min(int.MaxValue, (long)(page - 1) * pageSize);
 
     [HttpGet("funcionarios")]
     public async Task<IActionResult> Funcionarios(int page = 1, int pageSize = 50, string? q = null)
     {
         if (await AutenticarAsync() is { } erro) return erro;
         var (p, ps) = Paginacao(page, pageSize);
-        var query = _db.Funcionarios.AsNoTracking().Include(f => f.Setor).Include(f => f.Funcao).Include(f => f.Grupo).AsQueryable();
+        var query = _db.Funcionarios.AsNoTracking().Include(f => f.Setor).Include(f => f.Funcao).Include(f => f.Grupo).Where(f => f.EmpresaId == _tenant.EmpresaId!.Value).AsQueryable();
         if (!string.IsNullOrWhiteSpace(q)) query = query.Where(f => f.Nome.Contains(q) || f.Matricula.Contains(q));
         var total = await query.CountAsync();
-        var itens = await query.OrderBy(f => f.Nome).Skip((p - 1) * ps).Take(ps).Select(f => new
+        var itens = await query.OrderBy(f => f.Nome).Skip(SkipDe(p, ps)).Take(ps).Select(f => new
         {
             id = f.Id, nome = f.Nome, matricula = f.Matricula, email = f.Email, situacao = f.Situacao.ToString(),
             setor = f.Setor != null ? f.Setor.Nome : null, funcao = f.Funcao != null ? f.Funcao.Nome : null,
@@ -86,10 +89,10 @@ public class ApiV1Controller : Controller
     {
         if (await AutenticarAsync() is { } erro) return erro;
         var (p, ps) = Paginacao(page, pageSize);
-        var query = _db.Produtos.AsNoTracking().Include(x => x.Tamanhos).Include(x => x.Certificados).AsQueryable();
+        var query = _db.Produtos.AsNoTracking().Include(x => x.Tamanhos).Include(x => x.Certificados).Where(x => x.EmpresaId == _tenant.EmpresaId!.Value).AsQueryable();
         if (!string.IsNullOrWhiteSpace(q)) query = query.Where(x => x.Nome.Contains(q));
         var total = await query.CountAsync();
-        var itens = await query.OrderBy(x => x.Nome).Skip((p - 1) * ps).Take(ps).Select(x => new
+        var itens = await query.OrderBy(x => x.Nome).Skip(SkipDe(p, ps)).Take(ps).Select(x => new
         {
             id = x.Id, nome = x.Nome, tempoMaximoUsoDias = x.TempoMaximoUsoDias, permiteDevolucao = x.PermiteDevolucao,
             estoqueMinimo = x.EstoqueMinimo, ativo = x.Ativo,
@@ -104,11 +107,11 @@ public class ApiV1Controller : Controller
     {
         if (await AutenticarAsync() is { } erro) return erro;
         var (p, ps) = Paginacao(page, pageSize);
-        var query = _db.SaldosEstoque.AsNoTracking().Include(s => s.Armazem).Include(s => s.Produto).Include(s => s.Tamanho).AsQueryable();
+        var query = _db.SaldosEstoque.AsNoTracking().Include(s => s.Armazem).Include(s => s.Produto).Include(s => s.Tamanho).Where(s => s.EmpresaId == _tenant.EmpresaId!.Value).AsQueryable();
         if (armazemId.HasValue) query = query.Where(s => s.ArmazemId == armazemId);
         if (produtoId.HasValue) query = query.Where(s => s.ProdutoId == produtoId);
         var total = await query.CountAsync();
-        var itens = await query.OrderBy(s => s.Produto!.Nome).ThenBy(s => s.Tamanho!.Nome).Skip((p - 1) * ps).Take(ps).Select(s => new
+        var itens = await query.OrderBy(s => s.Produto!.Nome).ThenBy(s => s.Tamanho!.Nome).Skip(SkipDe(p, ps)).Take(ps).Select(s => new
         {
             id = s.Id, armazemId = s.ArmazemId, armazem = s.Armazem!.Nome, produtoId = s.ProdutoId, produto = s.Produto!.Nome,
             tamanhoId = s.TamanhoId, tamanho = s.Tamanho!.Nome, certificadoId = s.CertificadoId, quantidade = s.Quantidade
@@ -121,11 +124,11 @@ public class ApiV1Controller : Controller
     {
         if (await AutenticarAsync() is { } erro) return erro;
         var (p, ps) = Paginacao(page, pageSize);
-        var query = _db.Retiradas.AsNoTracking().Include(r => r.Funcionario).Include(r => r.Armazem).Include(r => r.Itens).ThenInclude(i => i.Produto).Include(r => r.Itens).ThenInclude(i => i.Tamanho).AsQueryable();
+        var query = _db.Retiradas.AsNoTracking().Include(r => r.Funcionario).Include(r => r.Armazem).Include(r => r.Itens).ThenInclude(i => i.Produto).Include(r => r.Itens).ThenInclude(i => i.Tamanho).Where(r => r.EmpresaId == _tenant.EmpresaId!.Value).AsQueryable();
         if (inicio.HasValue) query = query.Where(r => r.DataEntrega >= inicio);
         if (fim.HasValue) query = query.Where(r => r.DataEntrega <= fim);
         var total = await query.CountAsync();
-        var itens = await query.OrderByDescending(r => r.DataEntrega).Skip((p - 1) * ps).Take(ps).Select(r => new
+        var itens = await query.OrderByDescending(r => r.DataEntrega).Skip(SkipDe(p, ps)).Take(ps).Select(r => new
         {
             id = r.Id, funcionario = r.Funcionario != null ? r.Funcionario.Nome : null, matricula = r.Funcionario != null ? r.Funcionario.Matricula : null,
             pontoEntrega = r.Armazem != null ? r.Armazem.Nome : null, status = r.Status.ToString(), tipoEntrega = r.TipoEntrega,
@@ -140,9 +143,9 @@ public class ApiV1Controller : Controller
     {
         if (await AutenticarAsync() is { } erro) return erro;
         var (p, ps) = Paginacao(page, pageSize);
-        var query = _db.Devolucoes.AsNoTracking().Include(d => d.Funcionario).Include(d => d.Armazem).Include(d => d.Itens).ThenInclude(i => i.Produto);
+        var query = _db.Devolucoes.AsNoTracking().Include(d => d.Funcionario).Include(d => d.Armazem).Include(d => d.Itens).ThenInclude(i => i.Produto).Where(d => d.EmpresaId == _tenant.EmpresaId!.Value);
         var total = await query.CountAsync();
-        var itens = await query.OrderByDescending(d => d.DataHora).Skip((p - 1) * ps).Take(ps).Select(d => new
+        var itens = await query.OrderByDescending(d => d.DataHora).Skip(SkipDe(p, ps)).Take(ps).Select(d => new
         {
             id = d.Id, funcionario = d.Funcionario != null ? d.Funcionario.Nome : null, pontoDevolucao = d.Armazem != null ? d.Armazem.Nome : null,
             dataHora = d.DataHora, status = d.Status.ToString(),
@@ -156,9 +159,9 @@ public class ApiV1Controller : Controller
     {
         if (await AutenticarAsync() is { } erro) return erro;
         var (p, ps) = Paginacao(page, pageSize);
-        var query = _db.Trocas.AsNoTracking().Include(t => t.Funcionario).Include(t => t.Armazem).Include(t => t.Itens).ThenInclude(i => i.ProdutoDevolvido).Include(t => t.Itens).ThenInclude(i => i.ProdutoNovo);
+        var query = _db.Trocas.AsNoTracking().Include(t => t.Funcionario).Include(t => t.Armazem).Include(t => t.Itens).ThenInclude(i => i.ProdutoDevolvido).Include(t => t.Itens).ThenInclude(i => i.ProdutoNovo).Where(t => t.EmpresaId == _tenant.EmpresaId!.Value);
         var total = await query.CountAsync();
-        var itens = await query.OrderByDescending(t => t.DataHora).Skip((p - 1) * ps).Take(ps).Select(t => new
+        var itens = await query.OrderByDescending(t => t.DataHora).Skip(SkipDe(p, ps)).Take(ps).Select(t => new
         {
             id = t.Id, funcionario = t.Funcionario != null ? t.Funcionario.Nome : null, pontoTroca = t.Armazem != null ? t.Armazem.Nome : null,
             dataHora = t.DataHora, status = t.Status.ToString(),
@@ -172,9 +175,9 @@ public class ApiV1Controller : Controller
     {
         if (await AutenticarAsync() is { } erro) return erro;
         var (p, ps) = Paginacao(page, pageSize);
-        var query = _db.TreinamentoRegistros.AsNoTracking().Include(r => r.Treinamento).Include(r => r.Funcionario);
+        var query = _db.TreinamentoRegistros.AsNoTracking().Include(r => r.Treinamento).Include(r => r.Funcionario).Where(r => r.EmpresaId == _tenant.EmpresaId!.Value);
         var total = await query.CountAsync();
-        var itens = await query.OrderByDescending(r => r.DataHora).Skip((p - 1) * ps).Take(ps).Select(r => new
+        var itens = await query.OrderByDescending(r => r.DataHora).Skip(SkipDe(p, ps)).Take(ps).Select(r => new
         {
             id = r.Id, treinamento = r.Treinamento != null ? r.Treinamento.Nome : null, funcionario = r.Funcionario != null ? r.Funcionario.Nome : null,
             status = r.Status.ToString(), origem = r.Origem.ToString(), dataHora = r.DataHora, duracaoSegundos = r.DuracaoSegundos

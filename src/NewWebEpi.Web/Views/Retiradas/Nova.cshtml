@@ -137,7 +137,11 @@ else if (Model.Funcionario != null && Model.Itens.Count > 0)
                                     </td>
                                     <td style="min-width:210px">
                                         <label class="check-field" style="margin-bottom:6px"><input type="checkbox" name="autorizado_@pid" value="true" /> Autorizado</label>
-                                        <input class="input" name="autorizadoPor_@pid" placeholder="Autorizado por" style="margin-bottom:6px" />
+                                        <select class="input" name="supervisor_@pid" style="margin-bottom:6px">
+                                            <option value="">Supervisor (conta)…</option>
+                                            @foreach (var s in Model.Supervisores) { <option value="@s.Id">@s.Nome</option> }
+                                        </select>
+                                        <input class="input" type="password" name="supervisorSenha_@pid" placeholder="Senha do supervisor" style="margin-bottom:6px" autocomplete="off" />
                                         <input class="input" name="motivo_@pid" placeholder="Motivo (se tamanho divergente)" />
                                     </td>
                                 </tr>

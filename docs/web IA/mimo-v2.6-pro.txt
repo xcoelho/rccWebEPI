@@ -1,0 +1,42 @@
+Consegui analisar uma parte relevsegui analisar uma parte relevante do código (domínio, motor de estoque, seed, Program.cs, início de TransacaoService, controllers de transações e AppDbContext), além da documentação do próprio repositório (README.md, CHECKLIST.md, bugs.md). Antes do veredito, preciso ser transparente sobre o escopo: o GitHub retornava os arquivos truncados (~10 KB por arquivo), então não li por completo TransacaoService.cs (justamente onde estão as regras R02/R08/R09/R17/R18 e o RegistrarRetiradaConfirmadaAsync), os demais controllers, o OnModelCreating e os testes. Não executei nada — é análise estática de leitura.
+
+Achados concretos (bugs/inconsistências)
+1. EstoqueMotor.EntrarAsync (Infrastructure/Services/EstoqueService.cs) — inconsistência multi-tenant
+
+
+csharp
+var empresa = quantidade >= 0 ? (saldo.EmpresaId) : Guid.Empty;
+var empresa = quantidade >= 0 ? (saldo.EmpresaId) : Guid.Empty;
+Se quantidade for negativa (ex.: ajuste negativo), a MovimentacaoEstoque é gravada com EmpresaId = Guid.Empty. Isso contradiz o design ITenantEntity/RLS e é exatamente o padrão que causou o BUG-018 (FK para Empresas com Guid.Empty → HTTP 500). Pode quebrar a FK ou "vazar" movimentação para fora do filtro de tenant. Além disso, no branch saldo == null:
+
+
+csharp
+var empresaId = empresaIdOverride ?? saldo?.EmpresaId ?? _db.SaldosEstoque.Local.FirstOrDefault()?.EmpresaId ?? Guid.Empty;
+var empresaId = empresaIdOverride ?? saldo?.EmpresaId ?? _db.SaldosEstoque.Local.FirstOrDefault()?.EmpresaId ?? Guid.Empty;
+saldo?.EmpresaId é código morto (ali saldo é sempre nulo) e o fallback Local.FirstOrDefault() pega qualquer saldo rastreado no change tracker — pode ser de outra combinação de produto/armazém. Fragilidade que vale limpar.
+
+2. FiltrosHelper.ElegiveisAsync (TransacoesControllers.cs) — agrupamento ignora certificado (CA)
+A elegibilidade para devolução/troca é calculada por {ProdutoId, TamanhoId}, mas o modelo permite múltiplos ProdutoCertificado por produto/tamanho. Se o funcionário retirou o mesmo item com CAs diferentes, devoluções/trocas de um CA são abatidas indiscriminadamente do outro — o saldo "disponível para devolver" pode ficar errado (a maior ou a menor).
+
+3. Concorrência inconsistente entre transações (Domain/Transacoes.cs)Retirada e EntregaPendente têm RowVersion; Devolucao e Troca não têm — sendo que todas movimentam estoque. Se a intenção é controle otimista nas transações, faltou nas duas últimas.
+
+4. Pontos de menor severidade (qualidade/robustez)
+
+RetiradaItem tem Quantidade e TotalUnidades ambas defaultadas em 1 — TotalUnidades aparenta ser derivado (Quantidade × UnidadesPorEmbalagem), mas nada no domínio garante consistência entre as duas; depende 100% do serviço preencher certo.
+Program.cs: o.User.AllowedUserNameCharacters = null!; — null-forgiving em config do Identity é frágil (desativa validação de caracteres de username de forma não óbvia).
+LocalFileStorageService.Caminho: a checagem caminho.StartsWith(_root) sem separador final permite prefix match de diretórios irmãos (ex.: App_Data/storage-evil). Baixo risco no fluxo atual (chaves são geradas internas e .. é bloqueado), mas é o padrão clássico de path traversal incompleto.
+SeedService.SeedAsync define DefinirBypass(true) e nunca restaura — correto para o escopo do seed, mas qualquer reaproveitamento do serviço dentro de um request real deixaria o contexto sem filtro de tenant.
+O que está bem construído (verificado na leitura)
+Estoque: baixa com UPDATE condicional + contagem de linhas afetadas e AppLock por recurso — padrão correto contra corrida/concorrência.
+Multi-tenant: validação de EmpresaId, funcionário, setor permitido e armazém no TransacaoService, mais filtros globais via FiltroEmpresaId no AppDbContext e RLS no banco.
+Segurança: cookie HttpOnly/SameSite/Secure condicional ao ambiente, antiforgery global (AutoValidateAntiforgeryToken), rate limiting por host+IP (login/api/facial), ForwardedHeaders com KnownProxies explícito (o comentário sobre não limpar as listas está correto), storage com bloqueio de ../path absoluto, Data Protection para templates biométricos.
+Seed de produção: recusa IncluirDemo em Production e exige senha via SEED_ADMINRC_PASSWORD — sem credencial fixa em produção.
+Estado geral do projeto
+O próprio repositório mantém um rigor acima da média: bugs.md documenta BUG-001..019+ com causa raiz e reteste, o CHECKLIST.md mostra 119 testes unitários, 27 de integração, suites e2e (HTTP, biometria, PWA/câmera, Playwright), CI com SQL Server e has-pending-model-changes = No changes. O único bug aberto registrado é o BUG-014 (script abrir-sistema.cmd travando sob automação — severidade baixa, ferramenta de apoio, não afeta o sistema em si).
+
+Veredito
+Não dá para afirmar "sem nenhum bug" — e a análise acima já mostra ao menos uma inconsistência real (o EmpresaId = Guid.Empty no EstoqueMotor.EntrarAsync) que merece correção, mais dois pontos de consistência (CA na elegibilidade e RowVersion faltante). O restante que li está sólido. Para fechar a análise com segurança, o que recomendo:
+
+1.Corrigir os achados 1–3 e rodar a regressão (dotnet test + fluxos-http.mjs + regressao-varredura.mjs).
+2.Me permitir (ou você revisar) o miolo que ficou truncado: TransacaoService.cs (regras R02/R08/R09/R17/R18 e confirmação idempotente), OnModelCreating do AppDbContext e os controllers de API/biometria — são exatamente os trechos de maior risco de negócio.
+3.Adicionar teste de integração cobrindo: EntrarAsync com quantidade negativa e devolução de produto com múltiplos CAs — hoje não vejo cobertura para esses dois cenários.

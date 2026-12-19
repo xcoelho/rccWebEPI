@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using NewWebEpi.Application;
 using NewWebEpi.Domain;
@@ -23,9 +24,10 @@ public sealed class ExportacaoDadosService
     private readonly ICurrentUser _user;
     private readonly WebhookDispatcher _webhooks;
     private readonly ILogger<ExportacaoDadosService> _log;
+    private readonly IConfiguration _cfg;
 
-    public ExportacaoDadosService(AppDbContext db, IExportService export, IFileStorageService storage, IDateTimeProvider dt, FichaService fichas, ITenantContext tenant, ICurrentUser user, WebhookDispatcher webhooks, ILogger<ExportacaoDadosService> log)
-    { _db = db; _export = export; _storage = storage; _dt = dt; _fichas = fichas; _tenant = tenant; _user = user; _webhooks = webhooks; _log = log; }
+    public ExportacaoDadosService(AppDbContext db, IExportService export, IFileStorageService storage, IDateTimeProvider dt, FichaService fichas, ITenantContext tenant, ICurrentUser user, WebhookDispatcher webhooks, ILogger<ExportacaoDadosService> log, IConfiguration cfg)
+    { _db = db; _export = export; _storage = storage; _dt = dt; _fichas = fichas; _tenant = tenant; _user = user; _webhooks = webhooks; _log = log; _cfg = cfg; }
 
     private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
 
@@ -34,6 +36,26 @@ public sealed class ExportacaoDadosService
     private static bool NoPeriodo(DateOnly d, RelatorioFiltro f) => (!f.Inicio.HasValue || d >= f.Inicio.Value) && (!f.Fim.HasValue || d <= f.Fim.Value);
 
     private DateOnly DataDe(DateTimeOffset utc) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(utc, _dt.TimeZone).DateTime);
+
+    // BUG-064: período em UTC (espelha InicioDiaUtc da tela) para filtrar no SQL ANTES do Take.
+    private DateTimeOffset InicioDiaUtc(DateOnly d)
+    {
+        var local = d.ToDateTime(TimeOnly.MinValue);
+        var offset = _dt.TimeZone.GetUtcOffset(local);
+        return new DateTimeOffset(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), offset).ToUniversalTime();
+    }
+
+    private (DateTimeOffset? Desde, DateTimeOffset? AteExclusivo) PeriodoUtc(RelatorioFiltro f) =>
+        (f.Inicio.HasValue ? InicioDiaUtc(f.Inicio.Value) : null,
+         f.Fim.HasValue ? InicioDiaUtc(f.Fim.Value.AddDays(1)) : null);
+
+    private const int TetoExportacao = 50000;
+    private const int TetoLogs = 10000;
+
+    private static bool Truncou(int totalFiltrado, int teto) => totalFiltrado > teto;
+
+    // Sinal de truncamento da última query (QueryRetiradas é chamado por TabelaRetiradas na mesma operação).
+    private bool _ultimaTruncado;
 
     private IQueryable<Funcionario> QueryFuncionarios(Guid empresaId, RelatorioFiltro f)
     {
@@ -78,7 +100,8 @@ public sealed class ExportacaoDadosService
         var bytes = _export.Gerar(tabela, formato);
         var ext = _export.Extensao(formato);
         var sufixo = formato == TipoExportacao.CsvLegado ? "-legado" : "";
-        return new ArquivoExportado(bytes, _export.ContentType(formato), $"{tipo}{sufixo}-{_dt.Hoje:yyyyMMdd}.{ext.TrimStart('.')}");
+        var trunc = tabela.Truncado ? "-truncado" : "";
+        return new ArquivoExportado(bytes, _export.ContentType(formato), $"{tipo}{sufixo}{trunc}-{_dt.Hoje:yyyyMMdd}.{ext.TrimStart('.')}");
     }
 
     private async Task<ExportTable> TabelaSetores(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
@@ -159,9 +182,10 @@ public sealed class ExportacaoDadosService
             new[] { "Armazém", "Produto", "Tamanho", "Certificado", "Quantidade", "Estoque mínimo", "Situação" },
             dados.Select(s =>
             {
-                var min = s.Produto!.EstoqueMinimo ?? regras.EstoqueBaixoPadrao;
+                // BUG-063: mínimo unificado saldo > produto > padrão.
+                var min = s.EstoqueMinimo ?? s.Produto!.EstoqueMinimo ?? regras.EstoqueBaixoPadrao;
                 var sit = s.Quantidade <= 0 ? "Sem estoque" : s.Quantidade <= min ? "Estoque baixo" : "Normal";
-                return new object?[] { s.Armazem?.Nome, s.Produto?.Nome, s.Tamanho?.Nome, s.Certificado?.Numero, s.Quantidade, s.Produto?.EstoqueMinimo, sit };
+                return new object?[] { s.Armazem?.Nome, s.Produto?.Nome, s.Tamanho?.Nome, s.Certificado?.Numero, s.Quantidade, min, sit };
             }).ToList());
     }
 
@@ -170,19 +194,24 @@ public sealed class ExportacaoDadosService
         var q = _db.MovimentacoesEstoque.AsNoTracking().Where(m => m.EmpresaId == empresaId);
         if (f.ArmazemId.HasValue) q = q.Where(m => m.ArmazemId == f.ArmazemId.Value);
         if (f.ProdutoId.HasValue) q = q.Where(m => m.ProdutoId == f.ProdutoId.Value);
-        var dados = await q.OrderByDescending(m => m.CriadoEmUtc).Take(50000).ToListAsync(ct);
+        var (desdeMov, ateMov) = PeriodoUtc(f);
+        if (desdeMov.HasValue) q = q.Where(m => m.CriadoEmUtc >= desdeMov.Value);
+        if (ateMov.HasValue) q = q.Where(m => m.CriadoEmUtc < ateMov.Value);
+        var totalMov = await q.CountAsync(ct);
+        var filtradas = await q.OrderByDescending(m => m.CriadoEmUtc).Take(TetoExportacao).ToListAsync(ct);
         var armazens = await _db.Armazens.IgnoreQueryFilters().Where(a => a.EmpresaId == empresaId).ToDictionaryAsync(a => a.Id, a => a.Nome, ct);
         var produtos = await _db.Produtos.IgnoreQueryFilters().Where(p => p.EmpresaId == empresaId).ToDictionaryAsync(p => p.Id, p => p.Nome, ct);
         var tamanhos = await _db.ProdutoTamanhos.IgnoreQueryFilters().Where(t => t.EmpresaId == empresaId).ToDictionaryAsync(t => t.Id, t => t.Nome, ct);
-        var filtradas = dados.Where(m => !f.Inicio.HasValue || DataDe(m.CriadoEmUtc) >= f.Inicio.Value)
-                             .Where(m => !f.Fim.HasValue || DataDe(m.CriadoEmUtc) <= f.Fim.Value).ToList();
-        return new ExportTable(
-            new[] { "Data/Hora", "Tipo", "Armazém", "Produto", "Tamanho", "Quantidade", "Anterior", "Posterior", "Origem", "Motivo" },
-            filtradas.Select(m => new object?[]
+        return new ExportTable
+        {
+            Truncado = Truncou(totalMov, TetoExportacao),
+            Cabecalhos = new[] { "Data/Hora", "Tipo", "Armazém", "Produto", "Tamanho", "Quantidade", "Anterior", "Posterior", "Origem", "Motivo" },
+            Linhas = filtradas.Select(m => new object?[]
             {
                 DataLocal(m.CriadoEmUtc), m.Tipo.ToString(), armazens.GetValueOrDefault(m.ArmazemId), produtos.GetValueOrDefault(m.ProdutoId),
                 tamanhos.GetValueOrDefault(m.TamanhoId), m.Quantidade, m.QuantidadeAnterior, m.QuantidadePosterior, m.Origem.ToString(), m.Motivo
-            }).ToList());
+            }).ToList()
+        };
     }
 
     private async Task<ExportTable> TabelaGrupos(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
@@ -229,12 +258,18 @@ public sealed class ExportacaoDadosService
         if (!string.IsNullOrWhiteSpace(f.TipoEntrega)) q = q.Where(r => r.TipoEntrega == f.TipoEntrega);
         if (f.SetoresPermitidos is not null) { var ids = f.SetoresPermitidos; q = q.Where(r => r.Funcionario!.SetorId != null && ids.Contains(r.Funcionario.SetorId.Value)); }
         if (!string.IsNullOrWhiteSpace(f.Texto)) { var t = f.Texto.Trim(); q = q.Where(r => r.Funcionario!.Nome.Contains(t) || r.Funcionario.Matricula.Contains(t)); }
-        var dados = await q.OrderByDescending(r => r.DataEntrega).Take(50000).ToListAsync(ct);
-        return dados.Where(r => NoPeriodo(DataDe(r.DataEntrega), f)).ToList();
+        var (desdeRet, ateRet) = PeriodoUtc(f);
+        if (desdeRet.HasValue) q = q.Where(r => r.DataEntrega >= desdeRet.Value);
+        if (ateRet.HasValue) q = q.Where(r => r.DataEntrega < ateRet.Value);
+        var totalRet = await q.CountAsync(ct);
+        var dados = await q.OrderByDescending(r => r.DataEntrega).Take(TetoExportacao).ToListAsync(ct);
+        _ultimaTruncado = Truncou(totalRet, TetoExportacao);
+        return dados;
     }
 
     private async Task<ExportTable> TabelaRetiradas(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
     {
+        _ultimaTruncado = false;
         var dados = await QueryRetiradas(empresaId, f, ct);
         var ids = dados.Select(r => r.Id).ToList();
         var confirmacoes = ids.Count == 0
@@ -258,7 +293,7 @@ public sealed class ExportacaoDadosService
                         i.CaNumero ?? i.Certificado?.Numero, r.Armazem?.Nome, i.Quantidade, i.TotalUnidades, r.Status.ToString(),
                         DataLocal(r.DataEntrega), r.TipoEntrega, r.Observacao, RotuloConfirmacao(confirmacoes.GetValueOrDefault(r.Id))
                     });
-            return new ExportTable(new[] { "Funcionario", "Matricula", "Produto", "Tamanho", "Codigo", "Certificado", "Ponto de Entrega", "Quantidade", "Total de Unidades", "Status", "Data Entrega", "Tipo Entrega", "Observacao", "Confirmacao" }, linhasLegado);
+            return new ExportTable(new[] { "Funcionario", "Matricula", "Produto", "Tamanho", "Codigo", "Certificado", "Ponto de Entrega", "Quantidade", "Total de Unidades", "Status", "Data Entrega", "Tipo Entrega", "Observacao", "Confirmacao" }, linhasLegado) { Truncado = _ultimaTruncado };
         }
         var linhas = new List<object?[]>();
         foreach (var r in dados)
@@ -276,7 +311,7 @@ public sealed class ExportacaoDadosService
                     r.TipoEntrega, DataLocal(r.DataEntrega), r.Observacao, RotuloConfirmacao(confirmacoes.GetValueOrDefault(r.Id))
                 });
         }
-        return new ExportTable(new[] { "Funcionário", "Matrícula", "Produto", "Tamanho", "Certificado", "Ponto de Entrega", "Qtd", "Total de Unidades", "Status", "Tipo de Entrega", "Data/Hora", "Observação", "Confirmação" }, linhas);
+        return new ExportTable(new[] { "Funcionário", "Matrícula", "Produto", "Tamanho", "Certificado", "Ponto de Entrega", "Qtd", "Total de Unidades", "Status", "Tipo de Entrega", "Data/Hora", "Observação", "Confirmação" }, linhas) { Truncado = _ultimaTruncado };
     }
 
     private async Task<ExportTable> TabelaDevolucoes(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
@@ -294,12 +329,16 @@ public sealed class ExportacaoDadosService
             q = q.Where(d => d.Funcionario!.Nome.Contains(t) || d.Funcionario.Matricula.Contains(t));
         }
         if (f.SetoresPermitidos is not null) { var ids = f.SetoresPermitidos; q = q.Where(d => d.Funcionario!.SetorId != null && ids.Contains(d.Funcionario.SetorId.Value)); }
-        var dados = (await q.OrderByDescending(d => d.DataHora).Take(50000).ToListAsync(ct)).Where(d => NoPeriodo(DataDe(d.DataHora), f)).ToList();
+        var (desdeDev, ateDev) = PeriodoUtc(f);
+        if (desdeDev.HasValue) q = q.Where(d => d.DataHora >= desdeDev.Value);
+        if (ateDev.HasValue) q = q.Where(d => d.DataHora < ateDev.Value);
+        var totalDev = await q.CountAsync(ct);
+        var dados = await q.OrderByDescending(d => d.DataHora).Take(TetoExportacao).ToListAsync(ct);
         var linhas = new List<object?[]>();
         foreach (var d in dados)
             foreach (var i in d.Itens)
                 linhas.Add(new object?[] { d.Funcionario?.Nome, d.Funcionario?.Matricula, i.Produto?.Nome, i.Tamanho?.Nome, d.Armazem?.Nome, i.Quantidade, i.TotalUnidades, d.Status.ToString(), DataLocal(d.DataHora), d.Observacao });
-        return new ExportTable(new[] { "Funcionário", "Matrícula", "Produto", "Tamanho", "Ponto de Devolução", "Qtd", "Total de Unidades", "Status", "Data/Hora", "Observação" }, linhas);
+        return new ExportTable(new[] { "Funcionário", "Matrícula", "Produto", "Tamanho", "Ponto de Devolução", "Qtd", "Total de Unidades", "Status", "Data/Hora", "Observação" }, linhas) { Truncado = Truncou(totalDev, TetoExportacao) };
     }
 
     private async Task<ExportTable> TabelaTrocas(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
@@ -317,13 +356,17 @@ public sealed class ExportacaoDadosService
             q = q.Where(x => x.Funcionario!.Nome.Contains(t) || x.Funcionario.Matricula.Contains(t));
         }
         if (f.SetoresPermitidos is not null) { var ids = f.SetoresPermitidos; q = q.Where(t => t.Funcionario!.SetorId != null && ids.Contains(t.Funcionario.SetorId.Value)); }
-        var dados = (await q.OrderByDescending(t => t.DataHora).Take(50000).ToListAsync(ct)).Where(t => NoPeriodo(DataDe(t.DataHora), f)).ToList();
+        var (desdeTro, ateTro) = PeriodoUtc(f);
+        if (desdeTro.HasValue) q = q.Where(t => t.DataHora >= desdeTro.Value);
+        if (ateTro.HasValue) q = q.Where(t => t.DataHora < ateTro.Value);
+        var totalTro = await q.CountAsync(ct);
+        var dados = await q.OrderByDescending(t => t.DataHora).Take(TetoExportacao).ToListAsync(ct);
         var tamanhos = await _db.ProdutoTamanhos.IgnoreQueryFilters().Where(x => x.EmpresaId == empresaId).ToDictionaryAsync(t => t.Id, t => t.Nome, ct);
         var linhas = new List<object?[]>();
         foreach (var t in dados)
             foreach (var i in t.Itens)
                 linhas.Add(new object?[] { t.Funcionario?.Nome, t.Funcionario?.Matricula, i.ProdutoDevolvido?.Nome, tamanhos.GetValueOrDefault(i.TamanhoDevolvidoId), i.ProdutoNovo?.Nome, tamanhos.GetValueOrDefault(i.TamanhoNovoId), i.Quantidade, i.TotalUnidades, t.Armazem?.Nome, t.Status.ToString(), DataLocal(t.DataHora), t.Observacao });
-        return new ExportTable(new[] { "Funcionário", "Matrícula", "Produto Devolvido", "Tamanho Devolvido", "Novo Produto", "Tamanho Novo", "Qtd", "Total de Unidades", "Ponto de Troca", "Status", "Data/Hora", "Observação" }, linhas);
+        return new ExportTable(new[] { "Funcionário", "Matrícula", "Produto Devolvido", "Tamanho Devolvido", "Novo Produto", "Tamanho Novo", "Qtd", "Total de Unidades", "Ponto de Troca", "Status", "Data/Hora", "Observação" }, linhas) { Truncado = Truncou(totalTro, TetoExportacao) };
     }
 
     private async Task<ExportTable> TabelaTreinamentos(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
@@ -340,9 +383,14 @@ public sealed class ExportacaoDadosService
             q = q.Where(r => r.Funcionario!.Nome.Contains(t) || r.Funcionario.Matricula.Contains(t));
         }
         if (f.SetoresPermitidos is not null) { var ids = f.SetoresPermitidos; q = q.Where(r => r.Funcionario!.SetorId != null && ids.Contains(r.Funcionario.SetorId.Value)); }
-        var dados = (await q.OrderByDescending(r => r.DataHora).Take(50000).ToListAsync(ct)).Where(r => NoPeriodo(DataDe(r.DataHora), f)).ToList();
+        var (desdeTrn, ateTrn) = PeriodoUtc(f);
+        if (desdeTrn.HasValue) q = q.Where(r => r.DataHora >= desdeTrn.Value);
+        if (ateTrn.HasValue) q = q.Where(r => r.DataHora < ateTrn.Value);
+        var totalTrn = await q.CountAsync(ct);
+        var dados = await q.OrderByDescending(r => r.DataHora).Take(TetoExportacao).ToListAsync(ct);
         return new ExportTable(new[] { "Treinamento", "Funcionário", "Matrícula", "Status", "Origem", "Data/Hora", "Duração (s)" },
-            dados.Select(r => new object?[] { r.Treinamento?.Nome, r.Funcionario?.Nome, r.Funcionario?.Matricula, r.Status.ToString(), r.Origem.ToString(), DataLocal(r.DataHora), r.DuracaoSegundos }).ToList());
+            dados.Select(r => new object?[] { r.Treinamento?.Nome, r.Funcionario?.Nome, r.Funcionario?.Matricula, r.Status.ToString(), r.Origem.ToString(), DataLocal(r.DataHora), r.DuracaoSegundos }).ToList())
+            { Truncado = Truncou(totalTrn, TetoExportacao) };
     }
 
     private async Task<ExportTable> TabelaTempoUso(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
@@ -380,9 +428,14 @@ public sealed class ExportacaoDadosService
             var t = f.Texto.Trim();
             q = q.Where(a => a.Entidade.Contains(t) || (a.Descricao != null && a.Descricao.Contains(t)) || (a.UsuarioNome != null && a.UsuarioNome.Contains(t)) || (a.UsuarioEmail != null && a.UsuarioEmail.Contains(t)));
         }
-        var dados = (await q.OrderByDescending(a => a.CriadoEmUtc).Take(10000).ToListAsync(ct)).Where(a => NoPeriodo(DataDe(a.CriadoEmUtc), f)).ToList();
+        var (desdeAud, ateAud) = PeriodoUtc(f);
+        if (desdeAud.HasValue) q = q.Where(a => a.CriadoEmUtc >= desdeAud.Value);
+        if (ateAud.HasValue) q = q.Where(a => a.CriadoEmUtc < ateAud.Value);
+        var totalAud = await q.CountAsync(ct);
+        var dados = await q.OrderByDescending(a => a.CriadoEmUtc).Take(TetoLogs).ToListAsync(ct);
         return new ExportTable(new[] { "Data/Hora", "Ação", "Entidade", "EntidadeId", "Usuário", "E-mail", "Origem", "Descrição", "IP" },
-            dados.Select(a => new object?[] { DataLocal(a.CriadoEmUtc), a.Acao, a.Entidade, a.EntidadeId, a.UsuarioNome, a.UsuarioEmail, a.Origem, a.Descricao, a.Ip }).ToList());
+            dados.Select(a => new object?[] { DataLocal(a.CriadoEmUtc), a.Acao, a.Entidade, a.EntidadeId, a.UsuarioNome, a.UsuarioEmail, a.Origem, a.Descricao, a.Ip }).ToList())
+            { Truncado = Truncou(totalAud, TetoLogs) };
     }
 
     private async Task<ExportTable> TabelaLogsOperacionais(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
@@ -392,13 +445,20 @@ public sealed class ExportacaoDadosService
         if (f.MaquinaId.HasValue) q = q.Where(l => l.MaquinaId == f.MaquinaId.Value);
         if (!string.IsNullOrWhiteSpace(f.Categoria)) q = q.Where(l => l.Categoria == f.Categoria);
         if (!string.IsNullOrWhiteSpace(f.Acao)) q = q.Where(l => l.Acao == f.Acao);
-        var dados = (await q.OrderByDescending(l => l.CriadoEmUtc).Take(10000).ToListAsync(ct)).Where(l => NoPeriodo(DataDe(l.CriadoEmUtc), f)).ToList();
+        var (desdeLog, ateLog) = PeriodoUtc(f);
+        if (desdeLog.HasValue) q = q.Where(l => l.CriadoEmUtc >= desdeLog.Value);
+        if (ateLog.HasValue) q = q.Where(l => l.CriadoEmUtc < ateLog.Value);
+        var totalLog = await q.CountAsync(ct);
+        var dados = await q.OrderByDescending(l => l.CriadoEmUtc).Take(TetoLogs).ToListAsync(ct);
         return new ExportTable(new[] { "Data/Hora", "Categoria", "Ação", "Título", "Descrição", "Origem" },
-            dados.Select(l => new object?[] { DataLocal(l.CriadoEmUtc), l.Categoria, l.Acao, l.Titulo, l.Descricao, l.Origem.ToString() }).ToList());
+            dados.Select(l => new object?[] { DataLocal(l.CriadoEmUtc), l.Categoria, l.Acao, l.Titulo, l.Descricao, l.Origem.ToString() }).ToList())
+            { Truncado = Truncou(totalLog, TetoLogs) };
     }
 
     public async Task ExecutarExportacaoJobAsync(Guid exportacaoId, CancellationToken ct = default)
     {
+        // Job roda sem tenant: sem bypass, a RLS fail-closed (Onda 2) bloqueia SELECT/UPDATE.
+        _tenant.DefinirBypass(true);
         var exp = await _db.Exportacoes.FirstOrDefaultAsync(e => e.Id == exportacaoId, ct);
         if (exp == null) return;
         exp.Status = StatusExportacao.Processando;
@@ -430,6 +490,18 @@ public sealed class ExportacaoDadosService
         await _db.SaveChangesAsync(ct);
     }
 
+    private async Task<string> UrlBaseFichasAsync(Guid empresaId, CancellationToken ct)
+    {
+        var configurada = (_cfg["App:BaseUrl"] ?? "").Trim();
+        if (!string.IsNullOrWhiteSpace(configurada)) return configurada.TrimEnd('/');
+        var dominioBase = (_cfg["Tenant:BaseDomain"] ?? "").Trim().Trim('.');
+        if (string.IsNullOrWhiteSpace(dominioBase)) return "";
+        var slug = await _db.Empresas.AsNoTracking().Where(e => e.Id == empresaId).Select(e => e.Slug).FirstOrDefaultAsync(ct);
+        if (string.IsNullOrWhiteSpace(slug)) return "";
+        var esquema = string.Equals(dominioBase, "localhost", StringComparison.OrdinalIgnoreCase) ? "http" : "https";
+        return $"{esquema}://{slug}.{dominioBase}";
+    }
+
     private async Task ExecutarLoteFichasAsync(Exportacao exp, CancellationToken ct)
     {
         var f = JsonSerializer.Deserialize<RelatorioFiltro>(exp.ParametrosJson) ?? new();
@@ -446,7 +518,9 @@ public sealed class ExportacaoDadosService
         var motivos = new List<string>();
         var pdfs = 0;
         var processados = 0;
-        using var ms = new MemoryStream();
+        // BUG-072: ZIP em arquivo temporário em disco (streaming), sem ToArray()/MemoryStream integral.
+        var caminhoTemp = Path.Combine(Path.GetTempPath(), $"fichas-{exp.Id:N}.zip");
+        using var ms = new FileStream(caminhoTemp, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.SequentialScan);
         using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
         {
             foreach (var fn in funcs)
@@ -462,7 +536,7 @@ public sealed class ExportacaoDadosService
                     }
                     else
                     {
-                        var gerada = await _fichas.GerarAsync(exp.EmpresaId, fn.Id, f.ModeloId, f.Inicio, f.Fim, exp.UsuarioId, null, true, ct);
+                        var gerada = await _fichas.GerarAsync(exp.EmpresaId, fn.Id, f.ModeloId, f.Inicio, f.Fim, exp.UsuarioId, await UrlBaseFichasAsync(exp.EmpresaId, ct), true, ct);
                         try
                         {
                             await _webhooks.EnviarAsync(exp.EmpresaId, "ficha.emitida", new { fichaId = gerada.Id, codigo = gerada.CodigoVerificacao, funcionarioId = fn.Id, matricula = fn.Matricula }, ct);
@@ -493,7 +567,9 @@ public sealed class ExportacaoDadosService
                 foreach (var m in motivos) await sw.WriteLineAsync(m);
             }
         }
-        exp.StorageKey = await _storage.SalvarAsync(exp.EmpresaId, "exportacoes", new MemoryStream(ms.ToArray()), ".zip", ct);
+        ms.Position = 0;
+        exp.StorageKey = await _storage.SalvarAsync(exp.EmpresaId, "exportacoes", ms, ".zip", ct);
+        try { File.Delete(caminhoTemp); } catch { }
         exp.NomeArquivo = $"fichas-epi-{_dt.ParaLocal(_dt.UtcNow):yyyyMMdd-HHmm}.zip";
         exp.Status = StatusExportacao.Concluida;
         exp.Progresso = 100;

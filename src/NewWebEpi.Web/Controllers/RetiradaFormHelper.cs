@@ -20,13 +20,16 @@ public static class RetiradaFormHelper
             if (!Guid.TryParse(selecionado, out var produtoId)) continue;
             var tamanhoId = Guid.TryParse(form[$"tamanho_{produtoId}"], out var t) ? t : Guid.Empty;
             Guid? certId = Guid.TryParse(form[$"certificado_{produtoId}"], out var c) ? c : null;
-            var qtd = decimal.TryParse(form[$"quantidade_{produtoId}"], NumberStyles.Any, CultureInfo.InvariantCulture, out var q) ? q : 1m;
+            // BUG-092.1: pt-BR ("1,5"=1.5); inválido rejeitado pelo serviço (qtd<=0), sem default silencioso.
+            var qtd = QuantidadeParse.Tentar(form[$"quantidade_{produtoId}"], out var q) ? q : 0m;
             var aut = form[$"autorizado_{produtoId}"].ToString();
             var autorizado = aut is "true" or "on" or "1";
+            Guid? supId = Guid.TryParse(form[$"supervisor_{produtoId}"], out var s) ? s : null;
             input.Itens.Add(new RetiradaItemInput
             {
                 ProdutoId = produtoId, TamanhoId = tamanhoId, CertificadoId = certId, Quantidade = qtd,
-                TamanhoAutorizado = autorizado, AutorizadoPor = form[$"autorizadoPor_{produtoId}"], MotivoAutorizacao = form[$"motivo_{produtoId}"]
+                TamanhoAutorizado = autorizado, AutorizadoPor = form[$"autorizadoPor_{produtoId}"], MotivoAutorizacao = form[$"motivo_{produtoId}"],
+                SupervisorUsuarioId = supId, SupervisorSenha = form[$"supervisorSenha_{produtoId}"]
             });
         }
         return input;

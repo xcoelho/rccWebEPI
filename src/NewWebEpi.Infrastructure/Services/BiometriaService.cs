@@ -167,7 +167,8 @@ public sealed class BiometriaService : IBiometriaService
         if (ponto == null) return CodigoPareamentoResultado.Falha("Ponto de entrega não encontrado.");
         if (!ponto.Ativo) return CodigoPareamentoResultado.Falha("Ponto de entrega inativo.");
         var codigo = CodigoEntrega.GerarCodigoPareamento();
-        ponto.CodigoPareamentoHash = HashUtil.Sha256Hex(codigo);
+        // BUG-092.2: grava o hash do código normalizado (sem `-`/espaços), igual à busca.
+        ponto.CodigoPareamentoHash = HashUtil.Sha256Hex(CodigoEntrega.NormalizarCodigoPareamento(codigo));
         ponto.CodigoPareamentoExpiraEmUtc = _dt.UtcNow.AddMinutes(15);
         await _db.SaveChangesAsync(ct);
         await _audit.RegistrarAsync("GerarCodigoPareamento", "PontoEntrega", ponto.Id.ToString(),
@@ -195,8 +196,9 @@ public sealed class BiometriaService : IBiometriaService
     public async Task<PareamentoResultado> ParearAsync(string codigo, CancellationToken ct = default)
     {
         if (EmpresaId is not { } empresaId) return PareamentoResultado.Falha("Empresa não identificada.");
-        codigo = (codigo ?? "").Trim().ToUpperInvariant();
-        if (codigo.Length < 4) return PareamentoResultado.Falha("Informe o código de pareamento exibido no sistema.");
+        // BUG-092.2: aceita o código como exibido (com `-`/espaços).
+        codigo = CodigoEntrega.NormalizarCodigoPareamento(codigo);
+        if (codigo.Length < 8) return PareamentoResultado.Falha("Informe o código de pareamento exibido no sistema.");
         var hash = HashUtil.Sha256Hex(codigo);
         var agora = _dt.UtcNow;
         var ponto = await _db.PontosEntrega.FirstOrDefaultAsync(p => p.EmpresaId == empresaId

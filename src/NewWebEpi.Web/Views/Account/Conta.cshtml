@@ -50,8 +50,9 @@
                 }
                 else if (!Model.Requer2FA)
                 {
-                    <form method="post" action="/conta/desativar-2fa" data-confirm="Desativar a autenticação em dois fatores?">
+                    <form method="post" action="/conta/desativar-2fa" data-confirm="Desativar a autenticação em dois fatores?" style="display:flex;gap:6px;align-items:center">
                         @Html.AntiForgeryToken()
+                        <input type="password" name="senhaAtual" placeholder="Senha atual" autocomplete="current-password" required style="max-width:150px" class="input" />
                         <button class="btn danger xs" type="submit">Desativar 2FA</button>
                     </form>
                 }

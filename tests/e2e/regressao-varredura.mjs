@@ -148,6 +148,38 @@ const tableRows = html => { const m = html.match(/<tbody>([\s\S]*?)<\/tbody>/); 
     ok('A3 fichas emitidas não mostram Carlos', fe.status === 200 && !fe.text.includes('Carlos Eduardo'));
     const edCar = await s.req(`/funcionarios/editar/${carlos}`);
     ok('A3 editar Carlos continua 403', edCar.status === 403);
+    // BUG-067: detalhes de transações também respeitam o setor (antes retornavam 200).
+    // Usa transações do Carlos (matrícula 1003, fora do setor da supervisora), não a 1ª da lista.
+    const extrIdCarlos = (html, recurso) => {
+      for (const bloco of html.split('<tr>')) {
+        if (bloco.includes('1003')) { const m = bloco.match(new RegExp(`/${recurso}/detalhes/(${guidRe.source})`)); if (m) return m[1]; }
+      }
+      return (html.match(new RegExp(`/${recurso}/detalhes/(${guidRe.source})`)) || [])[1];
+    };
+    const acharIdCarlos = async (recurso) => {
+      for (let pagina = 1; pagina <= 10; pagina++) {
+        const id = extrIdCarlos((await a.req(`/${recurso}?texto=1003&pagina=${pagina}`)).text, recurso);
+        if (id) return id;
+      }
+      return null;
+    };
+    const retId = await acharIdCarlos('retiradas');
+    const troId = await acharIdCarlos('trocas');
+    // Devoluções do Carlos não existem no seed: procura uma devolução de funcionário fora de
+    // Produção (Manutenção) na lista; sem nenhuma, o cenário é pulado explicitamente.
+    let devId = null;
+    {
+      const htmlDev = (await a.req('/devolucoes')).text;
+      for (const bloco of htmlDev.split('<tr>')) {
+        const m = bloco.match(new RegExp(`/devolucoes/detalhes/(${guidRe.source})`));
+        if (m && !bloco.includes('João') && !bloco.includes('1001') && !bloco.includes('Maria') && !bloco.includes('1002')) { devId = m[1]; break; }
+      }
+    }
+    ok('BUG-067 ids de transações localizados', !!(retId && troId), `sem devolução fora de Produção no seed: ${!devId}`);
+    if (retId) { const d = await s.req(`/retiradas/detalhes/${retId}`); ok('BUG-067 detalhe retirada fora do setor → 403', d.status === 403, `status=${d.status}`); }
+    if (devId) { const d = await s.req(`/devolucoes/detalhes/${devId}`); ok('BUG-067 detalhe devolução fora do setor → 403', d.status === 403, `status=${d.status}`); }
+    else console.log('SKIP BUG-067 devolução: seed sem devolução fora de Produção (200 seria correto)');
+    if (troId) { const d = await s.req(`/trocas/detalhes/${troId}`); ok('BUG-067 detalhe troca fora do setor → 403', d.status === 403, `status=${d.status}`); }
   }
   {
     const page = await a.req('/niveis-acesso');

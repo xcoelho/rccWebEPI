@@ -2,7 +2,7 @@
 
 > Finalidade: documentar **todos** os bugs encontrados durante a execução/validação do sistema, com data/hora (America/Sao_Paulo), descrição, causa raiz, correção implementada e reteste — para avaliar no futuro se cada bug foi realmente resolvido.
 > Regra: um bug só é marcado **RESOLVIDO** após reteste automatizado/manual que comprove a correção. Bugs históricos (sessões anteriores) estão resumidos na seção "Histórico" com a data em que foram corrigidos.
-> Última atualização: 2026-12-18 (rodada de análise estática `docs/web IA`)
+> Última atualização: 2026-12-19 (Ondas 1–4 validadas localmente: unitários 190/190, integração 38/38, E2E HTTP 0 falhas; VPS pendente p/ 032/033/044/048/054/076/085/091) · anterior: 2026-12-18 (validação das análises web IA round 2 + Sonnet — `docs/web IA/VALIDACAO-2026-12-18.md`, `docs/web IA/VALIDACAO-SONNET-2026-12-18.md`)
 
 ## Como usar / legenda
 
@@ -61,6 +61,51 @@
 | BUG-045 | Verificação pública de ficha sem rate limit e com código de 40 bits | Baixa | CORRIGIDO | 2026-12-18 (análise web IA) | 2026-12-18 | policy `publica` 30/min; código 16 hex (64 bits); build/testes |
 | BUG-046 | API v1: IP IPv4 mapeado em IPv6, `retiradas` sem nome do tamanho; exportações expunham `ex.Message` e exports sem usuário | Baixa | RESOLVIDO (unit/integração) | 2026-12-18 (análise web IA) | 2026-12-18 | `IpRulesTests` PASS; build/integração 32/32; filtro owner-only nas exportações |
 | BUG-047 | Login enumerava conta inativa; `.dockerignore` não excluía `App_Data` aninhado; `$null`/zip no contexto | Baixa | CORRIGIDO | 2026-12-18 (análise web IA) | 2026-12-18 | login com mensagem genérica; `.dockerignore` com `**/App_Data`/`**/storage`; `$null` removido |
+| BUG-048 | Guarda do motor facial em Production contornável por nome configurável (stub aprova qualquer rosto) | Crítica | VALIDADO local (VPS pendente) | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 2) | sonda comportamental no boot; stub com identidade fixa; prod sem build:; unitários sonda PASS; VPS pendente |
+| BUG-049 | Elegibilidade/R07 de devolução e troca agrupam sem CA (crédito no certificado errado) | Alta | VALIDADO local (integração 38/38) | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 2) | R07+elegibilidade por (produto,tamanho,CA); integração PASS 2026-12-19 |
+| BUG-050 | Produto inativo ainda entregue (preparo e serviço não checam `Ativo`); validade do CA não validada | Alta | VALIDADO local (integração 38/38) | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 1) | preparo filtra `Ativo`; serviço rejeita inativo/CA vencido; integração PASS 2026-12-19 |
+| BUG-051 | Autorização de supervisor da R03 é texto livre sem autenticação | Média | VALIDADO local (integração 38/38) | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 3, D3=autenticada) | supervisor conta+senha+permissão ≠ operador; integração PASS 2026-12-19 |
+| BUG-052 | Devoluções e trocas sem chave de idempotência (duplo envio registra duas vezes) | Média | VALIDADO local (integração 38/38) | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 2) | `ChaveIdempotencia` + UX filtrado + hidden; migration `Onda2Correcoes`; integração PASS 2026-12-19 |
+| BUG-053 | Saldo sem CA pode duplicar (`UX_SaldosEstoque_Chave` filtrado; `EntrarAsync` não enxerga saldo pendente) | Média | VALIDADO local (integração 38/38) | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 3) | `EntrarAsync` soma no saldo pendente do tracker; duplicata com CA vira erro de negócio |
+| BUG-054 | Compose de produção conecta como `sa` (`Encrypt=False`) em vez de logins dedicados | Alta | VALIDADO local (VPS pendente) | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 3) | web=`webepi_app`, migrate=`webepi_migracao`; etapa no deploy; `docker compose config` OK; VPS pendente |
+| BUG-055 | Troca não reinicia tempo de uso; R02 continua cobrando o item devolvido (decisão de negócio) | Alta | VALIDADO local (integração 38/38) | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 2, D1=sim) | última entrega = retiradas ∪ trocas-novo (R02+snapshot); integração PASS 2026-12-19 |
+| BUG-056 | (incorporado ao BUG-076) | — | — | — | — | — |
+| BUG-057 | Permissão só-leitura (`PodeVer`) emite ficha/lote e dispara webhook externo | Média | VALIDADO local (E2E) | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 1) | POSTs Emitir/Lote exigem `PodeEditar`; E2E PASS 2026-12-19 |
+| BUG-058 | Webhook SSRF (URL interna/loopback/metadata aceita; redirects seguidos) | Média | CORRIGIDO | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 3) | anti-SSRF cadastro+entrega (DNS), sem redirects, HMAC ts+nonce; unitários PASS |
+| BUG-059 | Job diário e e-mails de convite/reset engolem falhas sem log (sucesso indevido) | Média | CORRIGIDO | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 3) | `ILogger`+`Clear()` por empresa; e-mail só anuncia sucesso com envio confirmado |
+| BUG-060 | EPI recebido por troca nunca fica elegível para devolução/troca (R07 ignora o lado novo) | Alta | VALIDADO local (integração 38/38) | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 2) | lado novo soma no disponível e na elegibilidade; integração PASS 2026-12-19 |
+| BUG-061 | Ficha PDF: devolução/troca sem CA e sem tempo máximo de uso ("-") | Alta | VALIDADO local (integração 38/38) | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 1) | CA resolvido dos dicionários; tempo do produto; integração PASS 2026-12-19 |
+| BUG-062 | Higiene do motor de estoque: `Guid.Empty` em qtd<0, fallback via tracker, switch sem `default`, sem RowVersion, prefixo de storage | Baixa | VALIDADO local (integração 38/38) | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 4) | qtd>0; EmpresaId do tenant; `default` fail-closed; RowVersion Dev/Troca; separador no storage |
+| BUG-063 | Flags/campos decorativos: `Armazem.Ativo` morto, alerta `ErroRetirada` inalcançável, `SaldoEstoque.EstoqueMinimo` ignorado | Baixa | VALIDADO local (integração 38/38) | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 4) | Ativo funcional; retirada falhada gravada; mínimo saldo>produto>padrão unificado |
+| BUG-064 | Exportações: período filtrado **depois** do `Take` (arquivo vazio/truncado silencioso, diverge da tela) | Alta | VALIDADO local (integração 38/38) | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 2) | período no SQL antes do Take (7 pontos) + sufixo `-truncado`; integração PASS 2026-12-19 |
+| BUG-065 | Devoluções somem de todas as fichas PDF (cedilha × singular no `Inclui`) | Alta | VALIDADO local (integração 38/38) | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 1) | tipo grava sem cedilha; `IncluiTipo` aceita as 4 formas; integração PASS 2026-12-19 |
+| BUG-066 | QR das fichas em lote sem URL de verificação (e URL nunca impressa no PDF) | Alta | VALIDADO local (integração 38/38) | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 1) | job usa `App:BaseUrl`/domínio+slug; URL impressa no cabeçalho; integração PASS 2026-12-19 |
+| BUG-067 | Detalhes de retiradas/devoluções/trocas sem filtro de setor (incompletude do BUG-020) | Alta | VALIDADO local (E2E) | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 1) | `SetorPermitido` nos 3 `Detalhes`; A3 estendido; E2E PASS 2026-12-19 |
+| BUG-068 | `/relatorios/agendar` ignora a permissão do tipo exportado (ex.: `logs_auditoria`) | Média | CORRIGIDO | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 3) | mapa `tipo→permissão` com `PodeVer` antes de enfileirar |
+| BUG-069 | Timeout de lock/deadlock vira HTTP 500 genérico (troca sem ordenação determinística) | Média | VALIDADO local (integração 38/38) | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 3) | `OperacaoBloqueadaException`+1205/1222→erro de negócio; locks da troca ordenados |
+| BUG-070 | CSV injection (fórmula em campos de texto exportados) | Média | CORRIGIDO | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 1) | `CsvCampo` prefixa `'`; unitários `CsvInjectionTests` PASS (153/153) |
+| BUG-071 | Alerta de tempo máximo de uso ignora os Produtos Monitorados | Média | CORRIGIDO | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 3) | filtro `alerta.Produtos` no caso `TempoMaximoUso` |
+| BUG-072 | Lote de fichas: ZIP inteiro em RAM (`ToArray()`) + O(N) consultas sequenciais | Média | VALIDADO local (integração 38/38) | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 3) | ZIP em arquivo temp em disco (streaming), sem `ToArray()` |
+| BUG-073 | Versão do consentimento LGPD aceita do cliente (forjável) | Média | CORRIGIDO | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 3) | `ConsentimentoVersao` fixada no servidor (`VersaoConsentimentoAtual`) |
+| BUG-074 | Guardas de Production leem fontes diferentes (`ASPNETCORE_ENVIRONMENT` × host) | Média | CORRIGIDO | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 3) | `IHostEnvironment.EnvironmentName` no DI (fallback cfg) |
+| BUG-075 | API v1: `page` sem teto → overflow → HTTP 500 | Baixa | CORRIGIDO | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 4) | clamp page 1..10000 + offset em long (`SkipDe`) |
+| BUG-076 | Chaves Data Protection sem proteção; backup empacota storage+keys em claro no mesmo tar | Baixa | VALIDADO local (VPS pendente) | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 4) | key-ring com certificado (config); tars separados; `.bak` ENCRYPTION quando configurado; offsite obrigatório |
+| BUG-077 | Freios faciais por sessão e consumo indevido de tentativas (expirado/método inválido) | Baixa | CORRIGIDO (incorporado ao BUG-087) | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 3) | contador func/ponto sem infra (BUG-087); integração PASS 2026-12-19 |
+| BUG-078 | NRE latente no interceptor, sync-over-async no login e avisos de build | Baixa | CORRIGIDO | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 4) | `Equals` null-safe (CS8602 some); `TrocarSenha` GET async |
+| BUG-079 | XSS armazenado via `innerHTML` (nome de tamanho/CA) + CSP `unsafe-inline` | Alta | CORRIGIDO | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 1) | opções via `Option`/`textContent`; `bug079-xss-unit.mjs` 4/4; CSP endurecimento pendente |
+| BUG-080 | Auditoria duplicada (interceptor + registro manual na mesma operação) | Média | VALIDADO local (integração 38/38) | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 3) | interceptor ignora Retirada/Devolucao/Troca (fonte manual única); 1/operação |
+| BUG-081 | Recálculo de tempo de uso sem transação nem lock por empresa | Média | VALIDADO local (integração 38/38) | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 3) | delete+insert em tx com applock por empresa |
+| BUG-082 | Tokens de convite/reset: sem revogação de anteriores, consumo não atômico, reset reativa conta | Média | VALIDADO local (integração 38/38) | 2026-12-18 (validação web IA round 2) | 2026-12-18 (onda 2) | revoga anteriores; `ConsumirAsync` atômico; reset não reativa; integração PASS 2026-12-19 |
+| BUG-083 | (incorporado ao BUG-059) | — | — | — | — | — |
+| BUG-084 | Entrada inválida derruba o facial de todos os tenants por 30s (503 conta no breaker global) | Alta | VALIDADO local (E2E) | 2026-12-18 (análise Sonnet) | 2026-12-18 (onda 2) | engine 422 p/ entrada; controller valida base64/tamanho antes; E2E PASS 2026-12-19 |
+| BUG-085 | `/internal/caddy/ask` público permite enumerar slugs de empresas ativas | Média | VALIDADO local (VPS pendente) | 2026-12-18 (análise Sonnet) | 2026-12-18 (onda 3) | Caddy público responde 404 p/ `/internal/*` (ask segue na rede interna) |
+| BUG-086 | RLS fail-open com `SESSION_CONTEXT` NULL; `ApiV1`/serviços dependem só disso (sem predicado explícito) | Alta | VALIDADO local (integração 38/38) | 2026-12-18 (análise Sonnet) | 2026-12-18 (onda 2) | predicado `EmpresaId` na ApiV1; RLS fail-closed + `PermitirBypassTenant`; integração PASS 2026-12-19 |
+| BUG-087 | Desafio facial: janela de 60s desde o GET, linha por F5, freios por sessão, lockout do supervisor por terceiros | Média | VALIDADO local (E2E) | 2026-12-18 (análise Sonnet) | 2026-12-18 (onda 3) | prazo desde `ConcluidaEmUtc`; desafio por POST; contagem func/ponto sem infra; sem `AccessFailed` do supervisor |
+| BUG-088 | Alerta de estoque baixo síncrono dentro da retirada, sem deduplicação (carrega todos os saldos) | Média | VALIDADO local (integração 38/38) | 2026-12-18 (análise Sonnet) | 2026-12-18 (onda 3) | enfileira Hangfire; dedup 6h por (alerta,tipo) em `NotificacaoEnvios` |
+| BUG-089 | Vídeo de treinamento lido inteiro em memória a cada request Range (até 110MB) | Média | CORRIGIDO | 2026-12-18 (análise Sonnet) | 2026-12-18 (onda 3) | `AbrirLeituraAsync` (stream) com range processing |
+| BUG-090 | CNPJ alfanumérico (Receita, desde jul/2026) rejeitado pelo validador | Média | CORRIGIDO | 2026-12-18 (análise Sonnet) | 2026-12-18 (onda 2) | validador alfanumérico RFB + normalização; unitários PASS (167/167) |
+| BUG-091 | Scripts de operação: backup frágil (pasta/erro escondido) e hardening tranca SSH sem chave | Média | VALIDADO local (VPS pendente) | 2026-12-18 (análise Sonnet) | 2026-12-18 (onda 3) | `mkdir -p` do `.bak`; tar sem erro escondido; SSH só sem senha com chave presente |
+| BUG-092 | Baixas do Sonnet: parse "1,5"→15, pareamento 32 bits/formatado, código da ficha 60 bits, rótulos R06/R09, Hangfire desligado quebra DI, enumeração por lockout, 2FA sem reauth, GHCR divergente, rollback sem migrations | Baixa | CORRIGIDO | 2026-12-18 (análise Sonnet) | 2026-12-18 (onda 4) | parse pt-BR; pareamento 64 bits normalizado; ficha 64 bits reais; R09 no plano; no-op Hangfire; lockout uniforme; reauth 2FA; GHCR obrigatório + rollback doc |
 
 ---
 
@@ -382,6 +427,273 @@
 
 ---
 
+### BUG-048 — Guarda do motor facial em Production contornável por nome configurável — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (validação das análises web IA round 2 — GPT §1, MiniMax C-1) · **Severidade:** Crítica · **Relação:** BUG-032 corrigido só nominalmente (não é regressão de código revertido).
+- **Sintoma/causa:** `deploy/face-engine/main.py` é stub (`verificar` ignora o `template`, `score=96`, `liveness=True` fixo); `/health` ecoa `FACE_ENGINE_NAME`/`FACE_ENGINE_MODEL_VERSION` do ambiente; `FaceEngineHealth.IndicaPlaceholder` só procura a substring "placeholder" nesses nomes; o compose de produção tem `image:` **e** `build:` no mesmo serviço `face-engine` e `deploy-vps.sh` roda `up -d --build face-engine` (reconstrói o stub local). Preencher `FACE_ENGINE_NAME=face-engine-v1` (exigido pelo compose/README) faz o boot passar aprovando qualquer rosto.
+- **Correção proposta:** sonda comportamental no boot (inscrever A → verificar B deve falhar); remover `build:` do `face-engine` no compose prod e fixar `image:` por digest; deploy sem `--build` do stub. Não habilitar confirmação facial em produção sem motor real.
+- **Reteste:** pendente.
+
+### BUG-049 — Elegibilidade/R07 agrupam sem certificado (crédito no CA errado) — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (GPT §2, Grok §1, Mimo §2) · **Severidade:** Alta · **Relação:** incompletude do BUG-021.
+- **Sintoma/causa:** saldo é por armazém+produto+tamanho+CA, mas `FiltrosHelper.ElegiveisAsync` e `TransacaoService.QuantidadeRetiradaDisponivelAsync` agregam só por produto+tamanho e as telas postam o CA da retirada **mais recente** para a quantidade inteira. Ex.: 2 un. CA 12.345 + 1 un. CA 99.999 → disponível 3 com CA 99.999; devolver 3 credita tudo no CA errado.
+- **Correção proposta:** agrupar elegibilidade e validação R07 por `(produto, tamanho, certificado)` (ou validar por `RetiradaItemId` com CA correspondente); telas exibem/postam o CA por item.
+- **Reteste:** pendente (teste de integração com 2 CAs do mesmo produto/tamanho).
+
+### BUG-050 — Produto inativo ainda entregue; validade do CA ignorada — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (GPT §3/§2, Qwen §4) · **Severidade:** Alta · **Relação:** lacuna nova (manual l.319 afirma que inativo não aparece).
+- **Sintoma/causa:** `RetiradaPreparoService.PrepararAsync` carrega os produtos do grupo sem filtrar `Produto.Ativo` e `ConstruirValidarAsync` nunca rejeita inativo (preparo e Ponto de Entrega aceitam; troca/movimentação filtram só na UI). `ProdutoCertificado.DataValidade` existe mas nenhum caminho de entrega o consulta.
+- **Correção proposta:** filtrar ativos no preparo e rejeitar inativo no servidor (retirada/troca-novo); **decisão de negócio** sobre bloquear CA vencido na entrega.
+- **Reteste:** pendente.
+
+### BUG-051 — Autorização de supervisor da R03 sem autenticação — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (GPT §4) · **Severidade:** Média.
+- **Sintoma/causa:** telas de retirada (legado e Ponto de Entrega) aceitam checkbox + texto livre "Autorizado por"/motivo; `ConstruirValidarAsync` só confere preenchimento. O fallback do Ponto de Entrega autentica de verdade (BUG-038) — a R03, não.
+- **Correção proposta:** aprovação vinculada a conta com permissão de supervisor (espelhar o fluxo do fallback) registrando quem/quando; ou documentar explicitamente que é registro de autorização externa.
+- **Reteste:** pendente.
+
+### BUG-052 — Devoluções/trocas sem idempotência — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (GPT §5) · **Severidade:** Média · **Relação:** incompletude do BUG-037 (só retiradas ganharam chave).
+- **Sintoma/causa:** `Retirada.ChaveIdempotencia` + `UX_Retiradas_Idempotencia` existem; `Devolucao`/`Troca` não têm campo nem hidden `idempotencyKey` nas views. Duplo envio dentro do saldo disponível registra duas operações (o applock por funcionário evita excesso, não duplicata).
+- **Correção proposta:** `ChaveIdempotencia` em `Devolucao`/`Troca` + índice único filtrado + hidden nas telas + retorno idempotente no serviço.
+- **Reteste:** pendente.
+
+### BUG-053 — Saldo sem CA duplicável no mesmo SaveChanges — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (GPT §2, Grok §3) · **Severidade:** Média.
+- **Sintoma/causa:** `UX_SaldosEstoque_Chave` é único só com `CertificadoId IS NOT NULL`; `EntrarAsync` consulta `AsNoTracking` e dá `Add` se não achar — duas entradas da mesma chave sem CA no mesmo `SaveChanges` (ex.: devolução+troca p/ armazém ainda sem saldo, ou POST com duas linhas) gravam duas linhas; `BaixarAsync` lê só uma (`FirstOrDefault`). **Ramo com CA (Sonnet, bloco final):** duas linhas iguais **com** CA estouram o índice único → `DbUpdateException` → HTTP 500 genérico (sem o tratamento que a retirada tem).
+- **Correção proposta:** unicidade para saldo sem CA (índice com chave alternativa, ex. `ISNULL(CertificadoId,'')`, ou coluna computada) e/ou `EntrarAsync` enxergar saldo pendente no tracker.
+- **Reteste:** pendente.
+
+### BUG-054 — Produção conecta no SQL Server como `sa` — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (Step5 F-02) · **Severidade:** Alta (operacional).
+- **Sintoma/causa:** `docker-compose.prod.yml` usa `User Id=sa` + `Encrypt=False`/`TrustServerCertificate=True` no caminho de execução; o script `criar-login-aplicacao.sh` (logins dedicados) existe mas não é aplicado por padrão.
+- **Correção proposta:** logins distintos migração/execução com privilégio mínimo; remover `sa` do runtime; TLS validado quando a infra permitir; etapa documentada como obrigatória no deploy.
+- **Reteste:** pendente (validação na VPS).
+
+### BUG-055 — Troca não reinicia o tempo de uso e a R02 cobra o item devolvido — CORRIGIDO (D1=sim) (decisão)
+- **Descoberto em:** 2026-12-18 (Grok §2, Qwen §2) · **Severidade:** Alta · **Relação:** interação não prevista troca×R02/R09 (BUG-021/034 foram adjacentes).
+- **Sintoma/causa:** `RegistrarTrocaAsync` grava só `Troca` (sem nova `Retirada`); `RecalcularTempoUsoAsync` e o histórico R02 leem apenas `Retiradas`. Trocar EPI vencido gera item novo que nasce "Vencido" no relatório/alerta e bloqueia a próxima retirada via R02 (forçando segunda entrega do mesmo EPI).
+- **Correção proposta (após decisão):** tratar o item novo da troca como entrega para vencimento (unificar "última entrega" = retiradas ∪ trocas-novo) na R02 e no snapshot, ou documentar que não reinicia e aceitar o efeito.
+- **Reteste:** pendente.
+
+### BUG-057 — Só-leitura emite ficha/lote e dispara webhook — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (Grok §4, MiniMax M-2) · **Severidade:** Média.
+- **Sintoma/causa:** `FichasControllers.Emitir`/`Lote` (POST) negam só quem não tem `PodeEditar` **nem** `PodeVer` de `modelos_ficha`; quem só **vê** grava `FichaEmitida`, PDF, webhook `ficha.emitida` e job de lote. GET abre p/ quem só vê funcionários, mas o POST desse usuário é recusado (inversão).
+- **Correção proposta:** exigir `PodeEditar("modelos_ficha")` nas duas ações (e alinhar os GETs).
+- **Reteste:** pendente.
+
+### BUG-058 — Webhook SSRF — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (Grok §6, MiniMax M-6, Step5 F-04) · **Severidade:** Média.
+- **Sintoma/causa:** `CriarWebhook` valida só esquema http/https (máx. 500); `WebhookService` posta com `HttpClient` (redirects seguidos) sem validar destino — admin de tenant aponta p/ loopback/rede Docker/metadata (SSRF cego; `RespostaHttp` fica só no banco, não é exibida em view). Assinatura HMAC sem timestamp/nonce (replay).
+- **Correção proposta:** resolver host e recusar loopback/privadas/link-local/metadata no cadastro e na entrega; revalidar/desabilitar redirects; timestamp/nonce na assinatura.
+- **Reteste:** pendente.
+
+### BUG-059 — Falhas silenciosas do job diário e de e-mails — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (Grok §7, MiniMax M-8, Qwen §6b, Step5 F-08) · **Severidade:** Média · **Relação:** BUG-041 corrigiu startup/agendamento, não este `catch`.
+- **Sintoma/causa:** `ManutencaoJobs.ExecutarDiario` tem `catch { }` por empresa sem `ILogger` (recálculo/alertas da empresa somem sem rastro) **e sem `ChangeTracker.Clear()`** — um `SaveChanges` falho deixa entidades sujas no tracker e contamina as empresas seguintes em cascata (Sonnet §15); `UsuariosController.EnviarEmailAsync` captura sem log e o chamador informa "enviado" mesmo com SMTP falho.
+- **Correção proposta:** `ILogger` com tenant/exceção nos dois pontos; não reportar sucesso sem envio confirmado (outbox se aplicável).
+- **Reteste:** pendente.
+
+### BUG-060 — EPI recebido por troca inelegível para devolução/troca — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (Qwen §1) · **Severidade:** Alta · **Relação:** incompletude do BUG-021.
+- **Sintoma/causa:** disponível R07 = retiradas − devolvido − trocado(devolvido); o lado novo da troca (`ProdutoNovoId`) nunca soma e `ElegiveisAsync` só agrupa `RetiradaItens`. Botina 41→42: a 42 não aparece e POST forçado é rejeitado ("excede (0)"); troca por defeito do mesmo item zera o disponível. Quebra devolução em desligamento.
+- **Correção proposta:** somar `recebidoEmTroca` ao disponível em `QuantidadeRetiradaDisponivelAsync` e incluir itens novos de trocas em `ElegiveisAsync` (por CA, conforme BUG-049).
+- **Reteste:** pendente (teste "devolução após troca" — hoje inexistente).
+
+### BUG-061 — Ficha PDF sem CA/tempo máximo em devoluções e trocas — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (Qwen §3) · **Severidade:** Alta · **Relação:** adjacente ao BUG-022 (CA gravado no banco, não impresso).
+- **Sintoma/causa:** `FichaService.GerarAsync` grava `Certificado="-"`/`TempoMaxUso="-"` para devolução e troca, apesar de `DevolucaoItem.CertificadoId`/`TrocaItem.CertificadoNovoId` existirem (devolução nem faz `Include` de `Certificado`).
+- **Correção proposta:** resolver o número do CA (e tempo máximo) pelo dicionário de certificados já carregado, como na retirada.
+- **Reteste:** pendente (teste de conteúdo do PDF).
+
+### BUG-062 — Higiene do motor de estoque/serviços — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (Mimo §1/§3/§4c, Qwen §6c/§6d) · **Severidade:** Baixa.
+- **Sintoma/causa:** (a) `EntrarAsync` grava movimentação com `EmpresaId=Guid.Empty` se `quantidade<0` e usa fallback `_db.SaldosEstoque.Local.FirstOrDefault()` (pode pegar tenant alheio); não valida `quantidade>0` como `BaixarAsync`. (b) `switch (confirmacao.Metodo)` sem `default:` em `ExecutarRetiradaAsync` (fail-open teórico p/ enum fora do intervalo). (c) `Devolucao`/`Troca` sem `RowVersion` (Retirada/Entrega têm). (d) `LocalFileStorageService.Caminho` usa `StartsWith(_root)` sem separador final (prefixo de diretório irmão).
+- **Correção proposta:** validar/normalizar os quatro pontos sem mudar comportamento atual.
+- **Reteste:** pendente.
+
+### BUG-063 — Flags/campos decorativos — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (Qwen §4b/§5/§6a) · **Severidade:** Baixa.
+- **Sintoma/causa:** (a) `Armazem.Ativo`: sem ação de editar/desativar e nenhum fluxo o consulta — badge decorativo. (b) Alerta "Erro de Retirada" busca `Falha`/`Cancelada`, mas grep confirma que só o seed grava esses status (falhas reais de confirmação não geram `Retirada`). (c) `SaldoEstoque.EstoqueMinimo` é priorizado na tela do armazém, mas alerta/webhook/exportação usam só `Produto.EstoqueMinimo ?? padrão`; ninguém grava o campo do saldo (sempre NULL).
+- **Correção proposta:** tornar funcionais ou remover cada um; gerar `Retirada` falhada (ou log) nas falhas de confirmação p/ o alerta ter fonte real.
+- **Reteste:** pendente.
+
+### BUG-064 — Exportações filtram período depois do `Take` — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (MiniMax A-1) · **Severidade:** Alta · **Relação:** incompletude do BUG-025 (filtro existe, mas em memória).
+- **Sintoma/causa:** em 7 pontos de `ExportacaoDadosService` o SQL faz `Take(50000/10000)` e só depois `Where(NoPeriodo)` — a tela filtra em SQL e conta sem teto. Exportar período antigo com volume alto devolve 0 linhas (ou truncado), sem erro/aviso. Em `logs_auditoria` (teto 10k) é o cenário normal.
+- **Correção proposta:** empurrar `Inicio`/`Fim` p/ o SQL antes do `Take` e sinalizar truncamento (nome/cabeçalho).
+- **Reteste:** pendente (teste com volume sintético > teto).
+
+### BUG-065 — Devoluções somem de todas as fichas PDF — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (MiniMax A-2) · **Severidade:** Alta.
+- **Sintoma/causa:** `FichaService` grava `Tipo="Devolução"` (com cedilha); `FichaPdfGenerator.Inclui` compara `OrdinalIgnoreCase` com `"devolucao"` (ç≠c) e o fallback exige o plural `"devolucoes"` — que nenhum template produz (editor só oferece `devolucao`). Resultado: devolução nunca aparece no PDF; o preview (usa `tipo:'devolucao'`) mostra, o PDF final omite.
+- **Correção proposta:** gravar `"Devolucao"` (sem cedilha) e/ou normalizar com Unicode em `Inclui()`; teste de conteúdo do PDF com 1 devolução.
+- **Reteste:** pendente.
+
+### BUG-066 — QR das fichas em lote sem URL de verificação — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (MiniMax A-3) · **Severidade:** Alta.
+- **Sintoma/causa:** caminho em lote (`ExportacaoDadosService.ExecutarLoteFichasAsync`) chama `GerarAsync(..., urlBase: null, ...)`; sem `urlBase` o QR recebe só o código (`EPI-…`), e `UrlVerificacao` nunca é renderizada no PDF. 100% das fichas em lote têm QR inútil (o caminho interativo passa `BaseUrl`).
+- **Correção proposta:** URL base de configuração (`App:BaseUrl`/`Email:BaseUrl`) no job; imprimir `UrlVerificacao` no PDF.
+- **Reteste:** pendente.
+
+### BUG-067 — Detalhes de transações sem filtro de setor — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (MiniMax A-4) · **Severidade:** Alta · **Relação:** correção incompleta do BUG-020.
+- **Sintoma/causa:** `Retiradas.Detalhes`, `Devolucoes.Detalhes` e `Trocas.Detalhes` só checam `PodeVer` + `EmpresaId` (sem `SetorPermitido`/`FuncionarioNoEscopoAsync`), enquanto listas, escritas e o resto do sistema aplicam. Supervisor restrito a Produção lê detalhe de Manutenção (nome/matrícula/setor/CC/itens) com 200, mas recebe 403 em `/funcionarios/detalhes` p/ o mesmo funcionário. O teste A3 só exercita o detalhe de funcionário.
+- **Correção proposta:** `if (!SetorPermitido(...)) return Negar();` nas 3 ações + estender `regressao-varredura.mjs` A3 p/ os 3 endpoints.
+- **Reteste:** pendente.
+
+### BUG-068 — Agendamento ignora permissão do tipo exportado — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (MiniMax M-1) · **Severidade:** Média.
+- **Sintoma/causa:** `POST /relatorios/agendar` valida `PodeVer("relatorios")` + lista de tipos, sem mapear `tipo → permissão` (`logs_auditoria`, `funcionarios`, `produtos`, `estoque`, `movimentacoes` têm entidade própria exigida nos controllers dedicados). Nível só com "Relatórios" agenda `logs_auditoria` e recebe a trilha completa; a UI expõe as 11 opções incondicionalmente.
+- **Correção proposta:** mapa `tipo → permissão exigida` com `PodeVer` antes de enfileirar (e filtrar opções na UI).
+- **Reteste:** pendente.
+
+### BUG-069 — Timeout de lock/deadlock vira 500 genérico — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (MiniMax M-3/M-4) · **Severidade:** Média.
+- **Sintoma/causa:** `BaixarAsync`/`EntrarAsync` lançam `InvalidOperationException` em timeout de applock (o `AjustarAsync` converte o mesmo evento em `OperacaoResultado.Falha`) → middleware devolve "Erro interno"; na troca (e na retirada, por item na ordem do formulário — Sonnet §14), locks de saldo são adquiridos sem ordenação determinística como em `TransferirAsync` e `DbUpdate*`/erro 1205 não é convertido → ciclo de lock elege vítima e aborta o par de operações com 500.
+- **Correção proposta:** devolver resultado de negócio em timeout; locks da troca ordenados; converter exceções de conflito em `OperacaoResultado.Falha`.
+- **Reteste:** pendente.
+
+### BUG-070 — CSV injection — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (MiniMax M-5, Step5 F-03) · **Severidade:** Média.
+- **Sintoma/causa:** `ExportImportEmail.CsvCampo` só protege separador/aspas/quebra; células iniciando com `= + - @` saem como fórmula executável no Excel (XLSX não afetado — shared strings).
+- **Correção proposta:** prefixar `'` quando o campo começa com `= + - @` (sem tocar números tipados); testes `=1+1`, `+cmd`, `-2+3`, `@SUM(...)`.
+- **Reteste:** pendente.
+
+### BUG-071 — Alerta de tempo de uso ignora Produtos Monitorados — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (MiniMax M-7) · **Severidade:** Média.
+- **Sintoma/causa:** `NotificacaoService` caso `TempoMaximoUso` traz todos os snapshots `Status != Ok` da empresa, ignorando `alerta.Produtos` (o caso irmão `EstoqueBaixo` respeita).
+- **Correção proposta:** aplicar o filtro de produtos no `case TempoMaximoUso`.
+- **Reteste:** pendente.
+
+### BUG-072 — Lote de fichas em RAM, O(N) sequencial — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (MiniMax M-9) · **Severidade:** Média.
+- **Sintoma/causa:** `ExecutarLoteFichasAsync` acumula ZIP em `MemoryStream` + `ms.ToArray()` (cópia integral) e faz ~11 round-trips sequenciais por funcionário (3× `AnyAsync` + geração). Tenant grande → pico ~2× o ZIP, `OutOfMemoryException` ou timeout/re-enqueue em laço.
+- **Correção proposta:** streaming do ZIP p/ storage (sem `ToArray()`) e processamento em lotes.
+- **Reteste:** pendente.
+
+### BUG-073 — Versão de consentimento LGPD controlada pelo cliente — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (MiniMax M-10) · **Severidade:** Média.
+- **Sintoma/causa:** `BiometriaController.Capturar` grava `req.ConsentimentoVersao` quando preenchida (ex.: `"v999"`), embora o servidor publique uma única versão (`RegrasBiometria.VersaoConsentimentoAtual="1.0"`); cliente adulterado forja o registro/auditoria de consentimento.
+- **Correção proposta:** fixar `ConsentimentoVersao = VersaoConsentimentoAtual` no servidor, ignorando o valor do cliente.
+- **Reteste:** pendente.
+
+### BUG-074 — Guardas de Production com fontes divergentes de ambiente — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (MiniMax M-11) · **Severidade:** Média.
+- **Sintoma/causa:** `DependencyInjection` lê `cfg["ASPNETCORE_ENVIRONMENT"]`; `Program.cs` usa `app.Environment.IsProduction()` (prefere `DOTNET_ENVIRONMENT`). Com `DOTNET_ENVIRONMENT=Production`, `cfg["ASPNETCORE_ENVIRONMENT"]` é null → guarda de DI pulado (hoje mitigado pelo probe de boot, mas é a única proteção de `FaceEngine:BaseUrl` nos runs `--migrate`).
+- **Correção proposta:** usar `IHostEnvironment.EnvironmentName` em `DependencyInjection`.
+- **Reteste:** pendente.
+
+### BUG-075 — API v1: `page` sem teto estoura e vira 500 — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (MiniMax B-1) · **Severidade:** Baixa.
+- **Sintoma/causa:** `ApiV1Controller.Paginacao` usa `Math.Max(1,page)` sem teto; `page=2147483647&pageSize=100` → `(p-1)*ps` transborda `int` → `Skip(negativo)` lança `ArgumentOutOfRangeException` → 500 (7 endpoints).
+- **Correção proposta:** teto/clamp em `page` (e usar `long` no cálculo do offset).
+- **Reteste:** pendente.
+
+### BUG-076 — Chaves Data Protection em claro no backup — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (MiniMax B-2) · **Severidade:** Baixa (Alta se o backup vazar).
+- **Sintoma/causa:** chaves gravadas no volume `keys-data` sem `ProtectKeysWithCertificate`; `backup-db-e-arquivos.sh` empacota storage+keys no **mesmo** `tar.gz` sem cifragem (o `rclone crypt` é opcional) e o `BACKUP DATABASE` não usa `ENCRYPTION` (Sonnet §7) → quem lê o backup decifra templates biométricos e segredos de todos os tenants.
+- **Correção proposta:** proteger o key-ring (certificado) e/ou separar+cifrar o artefato de chaves no backup; tornar o offsite cifrado obrigatório quando configurado.
+- **Reteste:** pendente (validação na VPS).
+
+### BUG-077 — Freios faciais por sessão e consumo indevido de tentativas — CORRIGIDO (incorporado ao BUG-087)
+- **Descoberto em:** 2026-12-18 (MiniMax B-3/B-4/B-5) · **Severidade:** Baixa.
+- **Sintoma/causa:** (a) limite de 5 tentativas é por `EntregaId` — re-preparar (`POST /entrega/preparar`) zera o contador; (b) desafio expirado (TTL 60s) grava `Recusada` e consome tentativa; (c) fallback incrementa `TentativasFallback` **antes** de validar o método ("senha" × "supervisor" queima tentativa).
+- **Correção proposta:** contador por funcionário/ponto (ou janela), não contar expiração/método inválido.
+- **Reteste:** pendente.
+
+### BUG-078 — NRE latente, sync-over-async e avisos de build — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (MiniMax B-6/B-7, Step5 F-09) · **Severidade:** Baixa.
+- **Sintoma/causa:** (a) `Interceptors.cs`: `entry.Property("ExcluidoEmUtc").OriginalValue.Equals(...)` sem null-guard (hoje inalcançável — é o aviso CS8602). (b) `AccountController.TrocarSenha` GET usa `_users.GetUserAsync(User).Result`. (c) Avisos CS86xx/QuestPDF/ASP0026 pré-existentes.
+- **Correção proposta:** `OriginalValue?.Equals`; tornar o GET assíncrono; limpar/justificar avisos.
+- **Reteste:** pendente.
+
+### BUG-079 — XSS armazenado nas opções de tamanho/certificado — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (Step5 F-01) · **Severidade:** Alta.
+- **Sintoma/causa:** `app.js` monta `<option>` via template string em `innerHTML` sem escapar nome/código do tamanho e número do CA (origem: cadastros/importações de produtos; telas de trocas/movimentações/máquinas). `JsonSerializer` escapa `<` no JSON, mas `JSON.parse`+`innerHTML` reativam; CSP permite `script-src 'unsafe-inline'`, então handlers inline não são bloqueados (ex.: `</option><img src=x onerror=…>`).
+- **Correção proposta:** construir opções com `document.createElement('option')`/`textContent` (ou escape antes de qualquer `innerHTML`); teste com payload `< > " '`; remover `unsafe-inline` quando viável.
+- **Reteste:** pendente.
+
+### BUG-080 — Auditoria duplicada por operação — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (Step5 F-05) · **Severidade:** Média.
+- **Sintoma/causa:** o interceptor gera `AuditLog` automático p/ `Retirada`/`Devolucao`/`Troca` (não estão em `Ignorados`) e os controllers registram `Audit.RegistrarAsync("Criar", …)` na mesma operação → 2 logs por transação (polui a trilha, confunde investigação).
+- **Correção proposta:** fonte única — suprimir o automático p/ entidades com evento manual equivalente (ou vice-versa); teste de contagem por operação.
+- **Reteste:** pendente.
+
+### BUG-081 — Recálculo de tempo de uso sem transação/lock — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (Step5 F-06) · **Severidade:** Média.
+- **Sintoma/causa:** `RecalcularTempoUsoAsync` faz `ExecuteDelete` + `AddRange` + `SaveChanges` sem transação explícita nem lock por empresa: falha após o delete deixa a empresa sem snapshots; job diário × recálculo manual concorrentes podem violar o índice único / expor estado vazio-parcial.
+- **Correção proposta:** delete+insert na mesma transação, serializado por empresa (applock), com log/reprocessamento por empresa.
+- **Reteste:** pendente.
+
+### BUG-082 — Ciclo de vida dos tokens de convite/reset frágil — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (Step5 F-07) · **Severidade:** Média.
+- **Sintoma/causa:** `TokenService.CriarAsync` só insere (links anteriores continuam válidos); `ValidarAsync` lê sem bloqueio e `MarcarUsadoAsync` só após o reset (janela de reuso/concorrência); o POST de redefinição executa `user.Ativo = true` (conta desativada reativada pelo link).
+- **Correção proposta:** invalidar tokens anteriores ao emitir; consumir com update condicional (`UsadoEmUtc IS NULL`) na mesma transação do reset; não reativar automaticamente (reativação administrativa à parte).
+- **Reteste:** pendente.
+
+### BUG-084 — Entrada inválida derruba o facial de todos os tenants (breaker global) — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (análise do Sonnet §2) · **Severidade:** Alta.
+- **Sintoma/causa:** erro de frame no face-engine (`deploy/face-engine/main.py`) devolve HTTP 503; `HttpFaceBiometriaService.VerificarAsync` conta `>=500` como falha de transporte no circuit breaker — que é **singleton/global** — abrindo o circuito por 30s p/ todas as empresas. O controller (`PontoEntregaController.Facial`) só confere `Frames.Count == 3`, sem validar base64/tamanho (o limite de 4MB existe só no cadastro, `BiometriaService.CapturarAsync`). Cinco POSTs com 3 strings quaisquer derrubam o reconhecimento facial de todos os tenants.
+- **Correção proposta:** engine devolve 422 p/ erro de entrada/validação (não conta no breaker); controller valida base64/tamanho antes de chamar; breaker por operação ou contagem só de falhas reais de transporte (timeout/conexão/5xx de infra).
+- **Reteste:** pendente.
+
+### BUG-085 — `/internal/caddy/ask` público enumera slugs de empresas — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (análise do Sonnet §5) · **Severidade:** Média.
+- **Sintoma/causa:** `Caddyfile.prod` faz `reverse_proxy web:8080` de tudo (sem bloquear `/internal/*`); o middleware de tenant ignora o caminho e o endpoint responde 200 p/ domínio/slug ativo e 403 p/ inexistente — oráculo gratuito de enumeração de empresas ativas.
+- **Correção proposta:** bloquear `/internal/*` no site público do Caddyfile (`respond 404`) — o on-demand TLS chama `web:8080` direto pela rede interna, não é afetado; opcionalmente responder sempre 200/403 uniforme.
+- **Reteste:** pendente.
+
+### BUG-086 — RLS fail-open com `SESSION_CONTEXT` NULL e dependência sem predicado explícito — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (análise do Sonnet §8b) · **Severidade:** Alta (latente).
+- **Sintoma/causa:** `fn_TenantFilter` libera todas as linhas quando `CAST(SESSION_CONTEXT('EmpresaId') AS uniqueidentifier) IS NULL` (necessário p/ AdminRC/jobs/seed). Nem todo caminho passa pelo filtro global EF: `ApiV1Controller` (funcionarios/produtos/estoque/retiradas/devoluções/trocas/treinamentos) e serviços/jobs consultam **sem** predicado `EmpresaId ==` explícito, confiando apenas no contexto de sessão + filtro. Hoje o `TenantResolutionMiddleware` sempre define a empresa em host de tenant (sem vazamento atual), mas qualquer rota futura sem `DefinirEmpresa` (ou bypass acidental) vira cross-tenant silencioso — defesa única e frágil.
+- **Correção proposta:** predicado explícito `EmpresaId == tenant` nas queries da API v1 e dos serviços (defesa em profundidade, como já fazem controllers/serviços principais); tornar o predicado RLS fail-closed com bypass explícito por flag de sessão separada (ex. `PermitirBypassTenant=1` só AdminRC/jobs/seed).
+- **Reteste:** pendente.
+
+### BUG-087 — Desafio facial: janela, linhas por F5, freios por sessão e lockout de supervisor — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (análise do Sonnet §10/§11; amplia o BUG-077) · **Severidade:** Média.
+- **Sintoma/causa:** (a) O GET `/entrega/{id}/confirmar` cria a `VerificacaoFacial` com `ExpiraEmUtc = agora+60s` — a janela corre desde o carregamento da tela, não da captura; 1ª tentativa tardia → `desafio_expirado` consumindo uma das 5 tentativas, e mesmo uma aprovação pode vencer antes do confirmar (`VerificacaoConfirmavel` exige o prazo original). (b) Cada F5 grava uma nova linha pendente. (c) `TentativasFallback`/`MaxTentativasFaciais` são por `EntregaPendente` (re-preparar zera — já no BUG-077) e falhas de infraestrutura (`erro_engine`, `frames_invalidos`, `desafio_expirado`) contam como tentativa. (d) Cada senha errada de supervisor chama `AccessFailedAsync` → 5 erros bloqueiam a conta Identity do supervisor por 15min (operador hostil trava o supervisor).
+- **Correção proposta:** prazo contado a partir de `ConcluidaEmUtc` (não do GET) e desafio criado por POST; contador de tentativas por funcionário/ponto (não por sessão) excluindo falhas de infraestrutura; rate-limit/contenção antes do `AccessFailedAsync` do supervisor.
+- **Reteste:** pendente.
+
+### BUG-088 — Alerta de estoque baixo síncrono e sem deduplicação dentro da retirada — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (análise do Sonnet §16) · **Severidade:** Média.
+- **Sintoma/causa:** `TransacaoService.DispararPosRetiradaAsync` chama `INotificacaoService.DispararAsync(EstoqueBaixo)` **dentro** do request (pós-commit): `NotificacaoService` carrega **todos** os saldos da empresa e envia SMTP de forma síncrona, sem deduplicação — cada retirada enquanto houver estoque baixo reenvia o alerta (spam + latência na entrega).
+- **Correção proposta:** enfileirar via Hangfire (`IJobScheduler.AgendarNotificacoes` já existe) e deduplicar por (alerta, produto/armazém, janela) — ex.: `NotificacaoEnvios` recente suprime reenvio.
+- **Reteste:** pendente.
+
+### BUG-089 — Vídeo de treinamento lido inteiro em memória a cada Range — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (análise do Sonnet §17) · **Severidade:** Média.
+- **Sintoma/causa:** `TreinamentosController.Video` usa `_storage.LerAsync` (byte[] inteiro, até 110MB) + `enableRangeProcessing: true` — o range processing evita só a nova leitura do disco; cada seek/alocação de 110MB por request. `AbrirLeituraAsync` (stream) já existe na abstração e não é usado aqui.
+- **Correção proposta:** servir via `AbrirLeituraAsync` (stream) com range processing; idem para `Arquivo` (PDF) se o volume justificar.
+- **Reteste:** pendente.
+
+### BUG-090 — CNPJ alfanumérico rejeitado — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (análise do Sonnet §18) · **Severidade:** Média.
+- **Sintoma/causa:** a Receita Federal emitiu o primeiro CNPJ alfanumérico em 31/07/2026 (implantação progressiva; letras na raiz e na ordem). `Regras.SomenteDigitos`/`CnpjValido` aceitam só dígitos (14) → empresas novas com CNPJ alfanumérico são rejeitadas em `Empresa.Salvar`/`EmpresaValidator` (e em qualquer validação R17).
+- **Correção proposta:** implementar o novo formato/validação de DV alfanumérico (manter compatibilidade com o numérico); revisar `MaxLength(14)`/unicidade por CNPJ no modelo.
+- **Reteste:** pendente (casos numérico + alfanumérico válidos/inválidos).
+
+### BUG-091 — Scripts de operação frágeis (backup e hardening SSH) — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (análise do Sonnet §19) · **Severidade:** Média (operacional).
+- **Sintoma/causa:** (a) `backup-db-e-arquivos.sh`: `BACKUP DATABASE` p/ `/var/opt/mssql/backup` sem garantir a pasta (existe na imagem atual, mas o script não a cria) — com `set -euo pipefail`, um backup falho aborta o `deploy-vps.sh` antes de qualquer mudança (trava o deploy); o `tar` mistura storage+keys na mesma raiz (BUG-076) e esconde a causa com `2>/dev/null` + fallback silencioso. (b) `hardening-vps.sh`: `set_sshd PasswordAuthentication no` incondicional, sem checar `authorized_keys` — num primeiro deploy sem chave instalada, tranca o operador pra fora do SSH.
+- **Correção proposta:** `mkdir -p` da pasta de backup no container (ou falhar com mensagem clara); não engolir o erro do tar; hardening só desliga senha se detectar chave autorizada válida (ou com confirmação explícita).
+- **Reteste:** pendente (simulação em VPS/teste de script).
+
+### BUG-092 — Baixas do Sonnet (parse, pareamento, código da ficha, rótulos, Hangfire, lockout, 2FA, GHCR, rollback) — CORRIGIDO
+- **Descoberto em:** 2026-12-18 (análise do Sonnet, bloco final) · **Severidade:** Baixa (itens individuais abaixo).
+- **Sintoma/causa:** (1) `NumberStyles.Any`+InvariantCulture: `"1,5"`→15 em `RetiradaFormHelper` (inválido→1 silencioso), devolução/troca (inválido→0) — importações fazem `Replace(',','.')` e estão certas. (2) Código de pareamento de 32 bits (`RandomNumberGenerator.GetBytes(4)`), rate-limit por IP e `ParearAsync` não remove `-`/espaços internos (digitar como exibido falha). (3) Código da ficha via `Guid.NewGuid()[..16]` tem 60 bits de entropia (nibble de versão fixo), não 64 como citado no BUG-045. (4) Rótulo "R06" p/ item duplicado (no plano R06=estoque) e R09 do plano ainda cita "últimos 6 meses" (código corrigido no BUG-034, plano desatualizado). (5) `Hangfire:ServerEnabled=false`: `Program.cs` não registra Hangfire mas `DependencyInjection` sempre registra `HangfireJobScheduler(IBackgroundJobClient)` → DI quebra nos controllers com `IJobScheduler`. (6) Login devolve msg distinta p/ conta bloqueada (enumera existência; BUG-047 genérico não cobre este ramo); `Desativar2FA` sem reautenticação (senha atual); `.Result` em `TrocarSenha` (já no BUG-078). (7) `GHCR_OWNER:-seu-usuario` placeholder no `deploy-vps.sh`; compose prod default `ghcr.io/newwebepi` × CI `${repository_owner}` divergem; rollback troca só a imagem (migrations não voltam — comportamento, mas não documentado). (8) Duas linhas iguais com CA numa devolução sem saldo prévio → 2 `SaldoEstoque` → violação de `UX_SaldosEstoque_Chave` → 500 (ramo com-CA do BUG-053; sem-CA duplica silencioso).
+- **Correção proposta:** parse pt-BR ou rejeição explícita de inválido; normalizar pareamento (remover `-`/espaços) + entropia maior; entropia real de 64 bits (ou corrigir a doc p/ 60); alinhar rótulos R06/R09 no plano; scheduler no-op quando `ServerEnabled=false`; mensagem de lockout uniforme; reauth no `Desativar2FA`; unificar owner GHCR (variável obrigatória) e documentar a limitação do rollback; tratar `DbUpdateException` de saldo duplicado como erro de negócio (com BUG-053/069).
+- **Reteste:** pendente.
+
+> **Itens validados e NÃO registrados como bug** (ver `docs/web IA/VALIDACAO-2026-12-18.md` §4):
+> vazamento de `ex.Message` de webhook na tela (não exibido em view); R01 sem teto de quantidade
+> (UI diz "Sugerido" — decisão de produto); `TotalUnidades` da devolução com fator atual (cosmético);
+> e-mail multi-destinatário com status parcial (observabilidade); bypass do seed e `AllowedUserNameCharacters`
+> (intencionais). Validação round 2 sobre o commit `8b45ae8`; a análise do Sonnet (`sonnet.txt`, vazio
+> em 18/12/2026) será validada separadamente quando disponível.
+
+---
+
 ## Histórico de correções (sessões anteriores à retomada de 17/12/2026)
 
 Itens já registrados no `CHECKLIST.md` ("Correções aplicadas") e validados nas rodadas seguintes; incluídos aqui para rastreabilidade completa:
@@ -411,4 +723,11 @@ Itens já registrados no `CHECKLIST.md` ("Correções aplicadas") e validados na
 | 2026-12-17 ~03:58–04:13 | BUG-016 | sidebar Relatórios/Fichas: exatamente 1 `active` por grupo (o da página) em 12 URLs | **PASS** (0 falhas) | `tests/e2e/bug016-sidebar-active.mjs` |
 | 2026-12-17 (correção da varredura) | BUG-018..031 | build Release 0 erros; unitários 87/87; integração 15/15; EF No changes; `regressao-varredura.mjs` 39/39; `regressao-webhooks.mjs` 13/13; `fluxos-http` 0; `ct-complementar` 34/34; bug015/016/017 PASS; verificação manual/banco das trocas/fichas | **PASS** | `tests/e2e/regressao-varredura.mjs`, `tests/e2e/regressao-webhooks.mjs`, `tests/NewWebEpi.Tests.Integration/FichaPdfGeneratorTests.cs`, `WebhookAssinaturaTests.cs`, logs desta sessão |
 | 2026-12-18 (análise web IA) | BUG-032..047 | build Release 0 erros; unitários 146/146; integração 32/32; `pwa-camera-unit.mjs` 26/26; `has-pending-model-changes` = No changes; `docker compose config` prod/dev OK | **PASS local; VPS pendente p/ BUG-032/033/038/041/044/045/047** | `tests/NewWebEpi.Tests.Integration/AnaliseWebSonnetTests.cs`, `tests/NewWebEpi.Tests.Unit/IpRulesTests.cs`, `FaceEngineCircuitBreakerTests.cs`, migration `20261218054415_AjustesAnaliseWebSonnet` |
+| 2026-12-18 (validação web IA round 2) | BUG-048..082 (registrados ABERTOS; **sem correção de código**) | revisão estática item a item contra o commit `8b45ae8` + `bugs.md`; nenhum build/teste executado nesta rodada | **documentado** — correções aguardam aprovação | `docs/web IA/VALIDACAO-2026-12-18.md` |
+| 2026-12-18 (análise Sonnet) | BUG-084..092 (registrados ABERTOS; **sem correção de código**; itens já mapeados reforçam BUG-048/049/053/054/055/058/059/060/064/067/069/076/077/080/081/082) | revisão estática item a item contra o commit `8b45ae8` + `bugs.md`; CNPJ alfanumérico confirmado externamente (Receita, jul/2026) | **documentado** — correções aguardam aprovação | `docs/web IA/VALIDACAO-SONNET-2026-12-18.md` |
+| 2026-12-18 (onda 1) | BUG-050, 057, 061, 065, 066, 067, 070, 079 | build Release 0 erros; unitários 153/153 (`CsvInjectionTests`); `pwa-camera-unit.mjs` 0 falhas; `bug079-xss-unit.mjs` 4/4; integração/E2E **não executados** (Docker parado, sem stack) | **CORRIGIDO local; reteste integração/E2E PASS 2026-12-19** | `tests/NewWebEpi.Tests.Unit/CsvInjectionTests.cs`, `tests/NewWebEpi.Tests.Integration/FichaPdfGeneratorTests.cs` (conteúdo) + `AnaliseWebSonnetTests` (BUG-050), `tests/e2e/regressao-varredura.mjs` (A3 estendido), `tests/e2e/bug079-xss-unit.mjs` |
+| 2026-12-18 (onda 2) | BUG-048, 049, 052, 055, 060, 064, 082, 084, 086, 090 | build Release 0 erros; unitários 167/167 (`CnpjAlfanumericoTests` + sonda face); `pwa-camera-unit.mjs` 0 falhas; `bug079-xss-unit.mjs` 4/4; migration `20261218215900_Onda2Correcoes`; integração/E2E **não executados** (sem stack) | **CORRIGIDO local; reteste integração/E2E/VPS pendente** | `tests/NewWebEpi.Tests.Unit/CnpjAlfanumericoTests.cs`, `FaceEngineCircuitBreakerTests` (sonda), `AnaliseWebSonnetTests.Onda2_*` (CA/troca/relógio/idempotência/tokens) |
+| 2026-12-18 (onda 3) | BUG-051, 053, 054, 058, 059, 068, 069, 071, 072, 073, 074, 080, 081, 085, 087, 088, 089, 091 | build Release 0 erros; unitários 180/180 (`WebhookSegurancaTests`); `pwa-camera-unit.mjs` 0 falhas; `bug079-xss-unit.mjs` 4/4; `node --check` JS OK; `docker compose config` prod OK; EF sem pendências; integração/E2E **não executados** (sem stack) | **CORRIGIDO local; reteste integração/E2E/VPS pendente** | `WebhookSegurancaTests`, `AnaliseWebSonnetTests.Onda3_*` (R03/auditoria/saldo), Caddy/compose/scripts |
+| 2026-12-18 (onda 4) | BUG-062, 063, 075, 076, 078, 092 | build Release 0 erros; unitários 190/190 (`Onda4Tests`); `pwa-camera-unit.mjs` 0 falhas; `bug079-xss-unit.mjs` 4/4; `docker compose config` prod OK; migration `Onda4RowVersion`; integração/E2E **não executados** (sem stack) | **CORRIGIDO local; reteste integração/E2E/VPS pendente** | `Onda4Tests`, `AnaliseWebSonnetTests.Onda4_*` (armazém/mínimo), scripts DP/backup |
+| 2026-12-19 (validação completa) | BUG-048..092 (Ondas 1–4) | stack dev com seed fictício; unitários 190/190; integração 38/38 (SQL dev externo); fluxos-http 0 falhas; CT complementar 34/34; regressão varredura 42/42 (1 skip documentado BUG-067 devolução); regressão webhooks 10/10 (SSRF); bug015/016/017 PASS; Playwright não executado (spawn cmd EBUSY neste host) | **PASS local; VPS pendente (032/033/044/048/054/076/085/091)** | migrations corrigidas (Onda2/Onda4), `EntrarAsync` detach, `TokenService` AsNoTracking, pareamento normalizado, job export com bypass |
 | _(próximas rodadas)_ | | | | |

@@ -236,6 +236,12 @@ public sealed class EntregaOnlineTests
 
         var p2 = await CriarPendenteAsync(scope, c);
         var expirada = await CriarVerificacaoAsync(scope, c, p2, expiraEm: DateTimeOffset.UtcNow.AddSeconds(-5));
+        // BUG-087: o prazo de confirmação conta da conclusão da verificação (não do desafio);
+        // uma verificação recém-concluída dentro da janela é confirmável. Simula conclusão antiga via SQL.
+        await _fx.ExecutarSqlAsync("EXEC sp_set_session_context @key=N'PermitirBypassTenant', @value=1, @read_only=0; UPDATE VerificacoesFaciais SET ConcluidaEmUtc = @c WHERE Id = @id",
+            new Microsoft.Data.SqlClient.SqlParameter("@c", DateTimeOffset.UtcNow.AddMinutes(-5)),
+            new Microsoft.Data.SqlClient.SqlParameter("@id", expirada));
+        db.ChangeTracker.Clear();
         var r2 = await ConfirmarFacialAsync(scope, c, p2, expirada);
         Assert.False(r2.Ok);
         Assert.Contains("expirou", r2.Mensagem ?? "", StringComparison.OrdinalIgnoreCase);
@@ -552,7 +558,7 @@ public sealed class EntregaOnlineTests
 
         var codigo = await bio.GerarCodigoPareamentoAsync(pontoId);
         Assert.True(codigo.Ok, codigo.Erro);
-        Assert.Matches("^[0-9A-F]{4}-[0-9A-F]{4}$", codigo.Codigo!);
+        Assert.Matches("^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$", codigo.Codigo!);
 
         var empresaB = _fx.EmpresaIdPorSlug("empresa-b");
         var (scopeB, _, _) = Abrir(empresaB);

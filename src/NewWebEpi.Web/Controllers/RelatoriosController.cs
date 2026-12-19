@@ -154,13 +154,29 @@ public class RelatoriosController : BaseController
         return File(arquivo.Bytes, arquivo.ContentType, arquivo.NomeArquivo);
     }
 
+    // BUG-068: mapa tipo → permissão exigida (espelha os controllers dedicados).
+    private static readonly Dictionary<string, string> PermissaoPorTipo = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["retiradas"] = "retiradas",
+        ["devolucoes"] = "devolucoes",
+        ["trocas"] = "trocas",
+        ["treinamentos"] = "treinamentos",
+        ["tempo_uso"] = "funcionarios",
+        ["funcionarios"] = "funcionarios",
+        ["produtos"] = "produtos",
+        ["estoque"] = "estoque",
+        ["movimentacoes"] = "movimentacoes",
+        ["logs_auditoria"] = "logs_auditoria",
+        ["logs_operacionais"] = "logs_operacionais"
+    };
+
     [HttpPost("/relatorios/agendar")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Agendar(string tipo, int formato = 1, [FromForm] RelatorioFiltro filtro = null!, CancellationToken ct = default)
     {
         if (!await PodeVer("relatorios")) return Negar();
-        var permitidos = new[] { "retiradas", "devolucoes", "trocas", "treinamentos", "tempo_uso", "funcionarios", "produtos", "estoque", "movimentacoes", "logs_auditoria", "logs_operacionais" };
-        if (!permitidos.Contains(tipo)) { Erro("Tipo de exportação inválido."); return Redirect("/relatorios"); }
+        if (!PermissaoPorTipo.TryGetValue(tipo ?? "", out var entidade)) { Erro("Tipo de exportação inválido."); return Redirect("/relatorios"); }
+        if (!await PodeVer(entidade)) return Negar();
         filtro ??= new RelatorioFiltro();
         filtro.Formato = formato;
         filtro.SetoresPermitidos = Tenant.SetoresPermitidos?.ToList();

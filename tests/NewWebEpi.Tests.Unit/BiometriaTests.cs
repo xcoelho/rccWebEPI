@@ -99,6 +99,7 @@ public class BiometriaTests
         var codigo = CodigoEntrega.Gerar();
         Assert.Matches("^EPI-[A-Z2-9]{4}-[A-Z2-9]{4}$", codigo);
         var pareamento = CodigoEntrega.GerarCodigoPareamento();
-        Assert.Matches("^[0-9A-F]{4}-[0-9A-F]{4}$", pareamento);
+        // BUG-092.2: 8 bytes (64 bits), 4 blocos de 4 hex.
+        Assert.Matches("^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$", pareamento);
     }
 }

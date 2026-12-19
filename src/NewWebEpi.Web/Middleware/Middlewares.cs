@@ -49,6 +49,9 @@ public sealed class TenantResolutionMiddleware
             return;
         }
 
+        // BUG-086: host AdminRC/seed/jobs usa bypass explícito (fail-closed p/ tenant sem contexto).
+        if (isAdminHost) tenant.DefinirBypass(true);
+
         Empresa? empresa = null;
         if (slug != null)
         {

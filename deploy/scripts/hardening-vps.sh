@@ -50,7 +50,14 @@ set_sshd() {
     echo "${chave} ${valor}" >> "${SSHD}"
   fi
 }
-set_sshd PasswordAuthentication no
+# BUG-091: só desliga senha se houver chave autorizada (não tranca o operador pra fora).
+if grep -qE '^\s*(ssh-rsa|ssh-ed25519|ecdsa-sha2-|sk-)' "${HOME:-/root}/.ssh/authorized_keys" 2>/dev/null \
+   || grep -qE '^\s*(ssh-rsa|ssh-ed25519|ecdsa-sha2-|sk-)' /root/.ssh/authorized_keys 2>/dev/null; then
+  set_sshd PasswordAuthentication no
+  echo "Chave autorizada detectada: PasswordAuthentication desligado."
+else
+  echo "AVISO: nenhuma chave em authorized_keys — mantendo PasswordAuthentication (instale a chave e rode de novo)." >&2
+fi
 set_sshd PubkeyAuthentication yes
 set_sshd PermitRootLogin no
 set_sshd X11Forwarding no

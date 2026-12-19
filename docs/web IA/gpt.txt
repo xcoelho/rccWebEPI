@@ -1,0 +1,131 @@
+Análise do sistema EPI — bugs e inconsistências
+Analisei a estrutura do projeto, os controllers, serviços, entidades, regras de negócio, telas, testes e scripts de implantação.
+
+Encontrei problemas reais de integridade de estoque e um risco crítico no módulo biométrico, além de falhas de validação e proteção contra operações duplicadas. Não significa que o sistema inteiro esteja comprometido, mas há pontos que eu corrigiria antes de colocá-lo em produção.
+1. Problemas encontrados
+1. Motor facial pode aprovar qualquer pessoa
+Crítico — P0
+
+Arquivos envolvidos:
+- deploy/face-engine/main.py — linhas 3–7, 25–27 e 82–106
+- deploy/docker-compose.prod.yml — linhas 50–59
+- deploy/scripts/deploy-vps.sh — linhas 51–53
+- src/NewWebEpi.Web/Program.cs — linhas 178–207
+O motor facial incluído no projeto é explicitamente um stub: não executa reconhecimento facial nem prova de vivacidade de verdade.
+
+O problema vai além de estar incompleto: para frames não vazios, a implementação pode devolver score=96 e liveness=true sem comparar o rosto com a pessoa cadastrada.
+
+Além disso, o /health informa o nome e a versão do motor usando variáveis de ambiente. A verificação de produção considera esses valores para identificar o placeholder. Assim, configurar nomes com aparência de modelo real pode fazer a checagem passar sem que o motor tenha sido substituído.
+
+Outro agravante: o script de deploy executa docker compose ... up -d --build face-engine, reconstruindo o código local do stub.
+
+Correção necessária: substituir o stub por um motor facial real, validar sua identidade por um mecanismo confiável e ajustar o deploy para utilizar a imagem efetiva desse motor, sem reconstruir o placeholder. Não habilitaria a confirmação facial em produção antes disso.
+
+Observação: a confirmação biométrica começa desabilitada na configuração documentada. O risco aparece caso ela seja ativada com essa implementação.
+2. Devolução e troca podem misturar certificados CA
+Alto — P1
+
+Arquivos envolvidos:
+- src/NewWebEpi.Web/Controllers/TransacoesControllers.cs — linhas 44–74
+- src/NewWebEpi.Web/Views/Devolucoes/Nova.cshtml — linhas 91–94
+- src/NewWebEpi.Web/Views/Trocas/Nova.cshtml — linhas 99–102
+- src/NewWebEpi.Infrastructure/Services/TransacaoService.cs — linhas 507–538, 581–612 e 652–727
+Este é um problema importante de rastreabilidade do estoque.
+
+A rotina agrupa itens por produto e tamanho, mas não inclui o certificado de aprovação nessa agrupação. Depois, escolhe o CA da retirada mais recente e utiliza esse certificado na operação.
+
+Exemplo:
+Retirada	Produto	Tamanho	CA	Quantidade
+1	Luva	M	CA 100	2
+2	Luva	M	CA 200	3
+A tela pode apresentar os dois registros como uma única disponibilidade de 5 unidades, utilizando o CA 200.
+
+Se o funcionário devolver 2 unidades originalmente entregues com CA 100, o sistema pode lançar essas unidades novamente no estoque do CA 200.
+
+Isso compromete a rastreabilidade e pode deixar os saldos por certificado incorretos.
+
+Correção necessária: incluir o CA no agrupamento e na validação da quantidade devolvível. Uma alternativa mais robusta é identificar a retirada original (RetiradaItemId) em cada devolução e troca, validando a correspondência com o certificado.
+3. Produto inativo ainda pode ser entregue
+Médio — P2
+
+Arquivos envolvidos:
+- src/NewWebEpi.Web/Controllers/EstoqueControllers.cs — linhas 77–91
+- src/NewWebEpi.Infrastructure/Services/RetiradaPreparoService.cs — linhas 45–72
+- src/NewWebEpi.Infrastructure/Services/TransacaoService.cs — linhas 69–95
+- docs/manuais/manual-administrador.html — linha 319
+O sistema possui a opção de ativar ou desativar um produto. O manual também informa que produtos inativos não devem aparecer nas opções de retirada.
+
+Entretanto, o serviço de preparação da retirada carrega os produtos associados ao grupo sem filtrar Produto.Ativo.
+
+E existe outro problema: a validação da operação verifica se o produto pertence ao grupo e se não está bloqueado, mas não verifica se está ativo.
+
+Portanto, desativar um produto não garante que ele deixe de ser entregue. Ele pode continuar aparecendo na seleção e também pode ser aceito pelo servidor.
+
+Correção necessária: filtrar produtos ativos na preparação da retirada e rejeitar no serviço qualquer operação com produto inativo. A validação do servidor é indispensável, mesmo que a tela já esconda o produto.
+4. Autorização de supervisor não é verificada
+Médio — P2
+
+Arquivos envolvidos:
+- src/NewWebEpi.Web/Views/Retiradas/Nova.cshtml — linhas 138–142
+- src/NewWebEpi.Web/Views/PontoEntrega/Preparar.cshtml — linhas 129–132
+- src/NewWebEpi.Web/Helpers/RetiradaFormHelper.cs — linhas 24–30
+- src/NewWebEpi.Infrastructure/Services/TransacaoService.cs — linhas 98–102
+A regra de divergência de tamanho solicita autorização e justificativa.
+
+Porém, a tela aceita um checkbox e um campo de texto livre para informar quem autorizou. O serviço verifica se o campo foi preenchido, mas não confirma se a pessoa informada é realmente um supervisor autorizado.
+
+Na prática, um operador pode informar qualquer nome e preencher a justificativa para passar pela validação.
+
+Correção necessária: caso a regra exija autorização efetiva, implementar aprovação vinculada a uma conta com permissão de supervisor, registrando quem aprovou e quando. Se a intenção for apenas registrar uma autorização externa, a documentação deve deixar claro que o sistema não autentica o autorizador.
+5. Devoluções e trocas não têm idempotência
+Médio — P2
+
+Arquivos envolvidos:
+- src/NewWebEpi.Application/Dtos.cs — linhas 37–93
+- src/NewWebEpi.Web/Controllers/TransacoesControllers.cs — linhas 349–373 e 514–545
+- src/NewWebEpi.Infrastructure/Services/TransacaoService.cs — linhas 571–612 e 683–727
+- src/NewWebEpi.Infrastructure/Data/AppDbContext.cs — índice de idempotência da retirada, linhas 339–340
+As retiradas possuem chave de idempotência, mas devoluções e trocas não possuem mecanismo equivalente.
+
+Exemplo: o funcionário tem 3 unidades disponíveis para devolução. O operador devolve 1 unidade, mas a tela demora a responder. Ele clica novamente e o navegador envia a mesma operação.
+
+A segunda requisição pode ser aceita, porque ainda existe quantidade disponível para devolver.
+
+O sistema pode então registrar duas devoluções para uma única ação pretendida.
+
+Correção necessária: adicionar chave de idempotência também para devoluções e trocas, com índice único no banco e tratamento de reenvios. O bloqueio de concorrência existente ajuda a impedir excesso de quantidade, mas não substitui a idempotência.
+
+2. Outros pontos que merecem atenção
+Área	Observação	Prioridade
+Validade do CA	Não encontrei validação de validade do certificado nos caminhos de entrega. É necessário confirmar se CA vencido deve impedir a retirada.	A confirmar
+Estoque sem CA	O índice único dos saldos tem filtro para CertificadoId IS NOT NULL; saldos sem CA não contam com a mesma proteção no banco. Os bloqueios de aplicação reduzem o risco no fluxo normal, mas uma restrição adicional poderia fortalecer a integridade.	Baixa
+Biometria e LGPD	Consentimento, retenção, RIPD e homologação do fluxo precisam estar concluídos antes da ativação em produção.	Antes da produção
+Implantação	Backup, restauração e validação do ambiente real precisam ser comprovados, não apenas documentados.	Antes da produção
+3. Testes e verificações
+Consegui executar o teste:
+node tests/e2e/pwa-camera-unit.mjs
+
+
+27 aprovados
+0 falhas
+
+Os testes cobriram sintaxe dos arquivos JavaScript, captura e parada da câmera, mensagens, comportamento HTTPS e regras do service worker.
+
+Limitação importante: não consegui executar a compilação nem os testes .NET, pois o SDK dotnet não está instalado neste ambiente. Portanto, os achados acima são de revisão estática, e não de uma execução integral do sistema.
+
+Também encontrei testes de integração para devoluções envolvendo várias retiradas, mas eles usam o mesmo CA. Não encontrei teste cobrindo o cenário de duas retiradas do mesmo produto e tamanho com certificados diferentes.
+4. Ordem que recomendo para corrigir
+Ordem	Correção	Motivo
+1	Substituir e proteger o motor facial	Impedir confirmação de identidade falsa
+2	Corrigir agrupamento por CA	Proteger a integridade e rastreabilidade do estoque
+3	Bloquear produtos inativos no servidor	Impedir entregas indevidas
+4	Implementar autorização real de supervisor	Proteger a regra de divergência de tamanho
+5	Adicionar idempotência em devoluções e trocas	Evitar lançamentos duplicados
+6	Reforçar validações e testes de regressão	Evitar que os problemas retornem
+5. Minha avaliação geral
+O sistema possui uma estrutura razoavelmente organizada: separação por camadas, serviços específicos, controle de empresa, validações de estoque e mecanismos de concorrência. Também observei que existe um histórico de correções (bugs.md) e testes direcionados a problemas anteriores.
+
+Entretanto, os dois primeiros achados são particularmente importantes:
+- Biometria: não considero seguro ativar o módulo com o motor atualmente empacotado.
+- Estoque por CA: há um caminho concreto para alterar a classificação de lotes durante devoluções e trocas.
+Eu corrigiria esses dois pontos antes de ampliar os testes funcionais e fazer um piloto com usuários reais. Depois, criaria testes de regressão específicos para cada achado, incluindo operações simultâneas e reenvio de requisições.

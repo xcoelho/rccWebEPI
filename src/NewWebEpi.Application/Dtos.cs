@@ -6,6 +6,8 @@ public sealed record EmailMessage(string Para, string Assunto, string CorpoHtml,
 
 public sealed class ExportTable
 {
+    /// <summary>BUG-064: true quando o resultado filtrado excedeu o teto e foi truncado.</summary>
+    public bool Truncado { get; set; }
     public string[] Cabecalhos { get; init; } = Array.Empty<string>();
     public List<object?[]> Linhas { get; init; } = new();
     public ExportTable() { }
@@ -53,6 +55,9 @@ public sealed class RetiradaItemInput
     public bool TamanhoAutorizado { get; set; }
     public string? AutorizadoPor { get; set; }
     public string? MotivoAutorizacao { get; set; }
+    // BUG-051 (D3): autorização R03 autenticada (conta de supervisor + senha).
+    public Guid? SupervisorUsuarioId { get; set; }
+    public string? SupervisorSenha { get; set; }
 }
 
 public sealed class DevolucaoInput
@@ -61,6 +66,7 @@ public sealed class DevolucaoInput
     public Guid ArmazemId { get; set; }
     public string? Observacao { get; set; }
     public Guid? RetiradaItemId { get; set; }
+    public Guid? ChaveIdempotencia { get; set; }
     public List<DevolucaoItemInput> Itens { get; set; } = new();
 }
 
@@ -78,6 +84,7 @@ public sealed class TrocaInput
     public Guid FuncionarioId { get; set; }
     public Guid ArmazemId { get; set; }
     public string? Observacao { get; set; }
+    public Guid? ChaveIdempotencia { get; set; }
     public List<TrocaItemInput> Itens { get; set; } = new();
 }
 

@@ -202,7 +202,7 @@ docs/    (este plano + evidências por etapa)
 - **R06** Estoque: retirada/troca-novo baixam saldo atomicamente; saldo insuficiente bloqueia; toda variação gera `MovimentacoesEstoque`.
 - **R07** Devolução/troca-devolvido só dão entrada em estoque se `Produto.PermiteDevolucao`; quantidade devolvida ≤ quantidade retirada.
 - **R08** Estoque baixo = `Quantidade ≤ EstoqueMinimo` (produto ou `EstoqueBaixoPadrao`).
-- **R09** Tempo de Uso: job diário 03:00 e sob demanda gera `TempoUsoEpiSnapshots` (funcionários ativos, produtos do grupo atual, retiradas nos últimos 6 meses); vencimento = última retirada do produto + `PeriodoDias`; `A vencer` = dias restantes ≤ `JanelaAvisoVencimentoDias`.
+- **R09** Tempo de Uso: job diário 03:00 e sob demanda gera `TempoUsoEpiSnapshots` (funcionários ativos, produtos do grupo atual, **histórico completo** de retiradas — sem corte de 6 meses, BUG-034); vencimento = última entrega (retiradas ∪ trocas-novo, BUG-055) do produto + `PeriodoDias`; `A vencer` = dias restantes ≤ `JanelaAvisoVencimentoDias`.
 - **R10** Ficha: código de verificação único por emissão; snapshot do modelo em `FichaEmitida` garante reprodutibilidade; emissão auditada.
 - **R11** Notificações: gatilhos disparam e-mail aos destinatários (SMTP 587/465); falhas registradas com retentativa via Hangfire.
 - **R12** Auditoria: login/logout, CRUD, importação/exportação, emissão de ficha, revogação de chave e ações AdminRC geram `AuditLogs`.

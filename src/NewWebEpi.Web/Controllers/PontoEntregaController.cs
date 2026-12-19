@@ -53,6 +53,34 @@ public class PontoEntregaController : BaseController
             .FirstOrDefaultAsync(e => e.Id == id && e.EmpresaId == EmpresaId && e.PontoEntregaId == ponto.Id, ct);
     }
 
+    // BUG-063: grava a tentativa recusada como Retirada Falha (fonte real do alerta ErroRetirada).
+    private async Task RegistrarFalhaConfirmacaoAsync(EntregaPendente entrega, string motivo, CancellationToken ct)
+    {
+        try
+        {
+            var agora = Dt.UtcNow;
+            var falha = new Retirada
+            {
+                EmpresaId = EmpresaId, FuncionarioId = entrega.FuncionarioId, ArmazemId = entrega.ArmazemId,
+                Status = StatusRetirada.Cancelada, TipoEntrega = "Normal", StatusAprovacao = "Recusada",
+                Origem = OrigemTransacao.PontoEntrega, StatusEntrega = StatusEntrega.Falha, DataEntrega = agora,
+                Observacao = motivo, UsuarioRegistroId = UserAtual.Id, CriadoEmUtc = agora
+            };
+            foreach (var item in entrega.Itens)
+            {
+                falha.Itens.Add(new RetiradaItem
+                {
+                    EmpresaId = EmpresaId, RetiradaId = falha.Id, ProdutoId = item.ProdutoId, TamanhoId = item.TamanhoId,
+                    CertificadoId = item.CertificadoId, Quantidade = item.Quantidade, TotalUnidades = item.Quantidade,
+                    TamanhoAutorizado = item.TamanhoAutorizado, AutorizadoPor = item.AutorizadoPor, MotivoAutorizacao = item.MotivoAutorizacao
+                });
+            }
+            Db.Retiradas.Add(falha);
+            await Db.SaveChangesAsync(ct);
+        }
+        catch { /* registro da falha não deve mascarar o erro original */ }
+    }
+
     private async Task MarcarExpiradaAsync(Guid id, CancellationToken ct)
     {
         var e = await Db.EntregasPendentes.FirstOrDefaultAsync(x => x.Id == id && x.EmpresaId == EmpresaId, ct);
@@ -203,22 +231,7 @@ public class PontoEntregaController : BaseController
         var config = await _biometria.ObterConfigAsync(EmpresaId, ct);
         var bio = await Db.FuncionarioBiometrias.AsNoTracking()
             .FirstOrDefaultAsync(b => b.EmpresaId == EmpresaId && b.FuncionarioId == entrega.FuncionarioId && b.Status == StatusBiometria.Ativa, ct);
-        Guid? desafioId = null; Guid? verificacaoId = null;
-        var expira = agora.AddSeconds(RegrasBiometria.ExpiracaoVerificacaoSegundos);
-        if (bio != null)
-        {
-            var verificacao = new VerificacaoFacial
-            {
-                EmpresaId = EmpresaId, EntregaId = entrega.Id, FuncionarioId = entrega.FuncionarioId, FuncionarioBiometriaId = bio.Id,
-                PontoEntregaId = ponto.Id, OperadorUsuarioId = UserAtual.Id ?? entrega.OperadorUsuarioId, DesafioId = Guid.NewGuid(),
-                Resultado = ResultadoVerificacaoFacial.Pendente, IniciadaEmUtc = agora, ExpiraEmUtc = expira
-            };
-            Db.VerificacoesFaciais.Add(verificacao);
-            await Db.SaveChangesAsync(ct);
-            desafioId = verificacao.DesafioId;
-            verificacaoId = verificacao.Id;
-        }
-
+        // BUG-087: GET não cria desafio (F5 não gera linha); criação é por POST /desafio ao iniciar a câmera.
         var vm = new ConfirmarEntregaVm
         {
             Entrega = entrega, Ponto = ponto, Config = config,
@@ -226,11 +239,38 @@ public class PontoEntregaController : BaseController
             ExigirVivacidade = config.ExigirVivacidade,
             PodeFallbackSenha = RegrasBiometria.PodeUsarFallbackSenha(config.PermitirFallbackSenha, entrega.Funcionario?.SenhaDispositivoHash),
             PodeFallbackSupervisor = RegrasBiometria.PodeUsarFallbackSupervisor(config.PermitirFallbackSupervisor),
-            DesafioId = desafioId, VerificacaoId = verificacaoId, DesafioExpiraEmUtc = expira,
+            DesafioId = null, VerificacaoId = null, DesafioExpiraEmUtc = agora.AddSeconds(RegrasBiometria.ExpiracaoVerificacaoSegundos),
             FuncionarioPrimeiroNome = (entrega.Funcionario?.Nome ?? "Funcionário").Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "Funcionário"
         };
         ViewBag.PageTitle = "Confirmar entrega";
         return View(vm);
+    }
+
+    // BUG-087: cria o desafio por POST (início da captura), não no GET.
+    [HttpPost("{id:guid}/desafio")]
+    [EnableRateLimiting("facial")]
+    public async Task<IActionResult> CriarDesafio(Guid id, CancellationToken ct)
+    {
+        if (!await PodeEditar("ponto_entrega")) return JsonErro(403, "sem_permissao", "Você não tem permissão para operar o Ponto de Entrega.");
+        var ponto = PontoAtual!;
+        var entrega = await CarregarPendenteAsync(id, ct);
+        if (entrega == null) return JsonErro(404, "entrega_nao_encontrada", "Sessão de entrega não encontrada.");
+        if (entrega.Status != StatusEntregaPendente.AguardandoConfirmacao) return JsonErro(400, "sessao_invalida", "Esta sessão de entrega não está mais aguardando confirmação.");
+        var agora = Dt.UtcNow;
+        if (entrega.ExpiraEmUtc <= agora) { await MarcarExpiradaAsync(id, ct); return JsonErro(400, "sessao_expirada", "Sessão de entrega expirada. Prepare a entrega novamente."); }
+        var bio = await Db.FuncionarioBiometrias.AsNoTracking()
+            .FirstOrDefaultAsync(b => b.EmpresaId == EmpresaId && b.FuncionarioId == entrega.FuncionarioId && b.Status == StatusBiometria.Ativa, ct);
+        if (bio == null) return JsonErro(400, "sem_cadastro", "Biometria facial não cadastrada para este funcionário.");
+        var verificacao = new VerificacaoFacial
+        {
+            EmpresaId = EmpresaId, EntregaId = entrega.Id, FuncionarioId = entrega.FuncionarioId, FuncionarioBiometriaId = bio.Id,
+            PontoEntregaId = ponto.Id, OperadorUsuarioId = UserAtual.Id ?? entrega.OperadorUsuarioId, DesafioId = Guid.NewGuid(),
+            Resultado = ResultadoVerificacaoFacial.Pendente, IniciadaEmUtc = agora,
+            ExpiraEmUtc = agora.AddSeconds(RegrasBiometria.ExpiracaoVerificacaoSegundos)
+        };
+        Db.VerificacoesFaciais.Add(verificacao);
+        await Db.SaveChangesAsync(ct);
+        return Ok(new { ok = true, desafioId = verificacao.DesafioId, verificacaoId = verificacao.Id, expiraEmUtc = verificacao.ExpiraEmUtc });
     }
 
     public sealed class FacialRequest
@@ -258,8 +298,13 @@ public class PontoEntregaController : BaseController
 
         var config = await _biometria.ObterConfigAsync(EmpresaId, ct);
         var maxTentativas = Math.Clamp(Cfg.GetValue("Entrega:MaxTentativasFaciais", RegrasBiometria.MaxTentativasFaciais), 1, 20);
-        var tentativas = await Db.VerificacoesFaciais.AsNoTracking()
-            .CountAsync(v => v.EmpresaId == EmpresaId && v.EntregaId == id && v.Resultado != ResultadoVerificacaoFacial.Pendente, ct);
+        // BUG-087: contador por funcionário/ponto (não por sessão) e sem falhas de infra/entrada.
+        var desdeTentativas = agora.AddHours(-1);
+        var recentes = await Db.VerificacoesFaciais.AsNoTracking()
+            .Where(v => v.EmpresaId == EmpresaId && v.FuncionarioId == entrega.FuncionarioId && v.PontoEntregaId == ponto.Id
+                && v.Resultado != ResultadoVerificacaoFacial.Pendente && v.IniciadaEmUtc >= desdeTentativas)
+            .Select(v => new { v.Motivo, v.Resultado }).ToListAsync(ct);
+        var tentativas = recentes.Count(v => RegrasBiometria.ContaTentativaFacial(v.Motivo, v.Resultado));
         if (RegrasBiometria.TentativasExcedidas(tentativas, maxTentativas))
             return JsonErro(429, "limite_tentativas", "Limite de tentativas de reconhecimento facial atingido. Use outra forma de confirmação ou cancele a entrega.");
 
@@ -271,6 +316,7 @@ public class PontoEntregaController : BaseController
             if (verificacao.Resultado != ResultadoVerificacaoFacial.Pendente) return JsonErro(409, "desafio_utilizado", "Este desafio já foi utilizado. Inicie uma nova tentativa.");
             if (verificacao.ExpiraEmUtc <= agora)
             {
+                // BUG-087: expiração não consome tentativa (motivo excluído da contagem).
                 verificacao.Resultado = ResultadoVerificacaoFacial.Recusada;
                 verificacao.Motivo = "desafio_expirado";
                 verificacao.ConcluidaEmUtc = agora;
@@ -313,7 +359,15 @@ public class PontoEntregaController : BaseController
         if (ehNova) Db.VerificacoesFaciais.Add(verificacao);
 
         var frames = req?.Frames;
-        if (frames == null || frames.Count != 3)
+        // BUG-084: valida base64/tamanho ANTES do engine (erro de entrada não toca o breaker global).
+        static bool FrameValido(string? f) => !string.IsNullOrWhiteSpace(f) && f.Length <= 5_600_000 && ehBase64(f.Trim());
+        static bool ehBase64(string s)
+        {
+            var limpo = s.StartsWith("data:") && s.Contains(',') ? s[(s.IndexOf(',') + 1)..] : s;
+            if (limpo.Length == 0) return false;
+            try { return Convert.FromBase64String(limpo).Length > 0; } catch { return false; }
+        }
+        if (frames == null || frames.Count != 3 || frames.Any(f => !FrameValido(f)))
         {
             verificacao.Resultado = ResultadoVerificacaoFacial.Recusada;
             verificacao.Motivo = "frames_invalidos";
@@ -428,7 +482,11 @@ public class PontoEntregaController : BaseController
             PontoEntregaId = ponto.Id
         };
         var resultado = await _transacao.RegistrarRetiradaConfirmadaAsync(input, confirmacao, ct);
-        if (!resultado.Ok) return JsonErro(400, "confirmacao_recusada", resultado.Mensagem ?? "Não foi possível confirmar a entrega.");
+        if (!resultado.Ok)
+        {
+            await RegistrarFalhaConfirmacaoAsync(entrega, resultado.Mensagem ?? "Confirmação recusada.", ct);
+            return JsonErro(400, "confirmacao_recusada", resultado.Mensagem ?? "Não foi possível confirmar a entrega.");
+        }
         var conf = await Db.ConfirmacoesEntrega.AsNoTracking().FirstOrDefaultAsync(c => c.EmpresaId == EmpresaId && c.EntregaId == id, ct);
         return Ok(new
         {
@@ -505,7 +563,11 @@ public class PontoEntregaController : BaseController
             Observacao = entrega.Observacao, TipoEntrega = "Normal"
         };
         var resultado = await _transacao.RegistrarRetiradaConfirmadaAsync(input, confirmacao, ct);
-        if (!resultado.Ok) return JsonErro(400, "fallback_recusado", resultado.Mensagem ?? "Não foi possível confirmar a entrega.");
+        if (!resultado.Ok)
+        {
+            await RegistrarFalhaConfirmacaoAsync(entrega, resultado.Mensagem ?? "Confirmação recusada.", ct);
+            return JsonErro(400, "fallback_recusado", resultado.Mensagem ?? "Não foi possível confirmar a entrega.");
+        }
         var conf = await Db.ConfirmacoesEntrega.AsNoTracking().FirstOrDefaultAsync(c => c.EmpresaId == EmpresaId && c.EntregaId == id, ct);
         return Ok(new
         {

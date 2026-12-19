@@ -6,6 +6,8 @@
 #
 # Fluxo: backup -> pull da imagem por tag -> migrate one-shot -> web -> health -> caddy.
 # Rollback: reutiliza a tag anterior sem perder dados (volume mssql-data intacto).
+# BUG-092.7: rollback troca só a imagem — migrations NÃO voltam; se a nova migration for
+# irreversível/incompatível, restaure o backup anterior (backup-db-e-arquivos.sh) antes.
 set -euo pipefail
 
 COMPOSE_FILE="${COMPOSE_FILE:-deploy/docker-compose.prod.yml}"
@@ -22,7 +24,9 @@ set -a; source .env; set +a
 
 rollback() {
   local tag="$1"
-  local imagem="${WEB_IMAGE_REPO:-ghcr.io/${GHCR_OWNER:-seu-usuario}/newwebepi}"
+  # BUG-092.7: owner obrigatório (sem placeholder); WEB_IMAGE_REPO tem precedência.
+  : "${GHCR_OWNER:?defina GHCR_OWNER no .env (owner do GHCR, ex.: seu-usuario)}"
+  local imagem="${WEB_IMAGE_REPO:-ghcr.io/${GHCR_OWNER}/newwebepi}"
   export WEB_IMAGE="${imagem}:${tag}"
   echo "ROLLBACK para ${WEB_IMAGE} ..."
   docker compose -f "${COMPOSE_FILE}" pull web migrate || true
@@ -37,7 +41,9 @@ if [[ "${1:-}" == "--rollback" ]]; then
 fi
 
 TAG="${1:-latest}"
-IMAGEM_REPO="${WEB_IMAGE_REPO:-ghcr.io/${GHCR_OWNER:-seu-usuario}/newwebepi}"
+# BUG-092.7: owner obrigatório (alinha com o CI: ghcr.io/${repository_owner}/newwebepi).
+: "${GHCR_OWNER:?defina GHCR_OWNER no .env (owner do GHCR, ex.: seu-usuario)}"
+IMAGEM_REPO="${WEB_IMAGE_REPO:-ghcr.io/${GHCR_OWNER}/newwebepi}"
 export WEB_IMAGE="${IMAGEM_REPO}:${TAG}"
 
 echo "== Deploy NewWebEpi :: imagem ${WEB_IMAGE} =="
@@ -45,12 +51,18 @@ echo "== Deploy NewWebEpi :: imagem ${WEB_IMAGE} =="
 # 1) Backup pré-deploy (banco + arquivos) — falha bloqueia o deploy
 bash deploy/scripts/backup-db-e-arquivos.sh
 
+# 1b) BUG-054: logins dedicados (webepi_migracao/webepi_app) — etapa obrigatória (idempotente).
+: "${WEBEPI_APP_PASSWORD:?defina WEBEPI_APP_PASSWORD no .env (login webepi_app)}"
+: "${WEBEPI_MIGRACAO_PASSWORD:?defina WEBEPI_MIGRACAO_PASSWORD no .env (login webepi_migracao)}"
+bash deploy/scripts/criar-login-aplicacao.sh
+
 # 2) Pull da imagem por tag SHA
 docker compose -f "${COMPOSE_FILE}" pull web migrate
 
-# 2b) face-engine interno (sem portas públicas; build local do contexto deploy/face-engine)
+# 2b) face-engine interno (sem portas públicas; imagem homologada via FACE_ENGINE_IMAGE — BUG-048, sem build local)
 echo "Subindo face-engine (serviço interno)..."
-docker compose -f "${COMPOSE_FILE}" up -d --build face-engine
+docker compose -f "${COMPOSE_FILE}" pull face-engine || true
+docker compose -f "${COMPOSE_FILE}" up -d face-engine
 
 # 3) Migrate one-shot (login de migração via WEB_IMAGE; escola: sa neste MVP — ver criar-login-aplicacao.sh)
 echo "Aplicando migrations (one-shot)..."

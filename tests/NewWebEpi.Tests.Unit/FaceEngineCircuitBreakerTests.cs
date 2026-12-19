@@ -248,6 +248,42 @@ public sealed class FaceEngineCircuitBreakerTests
     }
 
     [Fact]
+    public async Task SondaAntiStub_ReprovaStubDev()
+    {
+        var dev = new DevFaceBiometriaService();
+        Assert.False(await dev.SondaAntiStubAsync());
+    }
+
+    [Fact]
+    public async Task SondaAntiStub_AprovaEngineQueDiscrimina()
+    {
+        // Engine discriminante: enroll devolve tpl-A; verify com frames A aprova (96), com B reprova (10).
+        var svc = Criar(new HandlerDiscriminante(), Config(), () => DateTimeOffset.UtcNow);
+        Assert.True(await svc.SondaAntiStubAsync());
+    }
+
+    private sealed class HandlerDiscriminante : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var path = request.RequestUri?.AbsolutePath ?? "";
+            var body = request.Content == null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
+            if (path.Contains("enroll"))
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("{\"template\":\"tpl-A\",\"engine\":\"real\",\"modelVersion\":\"v2\",\"quality\":90}", Encoding.UTF8, "application/json")
+                };
+            // frames A em base64 contêm "U09OREEt" (SONDA-); B também — discrimina por "QS0" (A-) vs "Qj" (B)
+            var ehA = body.Contains("U09OREEtQS0") || body.Contains("SONDA-A");
+            var score = ehA ? 96 : 10;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent($"{{\"score\":{score},\"liveness\":true,\"engine\":\"real\",\"modelVersion\":\"v2\",\"quality\":91}}", Encoding.UTF8, "application/json")
+            };
+        }
+    }
+
+    [Fact]
     public void Opcoes_NormalizaValoresInvalidos()
     {
         var op = new FaceEngineOptions { TimeoutSeconds = 0, CircuitBreakerFalhasConsecutivas = 99, CircuitBreakerAbertoSegundos = 0 };

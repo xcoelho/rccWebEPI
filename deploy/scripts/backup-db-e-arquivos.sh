@@ -34,8 +34,16 @@ BAK_LOCAL="${DESTINO}/${DB_NAME}-${TS}.bak"
 
 echo "== Backup ${DB_NAME} ${TS} =="
 
-# 1) Backup do banco com CHECKSUM + VERIFYONLY
-"${SQLCMD[@]}" -d master -Q "BACKUP DATABASE [${DB_NAME}] TO DISK = N'${BAK_REMOTO}' WITH INIT, CHECKSUM, COMPRESSION, NAME = N'NewWebEpi ${TS}';"
+# BUG-091: garante a pasta do .bak dentro do container (falha com mensagem clara).
+docker compose -f "${COMPOSE_FILE}" exec -T mssql mkdir -p /var/opt/mssql/backup
+
+# 1) Backup do banco com CHECKSUM + VERIFYONLY — BUG-076: ENCRYPTION quando BACKUP_ENCRYPTION_CERT/Key configurado.
+if [[ -n "${BACKUP_ENCRYPTION_CERT:-}" ]]; then
+  "${SQLCMD[@]}" -d master -Q "BACKUP DATABASE [${DB_NAME}] TO DISK = N'${BAK_REMOTO}' WITH INIT, CHECKSUM, COMPRESSION, ENCRYPTION BY CERTIFICATE [${BACKUP_ENCRYPTION_CERT}], NAME = N'NewWebEpi ${TS}';"
+else
+  "${SQLCMD[@]}" -d master -Q "BACKUP DATABASE [${DB_NAME}] TO DISK = N'${BAK_REMOTO}' WITH INIT, CHECKSUM, COMPRESSION, NAME = N'NewWebEpi ${TS}';"
+  echo "AVISO: .bak sem ENCRYPTION (defina BACKUP_ENCRYPTION_CERT para cifrar)." >&2
+fi
 "${SQLCMD[@]}" -d master -Q "RESTORE VERIFYONLY FROM DISK = N'${BAK_REMOTO}' WITH FILE = 1, CHECKSUM;"
 
 # 2) Traz o .bak para o host e gera SHA-256
@@ -44,22 +52,33 @@ sha256sum "${BAK_LOCAL}" > "${BAK_LOCAL}.sha256"
 "${SQLCMD[@]}" -d master -Q "DELETE FROM master.dbo.sysbackupdevices WHERE name = N'NewWebEpiTemp';" >/dev/null 2>&1 || true
 docker compose -f "${COMPOSE_FILE}" exec -T mssql rm -f "${BAK_REMOTO}" || true
 
-# 3) Volume de arquivos (storage + keys) em tar.gz
+# 3) Volumes em tars SEPARADOS — BUG-076: keys isolado do storage; BUG-091: sem esconder erro.
 TAR="${DESTINO}/arquivos-${TS}.tar.gz"
-docker run --rm -v newwebepi-prod_storage-data:/src-storage:ro -v newwebepi-prod_keys-data:/src-keys:ro -v "${DESTINO}":/dest \
-  alpine:latest tar -czf "/dest/arquivos-${TS}.tar.gz" -C /src-storage . -C /src-keys . 2>/dev/null \
-  || tar -czf "${TAR}" "storage" "keys" 2>/dev/null || echo "AVISO: volume de arquivos não tarregado (verifique nomes dos volumes)."
+TAR_KEYS="${DESTINO}/keys-${TS}.tar.gz"
+if docker run --rm -v newwebepi-prod_storage-data:/src-storage:ro -v "${DESTINO}":/dest \
+  alpine:latest tar -czf "/dest/arquivos-${TS}.tar.gz" -C /src-storage . \
+  && docker run --rm -v newwebepi-prod_keys-data:/src-keys:ro -v "${DESTINO}":/dest \
+  alpine:latest tar -czf "/dest/keys-${TS}.tar.gz" -C /src-keys .; then
+  :
+elif tar -czf "${TAR}" "storage" && tar -czf "${TAR_KEYS}" "keys"; then
+  :
+else
+  echo "ERRO: falha ao tarregar storage/keys separadamente (nomes dos volumes newwebepi-prod_*)." >&2
+  exit 1
+fi
 [[ -f "${TAR}" ]] && sha256sum "${TAR}" > "${TAR}.sha256"
+[[ -f "${TAR_KEYS}" ]] && sha256sum "${TAR_KEYS}" > "${TAR_KEYS}.sha256"
 
-# 4) Offsite opcional via rclone crypt (Backblaze B2 / Cloudflare R2)
+# 4) Offsite via rclone crypt (Backblaze B2 / Cloudflare R2) — BUG-076: obrigatório quando configurado.
 if [[ -n "${BACKUP_OFFSITE_REMOTE:-}" ]]; then
-  if command -v rclone >/dev/null 2>&1; then
-    echo "Enviando offsite: ${BACKUP_OFFSITE_REMOTE}"
-    rclone copy "${BAK_LOCAL}" "${BACKUP_OFFSITE_REMOTE}" --checksum
-    [[ -f "${TAR}" ]] && rclone copy "${TAR}" "${BACKUP_OFFSITE_REMOTE}" --checksum
-  else
-    echo "AVISO: BACKUP_OFFSITE_REMOTE definido mas rclone não encontrado — offsite pulado." >&2
+  if ! command -v rclone >/dev/null 2>&1; then
+    echo "ERRO: BACKUP_OFFSITE_REMOTE definido mas rclone ausente — backup offsite falhou." >&2
+    exit 1
   fi
+  echo "Enviando offsite cifrado: ${BACKUP_OFFSITE_REMOTE}"
+  rclone copy "${BAK_LOCAL}" "${BACKUP_OFFSITE_REMOTE}" --checksum
+  [[ -f "${TAR}" ]] && rclone copy "${TAR}" "${BACKUP_OFFSITE_REMOTE}" --checksum
+  [[ -f "${TAR_KEYS}" ]] && rclone copy "${TAR_KEYS}" "${BACKUP_OFFSITE_REMOTE}" --checksum
 fi
 
 # 5) Retenção: remove backups mais antigos que RETENCAO_DIAS

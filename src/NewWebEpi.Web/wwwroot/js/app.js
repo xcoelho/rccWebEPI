@@ -215,13 +215,18 @@
         const prod = produtos.find(p => p.id === sel.value);
         if (tamanhoSel) {
           const atual = tamanhoSel.getAttribute('data-selected') || tamanhoSel.value;
-          tamanhoSel.innerHTML = '<option value="">Selecione…</option>' + (prod ? prod.tamanhos.map(t => `<option value="${t.id}">${t.nome}${t.codigo ? ' — ' + t.codigo : ''}</option>`).join('') : '');
+          tamanhoSel.replaceChildren(new Option('Selecione…', ''));
+          if (prod) prod.tamanhos.forEach(t => {
+            const rotulo = t.codigo ? `${t.nome} — ${t.codigo}` : String(t.nome);
+            tamanhoSel.appendChild(new Option(rotulo, t.id));
+          });
           if (atual && prod && prod.tamanhos.some(t => t.id === atual)) tamanhoSel.value = atual;
           else if (prod && prod.tamanhos.length === 1) tamanhoSel.value = prod.tamanhos[0].id;
         }
         if (certSel) {
           const atual = certSel.value;
-          certSel.innerHTML = '<option value="">Nenhum</option>' + (prod ? prod.certificados.map(c => `<option value="${c.id}">${c.numero}</option>`).join('') : '');
+          certSel.replaceChildren(new Option('Nenhum', ''));
+          if (prod) prod.certificados.forEach(c => certSel.appendChild(new Option(String(c.numero), c.id)));
           if (atual && prod && prod.certificados.some(c => c.id === atual)) certSel.value = atual;
           else if (prod && prod.certificados.length === 1) certSel.value = prod.certificados[0].id;
         }

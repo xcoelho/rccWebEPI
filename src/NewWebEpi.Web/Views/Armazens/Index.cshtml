@@ -42,6 +42,11 @@
                         <a class="icon-action" href="/armazens/detalhe/@a.Id" title="Ver saldos">@Html.Raw(Icons.Get("eye"))</a>
                         @if (podeEditar)
                         {
+                            <form method="post" action="/armazens/alternarativo" style="display:inline">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="id" value="@a.Id" />
+                                <button class="icon-action" type="submit" title="@(a.Ativo ? "Desativar" : "Ativar")">@Html.Raw(Icons.Get(a.Ativo ? "eyeOff" : "eye"))</button>
+                            </form>
                             <form method="post" action="/armazens/excluir" style="display:inline" data-confirm="Excluir o armazém &quot;@a.Nome&quot;?">
                                 @Html.AntiForgeryToken()
                                 <input type="hidden" name="id" value="@a.Id" />

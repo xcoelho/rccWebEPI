@@ -177,6 +177,9 @@ public sealed class DevFaceBiometriaService : IFaceBiometriaService
 
     public Task<FaceEngineHealth> ObterSaudeAsync(CancellationToken ct = default) =>
         Task.FromResult(FaceEngineHealth.Saudavel(Engine, ModelVersion));
+
+    // BUG-048: o stub dev reprova na sonda por design (aprova qualquer template).
+    public Task<bool> SondaAntiStubAsync(CancellationToken ct = default) => Task.FromResult(false);
 }
 
 /// <summary>Cliente HTTP do face-engine interno. API key interna, timeout, circuit breaker e falha fechada (sem bypass).</summary>
@@ -262,6 +265,21 @@ public sealed class HttpFaceBiometriaService : IFaceBiometriaService
         {
             return FaceEngineHealth.Falha($"Falha ao consultar health do face-engine: {ex.Message}");
         }
+    }
+
+    // BUG-048: sonda comportamental — inscreve A, verificar A deve aprovar e B deve reprovar.
+    // Um stub que aprova qualquer template (mesmo renomeado) falha aqui.
+    public async Task<bool> SondaAntiStubAsync(CancellationToken ct = default)
+    {
+        string Frame(string s) => Convert.ToBase64String(Encoding.UTF8.GetBytes(s));
+        var framesA = new[] { Frame("SONDA-A-1"), Frame("SONDA-A-2"), Frame("SONDA-A-3") };
+        var framesB = new[] { Frame("SONDA-B-1"), Frame("SONDA-B-2"), Frame("SONDA-B-3") };
+        var enroll = await InscreverAsync(framesA, ct);
+        if (!enroll.Ok || string.IsNullOrWhiteSpace(enroll.Template)) return false;
+        var mesmo = await VerificarAsync(enroll.Template, framesA, RegrasBiometria.LimiarPadrao, exigirVivacidade: false, ct);
+        if (!mesmo.Ok || !RegrasBiometria.ScoreAprovado(mesmo.Score, RegrasBiometria.LimiarPadrao)) return false;
+        var outro = await VerificarAsync(enroll.Template, framesB, RegrasBiometria.LimiarPadrao, exigirVivacidade: false, ct);
+        return !(outro.Ok && RegrasBiometria.ScoreAprovado(outro.Score, RegrasBiometria.LimiarPadrao));
     }
 
     public async Task<FaceEnrollResult> InscreverAsync(IReadOnlyList<string> framesJpegBase64, CancellationToken ct = default)

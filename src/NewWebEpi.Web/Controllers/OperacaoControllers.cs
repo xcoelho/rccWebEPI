@@ -366,7 +366,8 @@ public class TreinamentosController : BaseController
         if (!await PodeVer("treinamentos")) return Forbid();
         var v = await Db.TreinamentoVideos.AsNoTracking().FirstOrDefaultAsync(x => x.Id == videoId && x.TreinamentoId == id && x.EmpresaId == EmpresaId, ct);
         if (v == null || !await _storage.ExisteAsync(v.StorageKey, ct)) return NotFound();
-        return File(await _storage.LerAsync(v.StorageKey, ct), v.ContentType, enableRangeProcessing: true);
+        // BUG-089: stream (range) em vez do byte[] inteiro em memória.
+        return File(await _storage.AbrirLeituraAsync(v.StorageKey, ct), v.ContentType, enableRangeProcessing: true);
     }
 
     [HttpPost]
