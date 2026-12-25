@@ -14,8 +14,11 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
     private readonly ITenantContext _tenant;
     public AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext tenant) : base(options) { _tenant = tenant; }
 
-    /// <summary>Empresa usada no filtro global. Nulo quando o contexto está em modo bypass (seed/jobs/AdminRC).</summary>
-    public Guid? FiltroEmpresaId => _tenant.Bypass ? null : _tenant.EmpresaId;
+    /// <summary>
+    /// Empresa usada no filtro global. Nulo apenas em modo bypass explícito (seed/jobs/AdminRC);
+    /// sem empresa e sem bypass, cai em Guid.Empty (fail-closed: não retorna nenhuma linha — BUG-100/Sonnet #7).
+    /// </summary>
+    public Guid? FiltroEmpresaId => _tenant.Bypass ? null : _tenant.EmpresaId ?? Guid.Empty;
 
     public DbSet<Empresa> Empresas => Set<Empresa>();
     public DbSet<RegraNegocio> RegrasNegocio => Set<RegraNegocio>();
@@ -240,7 +243,9 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
         {
             e.Property(x => x.RowVersion).IsRowVersion();
             e.ToTable("SaldosEstoque", t => t.HasCheckConstraint("CK_SaldosEstoque_Quantidade", "[Quantidade] >= 0"));
-            e.HasIndex(x => new { x.EmpresaId, x.ArmazemId, x.ProdutoId, x.TamanhoId, x.CertificadoId }).IsUnique().HasFilter("[CertificadoId] IS NOT NULL").HasDatabaseName("UX_SaldosEstoque_Chave");
+            // BUG-108: sem filtro — no SQL Server o índice único sem filtro já permite no máximo
+            // 1 linha NULL; o filtro antigo excluía saldos sem CA da garantia de unicidade.
+            e.HasIndex(x => new { x.EmpresaId, x.ArmazemId, x.ProdutoId, x.TamanhoId, x.CertificadoId }).IsUnique().HasDatabaseName("UX_SaldosEstoque_Chave");
             e.HasOne(x => x.Armazem).WithMany().HasForeignKey(x => x.ArmazemId).OnDelete(DeleteBehavior.NoAction);
             e.HasOne(x => x.Produto).WithMany().HasForeignKey(x => x.ProdutoId).OnDelete(DeleteBehavior.NoAction);
             e.HasOne(x => x.Tamanho).WithMany().HasForeignKey(x => x.TamanhoId).OnDelete(DeleteBehavior.NoAction);

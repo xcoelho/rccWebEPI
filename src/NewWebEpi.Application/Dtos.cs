@@ -58,6 +58,10 @@ public sealed class RetiradaItemInput
     // BUG-051 (D3): autorização R03 autenticada (conta de supervisor + senha).
     public Guid? SupervisorUsuarioId { get; set; }
     public string? SupervisorSenha { get; set; }
+    // BUG-101: true apenas para itens montados da sessão pendente (supervisor já
+    // autenticado na preparação) — a validação recheca identidade sem pedir a senha de novo.
+    // Nunca aceitar esta marca a partir do formulário.
+    public bool R03JaAutorizada { get; set; }
 }
 
 public sealed class DevolucaoInput

@@ -50,7 +50,7 @@ else if (Model.Funcionario != null)
     }
     else
     {
-        <form method="post" action="/devolucoes/registrar" style="display:grid;gap:16px">
+        <form method="post" action="/devolucoes/registrar" style="display:grid;gap:16px" novalidate data-validar-devolucao>
             @Html.AntiForgeryToken()
             <input type="hidden" name="idempotencyKey" value="@Guid.NewGuid()" />
             <input type="hidden" name="funcionarioId" value="@Model.FuncionarioId" />

@@ -175,7 +175,7 @@
         <span class="muted small">Valem para todas as entregas no Ponto de Entrega.</span>
     </div>
     <div class="card-pad">
-        <form method="post" action="/biometria/config" style="display:grid;gap:14px">
+        <form method="post" action="/biometria/config" style="display:grid;gap:14px" novalidate data-validar-limiar>
             @Html.AntiForgeryToken()
             <div class="form-grid">
                 <label class="check-field"><input type="checkbox" name="exigirConfirmacao" value="true" checked="@Model.Config.ExigirConfirmacao" /> Exigir confirmação no Ponto de Entrega</label>

@@ -19,23 +19,31 @@ Nenhum frame é gravado em disco/log; os bytes ficam em memória durante a requi
 O template só trafega entre backend e engine na rede interna e é cifrado no banco
 (Data Protection, propósito `NewWebEpi.BiometriaTemplate.v1`).
 
-## Placeholder atual (fase de homologação)
+## Motor atual (DeepFace/ONNX) e modo stub
 
-O `main.py` atual é um **stub determinístico** que valida o contrato e a integração
-(marcadores `DEV_LIVENESS_FAIL`, `DEV_LOW_SCORE`, `DEV_ERROR`, `DEV_ENROLL_FAIL`).
-Ele **não** faz reconhecimento facial nem anti-spoofing e **não deve ir para produção**.
+O `main.py` roda o **DeepFace 0.0.106 (backend ONNX)** com os pesos baixados no build
+(Facenet512 + detector YuNet + MiniFASNet anti-spoofing + cascades Haar de fallback),
+gravados em `/home/engine/.deepface/weights` — o runtime é offline por padrão.
 
-Antes do piloto/produção:
-1. Homologar motor com licença comercial adequada: detecção/alinhamento, embedding 1:1
-   (comparação com template) e vivacidade/anti-spoofing.
-2. Validar acurácia com óculos de proteção, capacete, barba e iluminação industrial.
-3. Medir latência em CPU no container (limites de 512–1024 MB / 1–1.5 CPU nos compose).
-4. Substituir `inscrever()`/`verificar()` mantendo o contrato HTTP e registrar
-   `Engine`/`ModeloVersao` homologados; recalibrar o limiar inicial (85).
-5. Configurar `FACE_ENGINE_API_KEY` no `.env` (produção exige valor não vazio) e
+- `FACE_ENGINE_MODEL`: `Facenet512` (padrão; também aceita `Facenet`/`SFace`).
+- `FACE_ENGINE_DETECTOR`: `yunet` (padrão; fallback automático para Haar `opencv`).
+- `FACE_ENGINE_LIVENESS`: `on` (MiniFASNet) ou `off`.
+- Template: JSON `{"v":1,"model":"Facenet512","dim":512,"emb":[...]}` — embedding médio
+  L2-normalizado dos 3 frames; o `score` 0–100 é `(cosine+1)/2*100` (comparado ao limiar
+  70–95 configurado na empresa).
+
+Sem os pesos, o serviço só entra em modo stub determinístico (marcadores `DEV_*`) se
+`FACE_ENGINE_ALLOW_STUB=1` (dev/CI). Fora isso, `/health` reporta `"status":"erro"` com
+`"mode":"unavailable"` e enroll/verify retornam **503** (falha fechada, sem bypass).
+
+Antes do piloto/produção em larga escala:
+1. Validar acurácia com óculos de proteção, capacete, barba e iluminação industrial.
+2. Medir latência/memória em CPU (compose atual: 1536 MB / 2 CPUs para o face-engine).
+3. Recalibrar o limiar inicial (85) com dados reais; registrar `Engine`/`ModeloVersao`.
+4. Configurar `FACE_ENGINE_API_KEY` no `.env` (produção exige valor não vazio) e
    `FaceEngine__UseStub=false` / `FaceEngine__BaseUrl=${FACE_ENGINE_URL:-http://face-engine:8000}` no web.
-   Defina `FACE_ENGINE_NAME` e `FACE_ENGINE_MODEL_VERSION` com a identificação do modelo
-   homologado; esses valores ficam registrados em `VerificacoesFaciais` e na auditoria.
+   Defina `FACE_ENGINE_NAME`/`FACE_ENGINE_MODEL_VERSION` com a identificação homologada;
+   esses valores ficam registrados em `VerificacoesFaciais` e na auditoria.
 
 ## Local
 

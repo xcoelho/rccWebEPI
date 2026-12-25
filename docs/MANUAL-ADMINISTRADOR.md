@@ -45,18 +45,27 @@
 - **Relatórios**: Retiradas, Devoluções, Trocas, Registros de Treinamento e Tempo de Uso (job diário 03:00 + “Recalcular”). Exportações XLSX/CSV com filtros; arquivos grandes via job em background.
 - **Dashboard**: KPIs (hoje/semana/mês) e gráficos; respeita a restrição de setor do nível de acesso.
 
-## 6. Notificações, logs e integração
+## 6. Biometria facial e Ponto de Entrega
+
+- **Configurações → Biometria facial** (`/biometria`): parâmetros por empresa (**Exigir confirmação no Ponto de Entrega**, limiar de similaridade 70–95, vivacidade e fallbacks por senha do dispositivo/supervisor), cadastro/revogação da biometria e pontos de entrega.
+- **Cadastro da biometria**: selecione o funcionário, colha o aceite do termo de consentimento exibido e clique em **Capturar e cadastrar** (ou **Recadastrar biometria**). São capturadas 3 imagens da câmera frontal; o servidor gera e guarda apenas o **template cifrado** — nenhuma foto é armazenada. **Revogar biometria** apaga o template e registra auditoria.
+- **Pontos de entrega e pareamento**: cadastre o ponto vinculado a um armazém tipo Ponto de Entrega, gere um **código de pareamento** (válido 15 minutos, uso único) e digite-o no tablet em `/entrega/parear` (pareamento válido por 180 dias); **Revogar ponto** desconecta o tablet.
+- **Operação no posto**: com a confirmação facial ativa, a retirada tradicional é recusada e aponta para o Ponto de Entrega. O operador (permissão **Ponto de Entrega**, Editar) prepara a entrega no tablet; o funcionário confirma pela câmera (3 capturas, similaridade + vivacidade) ou por fallback autorizado. Indisponibilidade do motor facial **falha fechada** (sem bypass).
+- A **senha do dispositivo** usada no fallback é definida em **Funcionários → Editar → Acesso**.
+- As permissões **Biometria Facial** e **Ponto de Entrega** só funcionam com **Editar** ligado.
+
+## 7. Notificações, logs e integração
 
 - **Alertas**: estoque baixo, tempo máximo de uso, dispositivo offline, erro de retirada → e-mail aos destinatários (SMTP 587/465) com registro de envios e retentativa.
 - **Logs de Auditoria / Operacionais**: filtros, drawer de detalhes (antes/depois em JSON) e exportação. Registros imutáveis no banco.
 - **Integração de API**: chaves com expiração e IPs permitidos (CIDR); API `/api/v1` somente leitura com Bearer; webhooks com assinatura HMAC-SHA256 e retry. Documentação em `/api/docs`.
 
-## 7. Segurança e privacidade
+## 8. Segurança e privacidade
 
 - Isolamento multi-tenant em 3 camadas: filtro global EF + RLS SQL Server (`SESSION_CONTEXT`) + testes automatizados cross-tenant.
 - `AuditLogs` e `MovimentacoesEstoque` imutáveis (trigger nega UPDATE/DELETE).
 - Arquivos fora do banco (storage local/S3), chaves sem PII (matrícula como identificador), logs sem dados sensíveis.
 
-## 8. Suporte
+## 9. Suporte
 
 Ver `docs/RUNBOOK-DEPLOY.md` (deploy, rollback, backup/restore, monitoramento) e `plano-execucao-newwebepi.md` (arquitetura, regras R01–R22, gates CT-XX).

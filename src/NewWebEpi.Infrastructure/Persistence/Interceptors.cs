@@ -153,7 +153,15 @@ public class AuditSaveChangesInterceptor : SaveChangesInterceptor
         }
         if (dict.Count == 0) return null;
         var json = JsonSerializer.Serialize(dict, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping, WriteIndented = false });
-        return json.Length > 8000 ? json[..8000] : json;
+        // BUG-113: nunca cortar o JSON no meio (gerava DadosAntes/Depois inválidos);
+        // substitui por um invólucro válido indicando o truncamento.
+        if (json.Length <= 8000) return json;
+        return JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["_truncado"] = true,
+            ["tamanhoOriginal"] = json.Length,
+            ["amostra"] = json[..Math.Min(7950, json.Length)]
+        }, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping, WriteIndented = false });
     }
 
     public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)

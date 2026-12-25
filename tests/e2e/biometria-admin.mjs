@@ -1,6 +1,8 @@
 // Teste e2e administrativo de biometria facial e pontos de entrega.
 // Uso: node tests/e2e/biometria-admin.mjs
-// Requer stack dev no ar (http://empresa-a.localhost:5080) e FaceEngine stub (Development).
+// Requer stack dev no ar (http://empresa-a.localhost:5080) com FaceEngine stub
+// (FaceEngine:UseStub=true no web OU FACE_ENGINE_ALLOW_STUB=1 no container).
+// Com o motor real (DeepFace) este script falha de propósito nos frames sintéticos.
 const BASE = process.env.EPI_BASE_A || 'http://empresa-a.localhost:5080';
 let falhas = 0;
 
@@ -126,8 +128,8 @@ try {
   const gerarCodigo = await s.postForm(`/biometria/pontos/${pontoId}/codigo`, pontosPage.text, []);
   ok('POST gerar código de pareamento (302)', gerarCodigo.status === 302, `status=${gerarCodigo.status} loc=${gerarCodigo.location}`);
   const codigoPage = await s.req('/biometria');
-  const codigo = (codigoPage.text.match(/id="codigo-pareamento-valor"[^>]*>\s*([A-Z0-9-]{4,12})/) || [])[1] || '';
-  ok('Código de pareamento exibido (formato XXXX-XXXX)', /^[0-9A-F]{4}-[0-9A-F]{4}$/.test(codigo), `codigo=${codigo}`);
+  const codigo = (codigoPage.text.match(/id="codigo-pareamento-valor"[^>]*>\s*([A-Z0-9-]+)/) || [])[1] || '';
+  ok('Código de pareamento exibido (formato XXXX-XXXX-XXXX-XXXX, 64 bits)', /^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/.test(codigo), `codigo=${codigo}`);
 
   // Câmera só é acessível em contexto seguro e pareamento é anônimo.
   const anon = new Sessao(BASE);
@@ -141,7 +143,9 @@ try {
   const manifest = await anon.req('/manifest.webmanifest');
   ok('manifest.webmanifest servido com content-type correto', manifest.status === 200 && (manifest.headers.get('content-type') || '').includes('manifest+json'), manifest.headers.get('content-type') || '');
   const sw = await anon.req('/sw.js');
-  ok('sw.js servido e sem cache de HTML autenticado/API', sw.status === 200 && sw.text.includes('ESTATICOS') && !/['"]\/entrega['"]/.test(sw.text.split('ESTATICOS')[1].split('];')[0]), `status=${sw.status}`);
+  // Contrato atual (BUG-042): cacheia só /css/, /js/, /img/ e manifest; nunca /entrega ou /api.
+  const precache = sw.text.split(/PRECACHE\s*=/)[1]?.split(';')[0] || '';
+  ok('sw.js servido e sem cache de HTML autenticado/API', sw.status === 200 && /ehEstatico/.test(sw.text) && !precache.includes('/entrega') && !precache.includes('/api') && !precache.includes('.html'), `status=${sw.status}`);
   const camera = await anon.req('/js/camera.js');
   ok('camera.js servido', camera.status === 200 && camera.text.includes('getUserMedia'));
 } catch (e) {

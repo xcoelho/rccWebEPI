@@ -1,9 +1,10 @@
 # Ponto de Entrega Online com confirmação facial
 
-> Estado: implementação concluída em código (Fases 0–3 do plano), com stub facial em
-> Development/testes e container `face-engine` interno. Homologação de modelo licenciado,
-> LGPD/RIPD/DPO e piloto em tablet real permanecem como etapas operacionais antes do
-> rollout em produção.
+> Estado: implementação concluída em código (Fases 0–3 do plano), com motor facial real
+> no container `face-engine` (DeepFace/ONNX: Facenet512 + YuNet + MiniFASNet) e stub
+> determinístico apenas em Development/testes (`FaceEngine:UseStub=true` ou
+> `FACE_ENGINE_ALLOW_STUB=1`). LGPD/RIPD/DPO e piloto em tablet real permanecem como
+> etapas operacionais antes do rollout em produção.
 
 ## 1. Visão geral
 
@@ -135,9 +136,10 @@ das permissões. Todas estão em `SqlSeguranca.TabelasTenant` (RLS `FILTER`+`BLO
       (`Auditoria:RetencaoDias`; default 0 = manter; job diário purga quando > 0).
 - [ ] Elaborar/registrar RIPD e base legal (consentimento específico e destacado).
 - [ ] Garantir TLS confiável no tablet (câmera exige contexto seguro) e bloqueio de tela/MDM.
-- [ ] Homologar modelo/licença comercial do motor facial (detecção/alinhamento, embedding
-      1:1 e vivacidade), inclusive com óculos de proteção/capacete/iluminação industrial;
-      substituir o placeholder em `deploy/face-engine/main.py`.
+- [x] Motor facial real no container: DeepFace/ONNX (Facenet512 + YuNet + MiniFASNet)
+      em `deploy/face-engine/main.py`, pesos baixados no build (runtime offline).
+- [ ] Homologar em ambiente industrial (óculos de proteção/capacete/iluminação),
+      calibrar limiar e medir latência/memória na VPS; revisar licenças dos pesos.
 - [ ] Piloto em uma empresa: acompanhar taxa de aprovação, falsos negativos, uso de
       fallback e latência; calibrar `LimiarSimilaridade` (inicial 85).
 
@@ -183,10 +185,13 @@ câmera/SW e, no job `smoke`, sobe `mssql + face-engine + migrate + web` e execu
 `smoke.sh`, `fluxos-http.mjs`, `biometria-admin.mjs` e `entrega-online-biometria.mjs` em
 banco limpo (nessa ordem).
 
-Stub determinístico (`DevFaceBiometriaService` e `deploy/face-engine/main.py`): aprova
-com score 96/vivacidade verdadeira; frames contendo `DEV_LIVENESS_FAIL` reprovam
-vivacidade; `DEV_LOW_SCORE` força score abaixo do limiar; `DEV_ERROR` simula motor
-indisponível; `DEV_ENROLL_FAIL` recusa cadastro.
+Stub determinístico (`DevFaceBiometriaService` e, no container, o modo
+`FACE_ENGINE_ALLOW_STUB=1` de `deploy/face-engine/main.py`): aprova com score
+96/vivacidade verdadeira; frames contendo `DEV_LIVENESS_FAIL` reprovam vivacidade;
+`DEV_LOW_SCORE` força score abaixo do limiar; `DEV_ERROR` simula motor indisponível;
+`DEV_ENROLL_FAIL` recusa cadastro. Com o motor real (DeepFace), os e2e acima devem
+rodar com o stub habilitado; o motor real é validado por smoke dedicado
+(`/health` com `"mode":"real"` + enroll/verify com foto real).
 
 ## 8. Rollback / desligamento
 

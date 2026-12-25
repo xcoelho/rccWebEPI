@@ -92,6 +92,9 @@ public class AdminController : Controller
 
     [HttpPost("entrar/2fa")]
     [AllowAnonymous]
+    // BUG-104: mesmo freio do login do tenant — sem rate-limit, quem tem a senha do super-admin
+    // bruta o TOTP (10^6, janela ±1) sem contenção por IP nem por usuário.
+    [EnableRateLimiting("login")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> TwoFactor(LoginVm model)
     {
@@ -101,6 +104,20 @@ public class AdminController : Controller
         {
             await _audit.RegistrarAsync("Login 2FA", "AdminRC", null, "Login AdminRC com 2FA.", empresaId: Guid.Empty, origem: "AdminRC");
             return Redirect("/admin");
+        }
+        // BUG-104: conta a falha no usuário em verificação 2FA (lockout Identity após o limiar)
+        // e audita a tentativa — fecha força bruta mesmo trocando de IP.
+        var pendente = await _users.GetUserAsync(User);
+        if (pendente != null)
+        {
+            if (await _users.IsLockedOutAsync(pendente))
+            {
+                await _audit.RegistrarAsync("Login 2FA bloqueado", "AdminRC", pendente.Id.ToString(), "Conta temporariamente bloqueada por falhas de 2FA.", empresaId: Guid.Empty, origem: "AdminRC");
+                model.Erro = "Conta temporariamente bloqueada por tentativas inválidas. Tente novamente em 15 minutos.";
+                return View(model);
+            }
+            await _users.AccessFailedAsync(pendente);
+            await _audit.RegistrarAsync("Login 2FA falhou", "AdminRC", pendente.Id.ToString(), "Código TOTP inválido na segunda etapa do AdminRC.", empresaId: Guid.Empty, origem: "AdminRC");
         }
         model.Erro = "Código inválido ou expirado.";
         return View(model);

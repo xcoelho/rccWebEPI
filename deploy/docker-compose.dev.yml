@@ -13,7 +13,7 @@ x-web-env: &web-env
   Seed__Enabled: "${SEED_ENABLED:-true}"
   Email__Host: ${EMAIL_HOST:-}
   Email__Port: "${EMAIL_PORT:-1025}"
-  FaceEngine__UseStub: "false"
+  FaceEngine__UseStub: "${FACE_ENGINE_USE_STUB:-false}"
   FaceEngine__BaseUrl: ${FACE_ENGINE_URL:-http://face-engine:8000}
   FaceEngine__ApiKey: ${FACE_ENGINE_API_KEY:-dev-internal-key}
   AllowedHosts: "*"
@@ -45,12 +45,16 @@ services:
       dockerfile: Dockerfile
     environment:
       FACE_ENGINE_API_KEY: ${FACE_ENGINE_API_KEY:-dev-internal-key}
-      FACE_ENGINE_NAME: ${FACE_ENGINE_NAME:-face-engine-placeholder}
-      FACE_ENGINE_MODEL_VERSION: ${FACE_ENGINE_MODEL_VERSION:-placeholder-1.0}
+      FACE_ENGINE_NAME: ${FACE_ENGINE_NAME:-deepface-onnx}
+      FACE_ENGINE_MODEL_VERSION: ${FACE_ENGINE_MODEL_VERSION:-facenet512-yunet-2023mar}
+      FACE_ENGINE_MODEL: ${FACE_ENGINE_MODEL:-Facenet512}
+      FACE_ENGINE_DETECTOR: ${FACE_ENGINE_DETECTOR:-yunet}
+      FACE_ENGINE_LIVENESS: ${FACE_ENGINE_LIVENESS:-on}
+      FACE_ENGINE_ALLOW_STUB: ${FACE_ENGINE_ALLOW_STUB:-0}
     expose:
       - "8000"
-    mem_limit: 512m
-    cpus: 1.0
+    mem_limit: 1536m
+    cpus: 2.0
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\""]
       interval: 10s

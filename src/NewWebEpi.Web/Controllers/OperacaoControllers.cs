@@ -61,7 +61,10 @@ public class GruposController : BaseController
         ViewBag.PodeEditar = await PodeEditar("grupos");
         ViewBag.ProdutosDisponiveis = await Db.Produtos.Where(p => p.EmpresaId == EmpresaId).OrderBy(p => p.Nome).ToListAsync(ct);
         ViewBag.TreinamentosDisponiveis = await Db.Treinamentos.Where(t => t.EmpresaId == EmpresaId).OrderBy(t => t.Nome).ToListAsync(ct);
-        ViewBag.Funcionarios = await Db.Funcionarios.AsNoTracking().Where(f => f.EmpresaId == EmpresaId && f.GrupoId == id).OrderBy(f => f.Nome).ToListAsync(ct);
+        // BUG-110: usuário restrito a setores só vê funcionários dos seus setores.
+        var qFuncGrupo = Db.Funcionarios.AsNoTracking().Where(f => f.EmpresaId == EmpresaId && f.GrupoId == id);
+        if (RestricaoSetoresAtiva) { var permitidos = Tenant.SetoresPermitidos!; qFuncGrupo = qFuncGrupo.Where(f => f.SetorId != null && permitidos.Contains(f.SetorId.Value)); }
+        ViewBag.Funcionarios = await qFuncGrupo.OrderBy(f => f.Nome).ToListAsync(ct);
         return View(grupo);
     }
 
@@ -237,7 +240,10 @@ public class TreinamentosController : BaseController
             .Join(Db.Grupos, g => g.GrupoId, gr => gr.Id, (g, gr) => new { gr.Nome, g.Obrigatorio, g.ValidadeDias }).ToListAsync(ct);
         ViewBag.Registros = await Db.TreinamentoRegistros.AsNoTracking().Include(r => r.Funcionario).Where(r => r.TreinamentoId == id)
             .OrderByDescending(r => r.DataHora).Take(20).ToListAsync(ct);
-        ViewBag.Funcionarios = await Db.Funcionarios.AsNoTracking().Where(f => f.EmpresaId == EmpresaId && f.Situacao == SituacaoFuncionario.Ativo).OrderBy(f => f.Nome).ToListAsync(ct);
+        // BUG-110: idem — só funcionários dos setores permitidos (quando há restrição ativa).
+        var qFuncTrein = Db.Funcionarios.AsNoTracking().Where(f => f.EmpresaId == EmpresaId && f.Situacao == SituacaoFuncionario.Ativo);
+        if (RestricaoSetoresAtiva) { var permitidos = Tenant.SetoresPermitidos!; qFuncTrein = qFuncTrein.Where(f => f.SetorId != null && permitidos.Contains(f.SetorId.Value)); }
+        ViewBag.Funcionarios = await qFuncTrein.OrderBy(f => f.Nome).ToListAsync(ct);
         return View(t);
     }
 
@@ -376,6 +382,8 @@ public class TreinamentosController : BaseController
     {
         if (!await PodeEditar("treinamentos")) return Negar();
         if (!await Db.Treinamentos.AnyAsync(t => t.Id == id && t.EmpresaId == EmpresaId, ct)) return NotFound();
+        // BUG-110: gravação só para funcionário dentro dos setores permitidos do nível.
+        if (!await FuncionarioNoEscopoAsync(funcionarioId, ct)) return Negar();
         if (!await Db.Funcionarios.AnyAsync(f => f.Id == funcionarioId && f.EmpresaId == EmpresaId, ct)) { Erro("Funcionário não encontrado."); return Redirect($"/treinamentos/detalhe/{id}?tab=registros"); }
         var reg = new TreinamentoRegistro
         {

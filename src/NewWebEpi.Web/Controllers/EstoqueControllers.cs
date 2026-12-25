@@ -186,15 +186,24 @@ public class ProdutosController : BaseController
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> AdicionarCertificado(Guid id, string nome, string numero, DateOnly? dataValidade, CancellationToken ct)
+    public async Task<IActionResult> AdicionarCertificado(Guid id, string nome, string numero, string? dataValidade, CancellationToken ct)
     {
         if (!await PodeEditar("produtos")) return Negar();
         var produto = await Db.Produtos.FirstOrDefaultAsync(p => p.Id == id && p.EmpresaId == EmpresaId, ct);
         if (produto == null) return NotFound();
         nome = (nome ?? "").Trim(); numero = (numero ?? "").Trim();
         if (nome.Length == 0 || numero.Length == 0) { Erro("Informe nome e número do certificado."); return Redirect($"/produtos/detalhe/{id}?tab=certificados"); }
+        // Validade: aceita ISO (yyyy-MM-dd, do input date) e pt-BR (dd/MM/yyyy);
+        // formato inválido é erro visível, nunca descarte silencioso.
+        DateOnly? validade = null;
+        if (!string.IsNullOrWhiteSpace(dataValidade))
+        {
+            if (!DateOnly.TryParseExact(dataValidade.Trim(), new[] { "yyyy-MM-dd", "dd/MM/yyyy", "dd/MM/yy" }, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var dv))
+            { Erro("Validade inválida. Use dd/MM/aaaa."); return Redirect($"/produtos/detalhe/{id}?tab=certificados"); }
+            validade = dv;
+        }
         if (await Db.ProdutoCertificados.AnyAsync(c => c.ProdutoId == id && c.Numero.ToLower() == numero.ToLower(), ct)) { Erro("Já existe um certificado com este número."); return Redirect($"/produtos/detalhe/{id}?tab=certificados"); }
-        Db.ProdutoCertificados.Add(new ProdutoCertificado { EmpresaId = EmpresaId, ProdutoId = id, Nome = nome, Numero = numero, DataValidade = dataValidade });
+        Db.ProdutoCertificados.Add(new ProdutoCertificado { EmpresaId = EmpresaId, ProdutoId = id, Nome = nome, Numero = numero, DataValidade = validade });
         await Db.SaveChangesAsync(ct);
         Ok("Certificado adicionado.");
         return Redirect($"/produtos/detalhe/{id}?tab=certificados");

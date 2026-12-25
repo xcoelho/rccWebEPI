@@ -34,8 +34,9 @@ docker compose -f deploy/docker-compose.dev.yml up -d --build
 curl -H "Host: empresa-a.localhost:5080" http://127.0.0.1:5080/health/ready
 ```
 
-Sobe `mssql` (Express, teto 1800 MB) → `migrate` one-shot (`--migrate`, exit 0) →
-`web` (não-root, atrás do Caddy). Web exposta em `127.0.0.1:5080` só no dev.
+Sobe `mssql` (Express, teto 1800 MB) → `face-engine` (motor real DeepFace/ONNX,
+pesos baixados no build) → `migrate` one-shot (`--migrate`, exit 0) → `web`
+(não-root, atrás do Caddy). Web exposta em `127.0.0.1:5080` só no dev.
 
 ## Testes
 
@@ -75,13 +76,18 @@ recusa a operação e aponta para o Ponto de Entrega.
 - Reconhecimento facial: contrato `IFaceBiometriaService`. Em Development/testes
   `FaceEngine:UseStub=true` usa `DevFaceBiometriaService` (determinístico, marcadores
   `DEV_LIVENESS_FAIL`/`DEV_LOW_SCORE`/`DEV_ERROR`). Em produção o stub é bloqueado e o web
-  chama o container interno `face-engine` (`deploy/face-engine`, `FaceEngine:BaseUrl` +
-  `FaceEngine:ApiKey`); indisponibilidade falha fechada, sem bypass. Na subida em Production
-  o web consulta `/health` do engine e **recusa iniciar** se o engine/modelo reportarem
-  `placeholder` (escape consciente: `FaceEngine:PermitirPlaceholderEmProducao=true`).
+  chama o container interno `face-engine` (motor real **DeepFace/ONNX** — Facenet512 +
+  YuNet + MiniFASNet — em `deploy/face-engine`, `FaceEngine:BaseUrl` + `FaceEngine:ApiKey`);
+  indisponibilidade falha fechada, sem bypass. Na subida em Production o web consulta
+  `/health` do engine e **recusa iniciar** se o engine/modelo reportarem `placeholder`
+  (escape consciente: `FaceEngine:PermitirPlaceholderEmProducao=true`).
 - PWA: manifest/service worker (`wwwroot/manifest.webmanifest`, `wwwroot/sw.js`) cacheiam
   apenas estáticos; câmera exige HTTPS (`Permissions-Policy: camera=(self)`).
 - Guia técnico/operacional e LGPD: `docs/PONTO-ENTREGA-BIOMETRIA.md`.
+- **Verificação completa via computer use (operar em VPS?): `docs/VERIFICACAO-COMPUTER-USE.md`**
+  — roteiro passo a passo para uma IA testar tudo pelo navegador com dados fictícios
+  (logins, cadastros, dashboard, estoque, ponto de entrega/biometria, importar/exportar,
+  PDFs), com critérios de aceite C1–C9 para declarar “apto para VPS”.
 
 ## Produção (VPS Locaweb 8 GB)
 
@@ -96,8 +102,8 @@ docker compose -f deploy/docker-compose.prod.yml up -d --build
 
 Só o Caddy (80/443) é público e emite TLS on-demand por host (HTTP-01) via
 `/internal/caddy/ask`; o certificado wildcard DNS-01 exige imagem Caddy customizada com
-plugin DNS (ver `docs/RUNBOOK-DEPLOY.md`). `face-engine` sobe na rede
-interna sem portas públicas e exige o modelo facial homologado/licenciado (o placeholder
-em `deploy/face-engine` é apenas para contrato/homologação e derruba o boot em Production
-sem `FaceEngine:PermitirPlaceholderEmProducao=true`). Scripts de
-hardening/backup/rollback: Etapa 13 (`deploy/scripts/`).
+plugin DNS (ver `docs/RUNBOOK-DEPLOY.md`). `face-engine` sobe na rede interna sem portas
+públicas rodando o motor DeepFace/ONNX (pesos embarcados na imagem via
+`FACE_ENGINE_IMAGE`; sem eles o serviço falha fechado — stub só com
+`FACE_ENGINE_ALLOW_STUB=1`, proibido em produção sem o escape consciente acima).
+Scripts de hardening/backup/rollback: Etapa 13 (`deploy/scripts/`).

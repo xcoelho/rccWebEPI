@@ -82,9 +82,26 @@ ok('Armazém Portaria Central localizado', !!armazemId);
 
 if (!funcionarioId || !armazemId) { console.log('Pré-condições não atendidas; encerrando.'); process.exit(1); }
 
+// Funcionário temporário SEM histórico: com o R05 (período mínimo), o João do
+// seed já tem todos os EPIs dentro do período e nenhuma retirada nova passa —
+// o fluxo retirada→devolução precisa de alguém sem entregas anteriores.
+let funcionarioFluxoId = funcionarioId;
+{
+  const matriculaTemp = '98' + String(Date.now()).slice(-4);
+  const grupoOperacionais = (funcPage.text.match(/name="grupoId"[\s\S]*?<option value="([^"]*)">Operacionais/) || [])[1] || '';
+  const cr = await s.postForm('/funcionarios/criar', funcPage.text, [
+    ['nome', 'ZZ Fluxo Teste ' + matriculaTemp], ['matricula', matriculaTemp], ['email', 'zzfluxo' + matriculaTemp + '@empresa-a.com.br'],
+    ['dataAdmissao', ''], ['setorId', ''], ['funcaoId', ''], ['centroCustoId', ''], ['centroCusto2Id', ''],
+    ['grupoId', grupoOperacionais], ['tipoAcesso', 'Funcionario']
+  ]);
+  const novoId = (cr.location.match(/editar\/([0-9a-fA-F-]{36})/) || [])[1];
+  if (novoId) { funcionarioFluxoId = novoId; console.log(`     → funcionário temporário ${matriculaTemp} (${novoId})`); }
+  else console.log('     (aviso) não criou funcionário temporário; usando o do seed:', cr.status, cr.location);
+}
+
 // ---------- 1. Retirada ----------
 {
-  const nova = await s.req(`/retiradas/nova?funcionarioId=${funcionarioId}&armazemId=${armazemId}`);
+  const nova = await s.req(`/retiradas/nova?funcionarioId=${funcionarioFluxoId}&armazemId=${armazemId}`);
   ok('GET /retiradas/nova com funcionário', nova.status === 200 && nova.text.includes('name="item"'));
   const blocos = nova.text.split('name="item"').slice(1);
   const candidatos = [];
@@ -101,25 +118,40 @@ if (!funcionarioId || !armazemId) { console.log('Pré-condições não atendidas
     const optsCert = selCert ? [...selCert[1].matchAll(/<option[^>]*value="([^"]*)"[^>]*>/g)].filter(x => x[1]).map(x => x[1]) : [];
     const certSelEl = selCert ? selCert[1].match(/<option[^>]*value="([^"]+)"[^>]*selected/) : null;
     const qtd = (b.match(/name="quantidade_[^"]+"[^>]*value="([^"]*)"/) || [])[1] || '1';
-    if (optsTam.length) candidatos.push({ pid, nome, marcado, bloqueado, tamanho: tamSelEl ? tamSelEl[1] : optsTam[0], certificado: certSelEl ? certSelEl[1] : (optsCert[0] || ''), qtd });
+    const nomeDec = nome.replace(/&#x([0-9A-Fa-f]+);/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+    const semDevolucao = /Sem devolução/i.test(b) || /Máscara Respirat|Protetor Auricular/i.test(nomeDec);
+    if (optsTam.length) candidatos.push({ pid, nome, marcado, bloqueado, semDevolucao, tamanho: tamSelEl ? tamSelEl[1] : optsTam[0], certificado: certSelEl ? certSelEl[1] : (optsCert[0] || ''), qtd });
   }
-  // A regra R02 exige repor os EPIs vencidos de retirada obrigatória: a página já marca os itens devidos.
-  let escolhidos = candidatos.filter(c => c.marcado && !c.bloqueado);
-  if (escolhidos.length === 0) {
-    const alt = candidatos.find(c => !c.bloqueado);
-    if (alt) escolhidos = [alt];
-  }
-  ok('Itens de retirada encontrados', escolhidos.length > 0, JSON.stringify(candidatos.map(c => `${c.nome} (marcado=${c.marcado}, bloqueado=${c.bloqueado})`)));
-  if (escolhidos.length) {
+  // A regra R02 exige repor os EPIs vencidos: a página marca os devidos. Com o
+  // R05 de período mínimo, um item já entregue há pouco é recusado — tentar os
+  // candidatos um a um (devolvíveis primeiro) até um registrar.
+  const ordenados = [...candidatos.filter(c => c.marcado && !c.bloqueado), ...candidatos.filter(c => !c.marcado && !c.bloqueado)]
+    .sort((a, b2) => (a.semDevolucao === b2.semDevolucao ? 0 : a.semDevolucao ? 1 : -1));
+  ok('Itens de retirada encontrados', ordenados.length > 0, JSON.stringify(candidatos.map(c => `${c.nome} (marcado=${c.marcado}, bloqueado=${c.bloqueado}, semDev=${c.semDevolucao})`)));
+  const gruposTentativa = [];
+  for (const c of ordenados.filter(x => !x.semDevolucao)) gruposTentativa.push([c]);
+  const loteMarcados = ordenados.filter(c => c.marcado && !c.bloqueado);
+  if (loteMarcados.length) gruposTentativa.push(loteMarcados);
+  for (const c of ordenados) if (!gruposTentativa.some(g => g.some(x => x.pid === c.pid))) gruposTentativa.push([c]);
+  let registrada = false;
+  for (const escolhidos of gruposTentativa) {
+    if (!escolhidos.length || registrada) continue;
     console.log(`     → retirada de: ${escolhidos.map(c => c.nome).join(', ')}`);
-    const form = [['funcionarioId', funcionarioId], ['armazemId', armazemId], ['observacao', 'Teste automatizado']];
+    const form = [['funcionarioId', funcionarioFluxoId], ['armazemId', armazemId], ['observacao', 'Teste automatizado']];
     for (const c of escolhidos) {
       form.push(['item', c.pid], ['tamanho_' + c.pid, c.tamanho], ['quantidade_' + c.pid, c.qtd]);
       if (c.certificado) form.push(['certificado_' + c.pid, c.certificado]);
     }
     const r = await s.postForm('/retiradas/registrar', nova.text, form);
-    ok('POST /retiradas/registrar → /retiradas', r.status === 302 && r.location.endsWith('/retiradas'), `status=${r.status} loc=${r.location}`);
-    if (r.location.includes('/nova')) console.log('     erro retirada:', toastErro((await s.req(r.location)).text));
+    if (r.status === 302 && r.location.endsWith('/retiradas')) {
+      registrada = true;
+      ok('POST /retiradas/registrar → /retiradas', true, `status=${r.status} via=${escolhidos.map(c => c.pid).join(',')}`);
+    } else {
+      console.log('     erro retirada (tentativa):', toastErro((await s.req(r.location || '/retiradas/nova')).text));
+    }
+  }
+  ok('POST /retiradas/registrar → /retiradas', registrada);
+  if (registrada) {
     const lista = await s.req('/retiradas');
     ok('GET /retiradas após registro', lista.status === 200 && !lista.text.includes('toast error'));
   }
@@ -127,7 +159,7 @@ if (!funcionarioId || !armazemId) { console.log('Pré-condições não atendidas
 
 // ---------- 2. Devolução ----------
 {
-  const dev = await s.req(`/devolucoes/nova?funcionarioId=${funcionarioId}&armazemId=${armazemId}`);
+  const dev = await s.req(`/devolucoes/nova?funcionarioId=${funcionarioFluxoId}&armazemId=${armazemId}`);
   ok('GET /devolucoes/nova com funcionário', dev.status === 200);
   const checks = [...dev.text.matchAll(/name="sel" value="(\d+)"([^>]*)/g)];
   const livre = checks.find(c => !/disabled/.test(c[2]));
@@ -138,7 +170,7 @@ if (!funcionarioId || !armazemId) { console.log('Pré-condições não atendidas
     const produtoId = val('produto'), tamanhoId = val('tamanho'), certificadoId = val('certificado');
     const armzDest = opcoesSelect(dev.text, 'armazemId')[0] || armazemId;
     console.log(`     → devolução idx=${idx} produto=${produtoId} tamanho=${tamanhoId}`);
-    const form = [['funcionarioId', funcionarioId], ['armazemId', armzDest], ['observacao', 'Teste automatizado'],
+    const form = [['funcionarioId', funcionarioFluxoId], ['armazemId', armzDest], ['observacao', 'Teste automatizado'],
       ['sel', idx], ['produto_' + idx, produtoId], ['tamanho_' + idx, tamanhoId], ['quantidade_' + idx, '1']];
     if (certificadoId) form.push(['certificado_' + idx, certificadoId]);
     const r = await s.postForm('/devolucoes/registrar', dev.text, form);
@@ -148,6 +180,8 @@ if (!funcionarioId || !armazemId) { console.log('Pré-condições não atendidas
 }
 
 // ---------- 3. Troca ----------
+// A troca usa o João do seed: ele tem saldo histórico elegível (o temporário
+// já devolveu o único item e não teria o que trocar).
 {
   const tro = await s.req(`/trocas/nova?funcionarioId=${funcionarioId}&armazemId=${armazemId}`);
   ok('GET /trocas/nova com funcionário', tro.status === 200);

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using NewWebEpi.Application;
 using NewWebEpi.Domain;
 using NewWebEpi.Infrastructure.Identity;
@@ -24,10 +25,11 @@ public class AccountController : Controller
     private readonly TokenService _tokens;
     private readonly IEmailSenderService _email;
     private readonly IConfiguration _cfg;
+    private readonly ILogger<AccountController> _log;
 
     public AccountController(AppDbContext db, UserManager<ApplicationUser> users, SignInManager<ApplicationUser> signIn,
-        ITenantContext tenant, IAuditService audit, TokenService tokens, IEmailSenderService email, IConfiguration cfg)
-    { _db = db; _users = users; _signIn = signIn; _tenant = tenant; _audit = audit; _tokens = tokens; _email = email; _cfg = cfg; }
+        ITenantContext tenant, IAuditService audit, TokenService tokens, IEmailSenderService email, IConfiguration cfg, ILogger<AccountController> log)
+    { _db = db; _users = users; _signIn = signIn; _tenant = tenant; _audit = audit; _tokens = tokens; _email = email; _cfg = cfg; _log = log; }
 
     private Guid? EmpresaId => _tenant.EmpresaId;
     private bool ExporLinksDev => _cfg.GetValue("Email:ExposeDevLinks", false);
@@ -314,7 +316,11 @@ public class AccountController : Controller
                 await _email.EnviarAsync(new EmailMessage(user.Email ?? email, "Redefinição de senha — Gestão de EPI",
                     $"<p>Olá, {System.Net.WebUtility.HtmlEncode(user.NomeExibicao)}.</p><p>Recebemos uma solicitação para redefinir sua senha. Use o link abaixo (válido por 2 horas):</p><p><a href=\"{link}\">{link}</a></p><p>Se você não solicitou, ignore este e-mail.</p>", user.NomeExibicao));
             }
-            catch { }
+            catch (Exception ex)
+            {
+                // BUG-107: falha de envio logada (resposta ao usuário segue neutra anti-enumeração).
+                _log.LogError(ex, "Falha ao enviar e-mail de redefinição para o usuário {UsuarioId} da empresa {EmpresaId}.", user.Id, empresaId);
+            }
             await _audit.RegistrarAsync("SolicitarRedefinicao", "Conta", user.Id.ToString(), "Link de redefinição gerado.", empresaId: empresaId);
             if (ExporLinksDev) ViewBag.LinkDev = link;
         }
@@ -349,17 +355,19 @@ public class AccountController : Controller
         if (erro != null) { ViewBag.Erro = erro; return View(); }
         var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == registro.UsuarioId && u.EmpresaId == empresaId);
         if (user == null) { ViewBag.Erro = "Usuário não encontrado."; return View(); }
+        // BUG-103: consome o token ANTES do reset (UPDATE atômico) — duas requisições concorrentes
+        // com o mesmo token não trocam a senha duas vezes; se o reset falhar depois, o usuário
+        // solicita um novo link (comportamento seguro). Reset NÃO reativa conta desativada.
+        if (!await _tokens.ConsumirAsync(empresaId, token ?? "", TipoTokenUsuario.Redefinicao))
+        {
+            ViewBag.Erro = "Link inválido ou expirado. Solicite uma nova redefinição de senha.";
+            return View();
+        }
         var resetToken = await _users.GeneratePasswordResetTokenAsync(user);
         var res = await _users.ResetPasswordAsync(user, resetToken, novaSenha);
         if (!res.Succeeded)
         {
             ViewBag.Erro = string.Join(" ", res.Errors.Select(e => e.Description));
-            return View();
-        }
-        // BUG-082: consumo atômico antes do reset; reset NÃO reativa conta desativada.
-        if (!await _tokens.ConsumirAsync(empresaId, token ?? "", TipoTokenUsuario.Redefinicao))
-        {
-            ViewBag.Erro = "Link inválido ou expirado. Solicite uma nova redefinição de senha.";
             return View();
         }
         user.DeveTrocarSenha = false;
@@ -396,15 +404,15 @@ public class AccountController : Controller
         if (erro != null) { ViewBag.Erro = erro; return View("RedefinirSenha"); }
         var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == registro.UsuarioId && u.EmpresaId == empresaId);
         if (user == null) { ViewBag.Erro = "Usuário não encontrado."; return View("RedefinirSenha"); }
-        var resetToken = await _users.GeneratePasswordResetTokenAsync(user);
-        var res = await _users.ResetPasswordAsync(user, resetToken, novaSenha);
-        if (!res.Succeeded) { ViewBag.Erro = string.Join(" ", res.Errors.Select(e => e.Description)); return View("RedefinirSenha"); }
-        // BUG-082: consumo atômico do convite; ativação é intencional no convite (primeiro acesso).
+        // BUG-103: consumo atômico do convite ANTES do reset; ativação é intencional no convite (primeiro acesso).
         if (!await _tokens.ConsumirAsync(empresaId, token ?? "", TipoTokenUsuario.Convite))
         {
             ViewBag.Erro = "Convite inválido ou expirado. Solicite um novo convite ao administrador.";
             return View("RedefinirSenha");
         }
+        var resetToken = await _users.GeneratePasswordResetTokenAsync(user);
+        var res = await _users.ResetPasswordAsync(user, resetToken, novaSenha);
+        if (!res.Succeeded) { ViewBag.Erro = string.Join(" ", res.Errors.Select(e => e.Description)); return View("RedefinirSenha"); }
         user.Ativo = true;
         user.EmailConfirmed = true;
         user.DeveTrocarSenha = false;

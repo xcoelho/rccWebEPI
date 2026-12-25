@@ -269,16 +269,19 @@ public sealed class HttpFaceBiometriaService : IFaceBiometriaService
 
     // BUG-048: sonda comportamental — inscreve A, verificar A deve aprovar e B deve reprovar.
     // Um stub que aprova qualquer template (mesmo renomeado) falha aqui.
+    // Usa fotos reais públicas (SondaFaces): o motor real rejeita frames sintéticos
+    // ("nenhum rosto detectado"), então a sonda precisa de rostos de verdade.
     public async Task<bool> SondaAntiStubAsync(CancellationToken ct = default)
     {
-        string Frame(string s) => Convert.ToBase64String(Encoding.UTF8.GetBytes(s));
-        var framesA = new[] { Frame("SONDA-A-1"), Frame("SONDA-A-2"), Frame("SONDA-A-3") };
-        var framesB = new[] { Frame("SONDA-B-1"), Frame("SONDA-B-2"), Frame("SONDA-B-3") };
+        var framesA = new[] { SondaFaces.A, SondaFaces.A, SondaFaces.A };
+        var framesB = new[] { SondaFaces.B, SondaFaces.B, SondaFaces.B };
         var enroll = await InscreverAsync(framesA, ct);
         if (!enroll.Ok || string.IsNullOrWhiteSpace(enroll.Template)) return false;
         var mesmo = await VerificarAsync(enroll.Template, framesA, RegrasBiometria.LimiarPadrao, exigirVivacidade: false, ct);
         if (!mesmo.Ok || !RegrasBiometria.ScoreAprovado(mesmo.Score, RegrasBiometria.LimiarPadrao)) return false;
         var outro = await VerificarAsync(enroll.Template, framesB, RegrasBiometria.LimiarPadrao, exigirVivacidade: false, ct);
+        // Outra pessoa aprovada = stub. Sem aprovação (score baixo OU erro 4xx "sem rosto")
+        // é o comportamento esperado de um motor real diante de um rosto alheio.
         return !(outro.Ok && RegrasBiometria.ScoreAprovado(outro.Score, RegrasBiometria.LimiarPadrao));
     }
 

@@ -1,0 +1,15 @@
+﻿Nome;Matrícula;E-mail;Situação;Setor;Função;Centro de Custo;Centro de Custo 2;Grupo;Tipo de Acesso;Acesso Web;Admissão
+Ana Paula Costa;1004;1004@empresa-a.com.br;Ativo;Administrativo;Auxiliar Administrativo;Administrativo;;Administrativo;Funcionario;Não;22/05/2023
+Carlos Eduardo Oliveira;1003;1003@empresa-a.com.br;Ativo;Manutenção;Eletricista;Manutenção;;Manutenção;Funcionario;Não;15/01/2020
+Fernanda Lima;1006;1006@empresa-a.com.br;Inativo;Produção;Operador de Máquina;Produção;;Operacionais;Funcionario;Não;12/06/2019
+João Pedro Silva;1001;1001@empresa-a.com.br;Ativo;Produção;Operador de Máquina;Produção;;Operacionais;Funcionario;Não;10/03/2022
+Juliana Souza;1008;1008@empresa-a.com.br;Ativo;Produção;Operador de Máquina;Produção;;Operacionais;Funcionario;Não;05/02/2024
+Lucas Gabriel Pereira;1005;1005@empresa-a.com.br;Ativo;Almoxarifado;Almoxarife;Produção;;Operacionais;Funcionario;Não;01/11/2022
+Maria Eduarda Santos;1002;1002@empresa-a.com.br;Ativo;Produção;Soldador;Produção;;Operacionais;Funcionario;Não;02/08/2021
+Roberto Alves;1007;1007@empresa-a.com.br;Desligado;Manutenção;Eletricista;Manutenção;;Manutenção;Funcionario;Não;20/02/2018
+VERIF Ana Obra;9001;verif.ana@empresa-a.localhost;Ativo;VERIF Produção;VERIF Auxiliar de Obra;VERIF CC-OBRA-01;;VERIF Mãos;Funcionario;Não;
+VERIF Bruno Obra;9002;verif.bruno@empresa-a.localhost;Ativo;VERIF Produção;VERIF Encarregado;VERIF CC-OBRA-01;;VERIF Mãos;Funcionario;Não;
+VERIF Carla Obra;9003;verif.carla@empresa-a.localhost;Ativo;VERIF Manutenção;VERIF Auxiliar de Obra;VERIF CC-OBRA-01;;VERIF Cabeça;Funcionario;Não;
+VERIF Diego Obra;9004;verif.diego@empresa-a.localhost;Inativo;VERIF Manutenção;VERIF Auxiliar de Obra;VERIF CC-OBRA-01;;VERIF Mãos;Funcionario;Não;
+VERIF Elisa Obra;9005;verif.elisa@empresa-a.localhost;Ativo;VERIF Produção;VERIF Encarregado;VERIF CC-OBRA-01;;VERIF Cabeça;Funcionario;Não;
+VERIF Fábio Obra;9006;verif.fabio@empresa-a.localhost;Ativo;;VERIF Auxiliar de Obra;VERIF CC-OBRA-01;;VERIF Mãos;Funcionario;Não;

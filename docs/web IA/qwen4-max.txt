@@ -1,71 +1,93 @@
-1. EPI recebido por troca nunca mais pode ser devolvido ou trocado (R07)
-Onde: TransacaoService.QuantidadeRetiradaDisponivelAsync (linhas 515–539) e FiltrosHelper.ElegiveisAsync (TransacoesControllers.cs, linhas 44–75).
-O "disponível para devolução" é calculado assim:
-
-disponível = Σ retiradas − Σ devoluções − Σ trocas (lado ProdutoDevolvido)
-
-
-O lado novo da troca (ProdutoNovoId/TamanhoNovoId) nunca entra na conta. O BUG-021 corrigiu a subtração dos itens trocados, mas esqueceram a soma dos itens recebidos. Consequências:
-Trocou botina 41 → 42: o funcionário está com a 42, mas ela não aparece na lista de elegíveis (a lista só agrupa RetiradaItens) e um POST forçado é rejeitado com "excede a quantidade retirada (0)".
-Troca do mesmo produto/tamanho (troca por defeito): o disponível diminui mesmo o funcionário continuando com o EPI. Trocou 1 de 1 → disponível vira 0 → item "não devolvível".
-Isso quebra o fluxo de desligamento (devolver todos os EPIs) para qualquer item que passou por troca.
-Reprodução no seu Docker: retirada de 1 botina 41 → troca 41→42 → abrir Devoluções para o funcionário: a 42 não aparece; forçar o POST retorna erro R07.
-Correção: somar o lado novo das trocas no disponível:
-
-csharp
-
-var recebidoEmTroca = await (from t in _db.Trocas
-    join ti in _db.TrocaItens on t.Id equals ti.TrocaId
-    where t.FuncionarioId == funcionarioId && t.Status == StatusRetirada.Entregue
-          && ti.ProdutoNovoId == produtoId && ti.TamanhoNovoId == tamanhoId
-    select ti.Quantidade).SumAsync(ct);
-return retirado + recebidoEmTroca - devolvido - trocado;
-
-
-E espelhar a mesma lógica em ElegiveisAsync (incluir os itens novos de trocas no agrupamento). Nenhum teste de integração cobre "devolução após troca" — o teste R07 só cobre retirada→devolução.
-🔴 2. Troca não reinicia o tempo de uso → R02 bloqueia retiradas seguintes e o relatório acusa "Vencido" para EPI recém-trocado
-Onde: ConstruirValidarAsync (histórico R02, linhas 77–82 e 105–119) e RecalcularTempoUsoAsync (linhas 764–770) — ambos olham apenas Retiradas.DataEntrega.
-Cenário: funcionário troca um EPI vencido por um novo (mesmo produto). Para o sistema:
-O snapshot de Tempo de Uso continua calculando vencimento pela retirada antiga → o EPI novo nasce "Vencido" no relatório e no e-mail diário de Tempo Máximo de Uso.
-Pior: na próxima retirada de qualquer outro item, a R02 bloqueia: "o EPI X está vencido e deve ser reposto nesta retirada" — forçando uma segunda entrega do produto que já foi substituído (baixa dupla de estoque).
-Reprodução: deixe um produto vencer (ou use período curto no grupo), faça uma troca dele, rode Relatórios → Tempo de Uso (recalcular) e tente registrar uma retirada de outro EPI.
-O plano define R09 como "última retirada + PeriodoDias", então é "conforme spec" — mas a spec não previu a interação com trocas. Sugestão: tratar o item novo da troca como entrega para fins de vencimento (unificar a consulta de "última entrega" considerando retiradas e trocas), ou documentar explicitamente a decisão.
-🟠 3. Ficha de EPI (PDF legal): troca sai sem número do CA
-Onde: FichaService.GerarAsync — linhas de Troca: Certificado = "-" e TempoMaxUso = "-", mesmo com TrocaItem.CertificadoNovoId gravado no banco. Devolução também imprime Certificado = "-" apesar de DevolucaoItem.CertificadoId existir.
-A ficha é o documento de comprovação de entrega de EPI; um EPI entregue via troca aparece sem Certificado de Aprovação, enquanto o mesmo EPI via retirada aparece com CA. É só resolver o certificado pelo dicionário de tamanhos/certificados que o método já carrega.
-🟠 4. Flags Ativo não fazem o que deveriam
-Produto.Ativo: ConstruirValidarAsync nunca checa Produto.Ativo. A UI de troca e de movimentação manual filtra ativos, mas o preparo de retirada lista todos os produtos do grupo e o serviço aceita produto inativo (tanto no fluxo legado quanto no Ponto de Entrega). Inativar um produto não impede a entrega dele.
-Armazem.Ativo: é uma flag morta — ArmazensController só tem Criar/Detalhe/Excluir/Exportar, não existe ação para editar/desativar, e nenhum fluxo de transação checa Ativo. O badge "Ativo/Inativo" na tela é decorativo.
-🟠 5. Alerta "Erro de Retirada" nunca dispara em produção
-Onde: NotificacaoService (linha 86) busca StatusEntrega == Falha || Status == Cancelada. Mas o único código que cria retiradas com esses status é o SeedService (demo). TransacaoService só grava retirada em caso de sucesso, e não existe endpoint de ingestão de máquinas (a API v1 é somente leitura). Ou seja: é uma rotina que hoje só "funciona" com dados de demonstração — falhas reais de confirmação facial/fallback não geram retirada com falha e o alerta jamais dispara.
-🟡 6. Menores / latentes (vale registrar no bugs.md)
-#
-Onde
-Problema
-a
-NotificacaoService L45, WebhookDispatcher.EnviarEstoqueBaixoAsync L54, ExportacaoDadosService L162
-Usam produto.EstoqueMinimo ?? padrão, ignorando SaldoEstoque.EstoqueMinimo — que a tela de Detalhe do Armazém (L376) prioriza. Hoje nada grava esse campo (sempre NULL), então é divergência latente + campo morto.
-b
+Análise do repositório xcoelho/rccWebEPI (NewWebEpi)
+Baixei o repositório completo e li o núcleo do sistema: Program.cs, middlewares, interceptors/RLS, AppDbContext, EstoqueService/EstoqueMotor, TransacaoService (931 linhas), BiometriaService, NotificacaoService/WebhookService, jobs Hangfire, controllers (Account/Admin/ApiV1/PontoEntrega/Estoque), deploy (compose/Caddy) e os testes. O projeto já passou por ~92 rodadas de correção (bugs.md), então foquei em bugs residuais e pontos cegos não cobertos pelo registro existente. Não foi possível executar a suíte (sem .NET/Docker no sandbox); a análise é estática, com rastreio ponta a ponta de cada fluxo — o plano abaixo inclui testes de reprodução para confirmar antes de corrigir.
+1. Bugs encontrados (novos, não registrados no bugs.md)
+🔴 BUG-A (Crítico, funcional): Jobs Hangfire rodam sem contexto de tenant → RLS fail-closed os transforma em no-op silencioso
+Este é o achado mais importante. A cadeia:
+TenantSessionInterceptor grava SESSION_CONTEXT('EmpresaId')=NULL e PermitirBypassTenant=0 quando o ITenantContext do escopo está vazio (padrão em jobs).
+fn_TenantFilter (RLS) só retorna linhas com bypass=1 ou EmpresaId igual → todas as tabelas de tenant ficam invisíveis.
+ExportacaoDadosService.ExecutarExportacaoJobAsync (linha ~460) sabe disso e faz _tenant.DefinirBypass(true) — com comentário explícito: "Job roda sem tenant: sem bypass, a RLS fail-closed (Onda 2) bloqueia SELECT/UPDATE".
+Nenhum outro entry point de job faz isso:
+Job
+Efeito real em produção
+ExportacaoJobs.EntregarWebhook → WebhookService.ExecutarEntregaAsync
+WebhookEntregas.FirstOrDefaultAsync(...) retorna null → return. Webhooks nunca são entregues (ficam Pendente para sempre)
+ExportacaoJobs.DispararNotificacoes / RecalcularTempoUso
+AlertasNotificacao/RegrasNegocio/SaldosEstoque vazios → alertas automáticos nunca disparam
 ManutencaoJobs.ExecutarDiario
-catch { } sem log nenhum por empresa; se o recálculo falha, os 4 tipos de notificação daquela empresa também são pulados, silenciosamente (o BUG-041 dizia ter corrigido falhas silenciosas, mas esse catch continua mudo).
-c
-EstoqueMotor.EntrarAsync
-var empresa = quantidade >= 0 ? saldo.EmpresaId : Guid.Empty — quantidade negativa geraria movimentação órfã de tenant; não valida quantidade > 0 (o BaixarAsync valida); e o fallback _db.SaldosEstoque.Local.FirstOrDefault()?.EmpresaId pode pegar EmpresaId de outro tenant por acaso. Hoje todos os chamadores passam override/validam, mas é código frágil.
-d
-TransacaoService.ExecutarRetiradaAsync L228–292
-O switch (confirmacao.Metodo) não tem default: um valor de enum fora do intervalo pularia toda a verificação e confirmaria a entrega mesmo assim (fail-open). Os controllers atuais sempre setam método válido, então não é explorável via HTTP hoje — mas o serviço é público; adicione default: return Falha(...).
-e
-RegistrarDevolucaoAsync L607
-TotalUnidades da devolução usa UnidadesPorEmbalagem atual do produto; a retirada congelou o fator na época. Se a embalagem mudar, totais de entrega e devolução divergem na ficha/relatórios.
-f
-NotificacaoService
-Envio para N destinatários: se o 2º falha, o registro fica Falha embora o 1º já tenha sido enviado (status parcial não representado).
-✅ O que verifiquei e está correto (para você não perder tempo)
-Concorrência de estoque: UPDATE condicional + sp_getapplock transacional por saldo/funcionário — sólido.
-Idempotência de retirada: pré-checagem + índice único UX_Retiradas_Idempotencia + tratamento do conflito no DbUpdateException — ok.
-Isolamento multi-tenant: query filter global + filtros explícitos nos jobs — ok.
-Filtros de data: InicioDiaUtc converte meia-noite local→UTC corretamente (não tem o bug clássico de fuso).
-R02 vs R09 com PeriodoDias = 0: parecia inconsistente, mas o CHECK CK_GrupoProdutos_Periodo >= 1 torna o caso impossível — não é bug.
-Fallback do supervisor: lockout, não pode ser o operador, limite atômico de 5 tentativas por sessão — ok.
-CNPJ, PBKDF2 (tempo constante), assinatura HMAC de webhook, retry de webhook — ok.
-Prioridade prática: corrigir o #1 primeiro (quebra devolução/desligamento e é fácil de reproduzir no seu Docker), depois decidir a política do #2 (troca reinicia ou não o tempo de uso — hoje a resposta é "não", e isso trava a R02), e então o #3 (CA na ficha, que é risco documental/legal). Se quiser, monto o patch dos itens 1–3 e um teste de integração "devolução após troca" para você rodar no container.
+Recálculo de tempo de uso gera 0 snapshots; ExecuteDelete/ExecuteUpdate afetam 0 linhas
+ManutencaoJobs.LimparEntregasExpiradas (a cada 15 min)
+Entregas/verificações expiradas nunca são marcadas no banco
+PurgarAuditoriaAsync
+Retenção Auditoria:RetencaoDias silenciosamente ignorada
+Por que passou despercebido: os caminhos manuais funcionam (botão "Recalcular" em RelatoriosController:121 e disparo manual em ConfigControllers:560 rodam com tenant da request); o TestFixture dos testes de integração seta bypass=true; e o E2E regressao-webhooks.mjs só valida criação + rejeição SSRF — nunca valida uma entrega bem-sucedida via job.
+🔴 BUG-B (Alto, deploy): AllowedHosts com vírgulas no docker-compose.prod.yml
+yaml
+AllowedHosts: "${BASE_DOMAIN},*.${BASE_DOMAIN},localhost,127.0.0.1,web"
+O Host Filtering do ASP.NET Core separa por ponto e vírgula, não vírgula. Com vírgulas, a string inteira vira uma única entrada que nunca casa com host algum → todo request em produção retorna 400 "Invalid Hostname" (inclusive o proxy do Caddy). O bugs.md registra "VPS pendente" para retestes de deploy — esse bug provavelmente nunca foi exercitado de verdade. Correção: trocar , por ;.
+🟠 BUG-C (Alto, segurança): Reset de senha/convite consome o token depois do reset
+Em AccountController.RedefinirSenha e Convite, o comentário diz "BUG-082: consumo atômico antes do reset", mas o código faz o oposto:
+csharp
+var res = await _users.ResetPasswordAsync(user, resetToken, novaSenha); // 1º
+...
+if (!await _tokens.ConsumirAsync(...)) { ViewBag.Erro = "Link inválido..."; } // 2º
+Duas requisições concorrentes com o mesmo token passam ambas por ValidarAsync, ambas trocam a senha (last-writer-wins), e a perdedora exibe "link inválido" com a senha já alterada. Janela de corrida para token roubado. Correção: inverter a ordem — ConsumirAsync (UPDATE atômico) primeiro; se o reset falhar depois, o token já foi consumido (usuário pede novo link — comportamento aceitável e seguro).
+🟠 BUG-D (Médio-alto, segurança): 2FA do AdminRC sem rate limit
+AdminController.TwoFactor (POST /admin/entrar/2fa) não tem [EnableRateLimiting("login")] — o equivalente do tenant (/entrar/2fa) tem. Falhas de TOTP não alimentam lockout do Identity. Quem obtém a senha do super-admin pode brutar o TOTP (10⁶ combinações, janela ±1) sem freio por IP. Correção: aplicar a policy (ou uma mais estrita), contador de falhas por usuário e auditoria de falha.
+🟠 BUG-E (Médio, robustez): tratamento de concorrência incompleto (BUG-069 residual)
+EstoqueService.AjustarAsync não tem os catch de DbUpdateException/SqlException 1205/1222 que RegistrarEntradaAsync/TransferirAsync têm, e EstoqueControllers.Executar também não → deadlock/timeout no ajuste vira HTTP 500; o tracker não é limpo em falha.
+TransacaoService.ExecutarRetiradaAsync só captura DbUpdateConcurrencyException/DbUpdateException; OperacaoBloqueadaException (timeout de sp_getapplock) e SqlException 1205/1222 caem no catch { rollback; throw; } → 500. Além disso, a retirada adquire locks de saldo na ordem dos itens do formulário, enquanto a troca ordena deterministicamente — duas retiradas concorrentes com itens em ordem inversa podem deadlockar.
+🟡 BUG-F (Médio, integridade): índice único de saldo exclui linhas sem CA
+csharp
+e.HasIndex(...).IsUnique().HasFilter("[CertificadoId] IS NOT NULL") // UX_SaldosEstoque_Chave
+Linhas com CertificadoId NULL ficam fora do índice → o banco não impede saldo duplicado sem CA (só o applock + checagem de tracker do BUG-053 protegem). No SQL Server, um índice único sem filtro já permite apenas uma linha NULL — o filtro é desnecessário e enfraquece a garantia. Qualquer caminho futuro que escreva saldo sem lock pode duplicar.
+🟡 BUG-G (Médio, UX/deploy): Caddy sem redirect HTTP→HTTPS
+O bloco https:// sem hostname + TLS on-demand não gera redirect automático no port 80 (Caddy só faz isso para hostnames conhecidos). Usuário que digitar empresa.dominio.com sem https:// recebe resposta vazia/erro.
+🟢 Menores
+BUG-H: AuditSaveChangesInterceptor.Snapshot trunca JSON em 8000 chars → DadosAntes/Depois viram JSON inválido; retry de SaveChanges pode duplicar logs de auditoria (os AuditLog anexados na 1ª tentativa permanecem rastreados).
+BUG-I: EsqueciSenha engole falha de e-mail com catch { } sem log (usuário recebe "enviaremos instruções" e nada chega).
+BUG-J: RecalcularTempoUsoAsync lê o histórico antes do applock/transação → snapshot pode nascer desatualizado se uma retirada commitar no meio.
+BUG-K: ValidarTokenDispositivoAsync faz ExecuteUpdate de UltimoAcessoEmUtc a cada request do tablet (write amplification no polling da fila).
+BUG-L: CSP com script-src 'unsafe-inline'; HSTS duplicado (Caddy + app, valores divergentes); Encrypt=False na connection string de produção (rede interna, mas endurecível).
+O que verifiquei e está OK (para não gerar falso positivo): idempotência tem índices únicos (UX_Retiradas_Idempotencia, UX_ConfirmacoesEntrega_Entrega etc.); antiforgery global (AutoValidateAntiforgeryToken); e-mail único por tenant + reset sempre escopado por empresa; anti-SSRF com revalidação de DNS; guarda de path traversal no storage; pareamento com hash/uso único/expiração; JSON embutido em views usa encoder default (escapa <).
+2. Plano de correção e implementação
+Seguindo a convenção do projeto (bugs.md + ondas + CHECKLIST.md), sugiro registrar como BUG-093…BUG-104 e executar em 4 ondas:
+Onda 5 — Críticos (funcional + deploy) · prioridade máxima · ~2–3 dias
+#
+Tarefa
+Arquivos
+5.1
+Teste de reprodução do BUG-A: integração que instancia ExportacaoJobs/ManutencaoJobs em escopo DI novo (sem bypass pré-setado, como o ativator do Hangfire) e asserta efeito no banco. Deve falhar antes da correção
+tests/NewWebEpi.Tests.Integration/JobsTenantTests.cs (novo)
+5.2
+Corrigir contexto de tenant nos jobs: helper DefinirEmpresa(Guid id) no ITenantContext para jobs por empresa (menor privilégio que bypass); DefinirBypass(true) só nos cross-empresa (LimparEntregasExpiradas, PurgarAuditoria, loop do ExecutarDiario). Aplicar em EntregarWebhook, DispararNotificacoes, RecalcularTempoUso e ExecutarDiario
+Jobs.cs, Abstractions.cs, CoreServices.cs
+5.3
+BUG-B: AllowedHosts com ; no compose prod
+deploy/docker-compose.prod.yml
+5.4
+E2E de webhook com entrega real: destino público de teste (ou resolução DNS forçada para servidor local, mantendo anti-SSRF) assertando Status=Enviado + assinatura t=ts,v1=... recebida
+tests/e2e/regressao-webhooks.mjs
+5.5
+Smoke de produção no CI: subir compose prod e curl -H "Host: empresa-a.$BASE_DOMAIN" esperando ≠400
+.github/workflows/ci.yml
+Aceite: jobs produzem efeitos observáveis (webhook entregue, alerta enviado, snapshot recalculado, entrega expirada marcada); smoke prod passa.
+Onda 6 — Segurança · ~1–2 dias
+6.1 (BUG-C): inverter para ConsumirAsync → ResetPasswordAsync em RedefinirSenha e Convite; teste de concorrência com mesmo token (só 1 reset vence).
+6.2 (BUG-D): [EnableRateLimiting("login")] no 2FA do AdminRC + contador de falhas por usuário (ex.: cache/AccessFailed com lockout) + auditoria de falha; teste de rajada → 429.
+6.3 (BUG-I): logar falha de e-mail no EsqueciSenha (manter resposta neutra anti-enumeração).
+6.4 (endurecimento): forçar DeveTrocarSenha/Requer2FA também no host admin (hoje o redirect só existe para tenant).
+Onda 7 — Concorrência e integridade · ~2 dias
+7.1 (BUG-E): catch de OperacaoBloqueadaException/1205/1222/DbUpdateException em AjustarAsync e ExecutarRetiradaAsync (+ ChangeTracker.Clear()); ordenar locks de saldo da retirada como na troca (ou pré-adquirir todos ordenados).
+7.2 (BUG-F): migration removendo o filtro de UX_SaldosEstoque_Chave (antes: script de verificação/dedup de saldos sem CA duplicados; rollback = recriar índice com filtro). Nome sugerido: Onda5SaldoUnicoSemCa.
+7.3 (BUG-J): mover leituras do recálculo para dentro da transação após o applock.
+7.4 (BUG-H): truncamento de auditoria com marcador ({"_truncado":true,...}) em vez de cortar JSON; evitar duplicação em retry (limpar AuditLog pendentes anexados em falha).
+Onda 8 — Performance, deploy e observabilidade · ~2–3 dias
+8.1 (BUG-G): bloco http:// no Caddyfile com redir https://{host}{uri} 308 preservando /.well-known/acme-challenge/*; remover HSTS duplicado (manter só o do Caddy).
+8.2 (BUG-K): throttling do UltimoAcessoEmUtc (só atualizar se >60s).
+8.3: middleware de tenant: unificar as 2 queries por request (user + nível) em uma só; NotificacaoService.EstoqueBaixo: empurrar o predicado de mínimo para SQL em vez de carregar todos os saldos; revisar índices de cobertura em RetiradaItens/DevolucaoItens/TrocaItens para os SUMs da R07.
+8.4 (BUG-L): CSP sem unsafe-inline (mover inline scripts para arquivos ou nonces); Encrypt=True;TrustServerCertificate=True nas connection strings.
+8.5: observabilidade de jobs: métrica/log de "job executou e afetou N linhas" + alerta quando 0 por X dias (teria detectado o BUG-A em produção); OpenTelemetry opcional já previsto no plano.
+Gate de regressão (ao fim de cada onda, no padrão do projeto)
+build Release 0 erros → unitários + integração (incl. os novos testes de reprodução) → dotnet ef migrations has-pending-model-changes = No changes → E2E (regressao-varredura, regressao-webhooks estendido, fluxos-http) → docker compose config dev/prod → smoke prod com Host real → atualizar bugs.md/CHECKLIST.md com evidências.
+Ordem de risco: a Onda 5 deve ir primeiro e junto — hoje o sistema "parece funcionar" nas telas, mas automação (webhooks/alertas/manutenção) está inoperante e o deploy de produção quebraria no primeiro request. As ondas 6–8 são incrementais e independentes entre si.
+Se quiser, posso detalhar o diff de qualquer item (ex.: o helper de tenant para jobs ou a migration do índice único) no próximo passo.

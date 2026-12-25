@@ -194,8 +194,13 @@ public class PontoEntregaController : BaseController
             {
                 EmpresaId = EmpresaId, EntregaId = entrega.Id, ProdutoId = item.ProdutoId, TamanhoId = item.TamanhoId,
                 CertificadoId = item.CertificadoId, Quantidade = item.Quantidade, TamanhoAutorizado = item.TamanhoAutorizado,
+                // BUG-101: nome/id do supervisor AUTENTICADO na validação da preparação (o serviço já
+                // substituiu AutorizadoPor pelo nome real); hora da autorização definida pelo servidor.
                 AutorizadoPor = item.TamanhoAutorizado ? item.AutorizadoPor?.Trim() : null,
-                MotivoAutorizacao = item.TamanhoAutorizado ? item.MotivoAutorizacao?.Trim() : null
+                MotivoAutorizacao = item.TamanhoAutorizado ? item.MotivoAutorizacao?.Trim() : null,
+                SupervisorUsuarioId = item.TamanhoAutorizado ? item.SupervisorUsuarioId : null,
+                SupervisorNome = item.TamanhoAutorizado ? item.AutorizadoPor?.Trim() : null,
+                AutorizadoEmUtc = item.TamanhoAutorizado ? agora : null
             });
         }
         Db.EntregasPendentes.Add(entrega);

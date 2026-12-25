@@ -9,7 +9,8 @@ x-web-env: &web-env
   ASPNETCORE_ENVIRONMENT: Production
   ASPNETCORE_URLS: http://+:8080
   # BUG-054: runtime/migrate usam logins dedicados (criar-login-aplicacao.sh); `sa` só manutenção/backup.
-  ConnectionStrings__Default: "Server=mssql,1433;Database=${DB_NAME:-NewWebEpi};User Id=webepi_app;Password=${WEBEPI_APP_PASSWORD:?defina WEBEPI_APP_PASSWORD (login dedicado)};TrustServerCertificate=True;Encrypt=False;MultipleActiveResultSets=True"
+  # BUG-116: Encrypt=True (TLS na rede interna); TrustServerCertificate=True aceita o cert do container.
+  ConnectionStrings__Default: "Server=mssql,1433;Database=${DB_NAME:-NewWebEpi};User Id=webepi_app;Password=${WEBEPI_APP_PASSWORD:?defina WEBEPI_APP_PASSWORD (login dedicado)};TrustServerCertificate=True;Encrypt=True;MultipleActiveResultSets=True"
   Tenant__BaseDomain: ${BASE_DOMAIN:?defina BASE_DOMAIN no .env}
   Storage__Root: /var/lib/webepi/storage
   DataProtection__KeysPath: /var/lib/webepi/keys
@@ -27,7 +28,8 @@ x-web-env: &web-env
   FaceEngine__BaseUrl: ${FACE_ENGINE_URL:-http://face-engine:8000}
   FaceEngine__ApiKey: ${FACE_ENGINE_API_KEY:?defina FACE_ENGINE_API_KEY no .env}
   FaceEngine__PermitirPlaceholderEmProducao: "${FACE_ENGINE_PERMITIR_PLACEHOLDER:-false}"
-  AllowedHosts: "${BASE_DOMAIN},*.${BASE_DOMAIN},localhost,127.0.0.1,web"
+  # BUG-099: HostFiltering do ASP.NET separa por ';' (não ',') — com vírgulas nenhum host casa (400 em tudo).
+  AllowedHosts: "${BASE_DOMAIN};*.${BASE_DOMAIN};localhost;127.0.0.1;web"
   ForwardedHeaders__KnownNetworks__0: "172.29.0.0/24"
 
 services:
@@ -55,8 +57,8 @@ services:
       FACE_ENGINE_API_KEY: ${FACE_ENGINE_API_KEY:?defina FACE_ENGINE_API_KEY no .env}
     expose:
       - "8000"
-    mem_limit: 1024m
-    cpus: 1.5
+    mem_limit: 1536m
+    cpus: 2.0
     read_only: true
     tmpfs:
       - /tmp
@@ -80,7 +82,7 @@ services:
     command: ["dotnet", "NewWebEpi.Web.dll", "--migrate"]
     environment:
       <<: *web-env
-      ConnectionStrings__Default: "Server=mssql,1433;Database=${DB_NAME:-NewWebEpi};User Id=webepi_migracao;Password=${WEBEPI_MIGRACAO_PASSWORD:?defina WEBEPI_MIGRACAO_PASSWORD (login dedicado)};TrustServerCertificate=True;Encrypt=False;MultipleActiveResultSets=True"
+      ConnectionStrings__Default: "Server=mssql,1433;Database=${DB_NAME:-NewWebEpi};User Id=webepi_migracao;Password=${WEBEPI_MIGRACAO_PASSWORD:?defina WEBEPI_MIGRACAO_PASSWORD (login dedicado)};TrustServerCertificate=True;Encrypt=True;MultipleActiveResultSets=True"
     volumes:
       - storage-data:/var/lib/webepi/storage
       - keys-data:/var/lib/webepi/keys

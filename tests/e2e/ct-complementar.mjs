@@ -200,14 +200,43 @@ ok('CT-03 GET /regras-negocio (200) com switches', regrasPage.status === 200 && 
   })();
   ok('CT-08 armazém Portaria Central localizado', !!armazemId);
   if (armazemId && funcionarioId) {
-    const dev = await s.req(`/devolucoes/nova?funcionarioId=${funcionarioId}&armazemId=${armazemId}`);
-    const checks = [...dev.text.matchAll(/name="sel" value="(\d+)"([^>]*)/g)];
-    const livre = checks.find(c => !/disabled/.test(c[2]));
+    // ACH-08: montar o pré-requisito em vez de depender do estado do banco.
+    // O João do seed já tem todos os EPIs dentro do período (R05 bloqueia
+    // novas retiradas) e o único item elegível é "sem devolução" — usar um
+    // funcionário temporário sem histórico (grupo Operacionais).
+    const funcPage08 = await s.req('/funcionarios');
+    const matriculaTemp = '97' + String(Date.now()).slice(-4);
+    const grupoOpId = (funcPage08.text.match(/name="grupoId"[\s\S]*?<option value="([^"]*)">Operacionais/) || [])[1] || '';
+    const cr08 = await s.postForm('/funcionarios/criar', funcPage08.text, [
+      ['nome', 'ZZ CT08 Teste ' + matriculaTemp], ['matricula', matriculaTemp], ['email', 'zzct08' + matriculaTemp + '@empresa-a.com.br'],
+      ['dataAdmissao', ''], ['setorId', ''], ['funcaoId', ''], ['centroCustoId', ''], ['centroCusto2Id', ''],
+      ['grupoId', grupoOpId], ['tipoAcesso', 'Funcionario']
+    ]);
+    const alvo08 = (cr08.location.match(/editar\/([0-9a-fA-F-]{36})/) || [])[1] || funcionarioId;
+    const ret08 = await s.req(`/retiradas/nova?funcionarioId=${alvo08}&armazemId=${armazemId}`);
+    const blocos08 = ret08.text.split('name="item"').slice(1);
+    let primeiro08 = null;
+    for (const b of blocos08) {
+      const pid = (b.match(/value="([^"]+)"/) || [])[1];
+      const nomeB = ((b.match(/class="cell-main">([^<]+)</) || [])[1] || '').replace(/&#x([0-9A-Fa-f]+);/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+      if (pid && !/Máscara Respirat|Protetor Auricular/i.test(nomeB)) { primeiro08 = pid; break; }
+    }
+    if (primeiro08) {
+      const tamRet = (ret08.text.match(new RegExp(`name="tamanho_${primeiro08}"[\\s\\S]*?<option value="([0-9a-fA-F-]{36})"`)) || [])[1] || '';
+      const certRet = (ret08.text.match(new RegExp(`name="certificado_${primeiro08}"[\\s\\S]*?<option value="([0-9a-fA-F-]{36})"`)) || [])[1] || '';
+      const formRet = [['funcionarioId', alvo08], ['armazemId', armazemId], ['observacao', 'CT-08 pré-requisito devolução'],
+        ['item', primeiro08], [`tamanho_${primeiro08}`, tamRet], [`quantidade_${primeiro08}`, '1']];
+      if (certRet) formRet.push([`certificado_${primeiro08}`, certRet]);
+      await s.postForm('/retiradas/registrar', ret08.text, formRet);
+    }
+    let dev = await s.req(`/devolucoes/nova?funcionarioId=${alvo08}&armazemId=${armazemId}`);
+    let checks = [...dev.text.matchAll(/name="sel" value="(\d+)"([^>]*)/g)];
+    let livre = checks.find(c => !/disabled/.test(c[2]));
     ok('CT-08 item elegível p/ devolução', !!livre);
     if (livre) {
       const idx = livre[1];
       const val = nome => (dev.text.match(new RegExp(`name="${nome}_${idx}" value="([^"]*)"`)) || [])[1] || '';
-      const form = [['funcionarioId', funcionarioId], ['armazemId', armazemId], ['observacao', 'CT-08 qtd acima'],
+      const form = [['funcionarioId', alvo08], ['armazemId', armazemId], ['observacao', 'CT-08 qtd acima'],
         ['sel', idx], ['produto_' + idx, val('produto')], ['tamanho_' + idx, val('tamanho')], ['quantidade_' + idx, '999']];
       if (val('certificado')) form.push(['certificado_' + idx, val('certificado')]);
       const r = await s.postForm('/devolucoes/registrar', dev.text, form);

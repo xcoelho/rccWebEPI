@@ -97,7 +97,8 @@ public sealed class AnaliseWebSonnetTests
         produto.Certificados.Add(certificado);
         db.Produtos.Add(produto);
         var grupo = new Grupo { EmpresaId = empresaId, Nome = $"Grupo {sufixo}" };
-        grupo.Produtos.Add(new GrupoProduto { EmpresaId = empresaId, GrupoId = grupo.Id, ProdutoId = produto.Id, Quantidade = 1, PeriodoDias = 30 });
+        // PeriodoDias = 1 (dentro da janela): cenário de R07/idempotência com entregas repetidas.
+        grupo.Produtos.Add(new GrupoProduto { EmpresaId = empresaId, GrupoId = grupo.Id, ProdutoId = produto.Id, Quantidade = 1, PeriodoDias = 1 });
         db.Grupos.Add(grupo);
         var func = new Funcionario { EmpresaId = empresaId, Nome = $"Func {sufixo}", Matricula = $"M{sufixo}", Situacao = SituacaoFuncionario.Ativo, SetorId = setorId, GrupoId = grupo.Id };
         db.Funcionarios.Add(func);
@@ -157,6 +158,58 @@ public sealed class AnaliseWebSonnetTests
         Assert.Equal(a.Id, b.Id);
         var retiradasComChave = await db.Retiradas.AsNoTracking().CountAsync(x => x.EmpresaId == empresaId && x.ChaveIdempotencia == chave);
         Assert.Equal(1, retiradasComChave);
+    }
+
+    [Fact]
+    public async Task R05_periodo_minimo_do_grupo_bloqueia_repeticao_imediata()
+    {
+        var empresaId = _fx.EmpresaIdPorSlug("empresa-a");
+        var (scope, user, db) = Abrir(empresaId, "empresa-a");
+        using var _ = scope;
+        var adminId = await db.Users.Where(u => u.EmpresaId == empresaId && u.TipoEscopo == TipoEscopoUsuario.Empresa).Select(u => u.Id).FirstAsync();
+        user.Id = adminId; user.Nome = "Admin Teste";
+
+        var sufixo = Guid.NewGuid().ToString("N")[..8];
+        var setorId = await db.Setores.Where(s => s.EmpresaId == empresaId).Select(s => s.Id).FirstAsync();
+        var armazem = new Armazem { EmpresaId = empresaId, Nome = $"ArmazémR05 {sufixo}", Tipo = TipoArmazem.Estoque };
+        db.Armazens.Add(armazem);
+        var produto = new Produto { EmpresaId = empresaId, Nome = $"EPIR05 {sufixo}", TempoMaximoUsoDias = 365, PermiteDevolucao = true, EstoqueMinimo = 1, Ativo = true };
+        var tamanho = new ProdutoTamanho { EmpresaId = empresaId, ProdutoId = produto.Id, Nome = "Único", Codigo = "U1" };
+        var certificado = new ProdutoCertificado { EmpresaId = empresaId, ProdutoId = produto.Id, Nome = "CA", Numero = $"CA R05 {sufixo}" };
+        produto.Tamanhos.Add(tamanho);
+        produto.Certificados.Add(certificado);
+        db.Produtos.Add(produto);
+        var grupo = new Grupo { EmpresaId = empresaId, Nome = $"GrupoR05 {sufixo}" };
+        // Período explícito do grupo (365d) + janela padrão (30d): a repetição imediata é Ok -> bloqueia.
+        grupo.Produtos.Add(new GrupoProduto { EmpresaId = empresaId, GrupoId = grupo.Id, ProdutoId = produto.Id, Quantidade = 1, PeriodoDias = 365 });
+        db.Grupos.Add(grupo);
+        var func = new Funcionario { EmpresaId = empresaId, Nome = $"FuncR05 {sufixo}", Matricula = $"MR05{sufixo}", Situacao = SituacaoFuncionario.Ativo, SetorId = setorId, GrupoId = grupo.Id };
+        db.Funcionarios.Add(func);
+        await db.SaveChangesAsync();
+        db.SaldosEstoque.Add(new SaldoEstoque
+        {
+            EmpresaId = empresaId, ArmazemId = armazem.Id, ProdutoId = produto.Id, TamanhoId = tamanho.Id, CertificadoId = certificado.Id, Quantidade = 10
+        });
+        await db.SaveChangesAsync();
+
+        var transacao = scope.ServiceProvider.GetRequiredService<ITransacaoService>();
+        RetiradaInput Montar() => new()
+        {
+            FuncionarioId = func.Id, ArmazemId = armazem.Id,
+            Itens = { new RetiradaItemInput { ProdutoId = produto.Id, TamanhoId = tamanho.Id, CertificadoId = certificado.Id, Quantidade = 1 } }
+        };
+
+        // Garante flag facial desligada (outras baterias podem tê-la ligado no fixture).
+        var cfgBio = await scope.ServiceProvider.GetRequiredService<IBiometriaService>().ObterConfigAsync(empresaId);
+        if (cfgBio.ExigirConfirmacao)
+            await scope.ServiceProvider.GetRequiredService<IBiometriaService>().SalvarConfigAsync(false, cfgBio.LimiarSimilaridade, cfgBio.ExigirVivacidade, false, false);
+
+        var primeira = await transacao.RegistrarRetiradaAsync(Montar());
+        Assert.True(primeira.Ok, primeira.Mensagem);
+        var repetida = await transacao.RegistrarRetiradaAsync(Montar());
+        Assert.False(repetida.Ok);
+        Assert.Contains("R05", repetida.Mensagem ?? "");
+        Assert.Contains("período mínimo", repetida.Mensagem ?? "");
     }
 
     [Fact]
@@ -296,7 +349,8 @@ public sealed class AnaliseWebSonnetTests
         produto.Tamanhos.Add(tamanho); produto.Certificados.Add(ca1); produto.Certificados.Add(ca2);
         db.Produtos.Add(produto);
         var grupo = new Grupo { EmpresaId = empresaId, Nome = $"GrupoO2 {sufixo}" };
-        grupo.Produtos.Add(new GrupoProduto { EmpresaId = empresaId, GrupoId = grupo.Id, ProdutoId = produto.Id, Quantidade = 1, PeriodoDias = 30 });
+        // PeriodoDias = 1 (dentro da janela): cenário de troca/CA com entregas repetidas.
+        grupo.Produtos.Add(new GrupoProduto { EmpresaId = empresaId, GrupoId = grupo.Id, ProdutoId = produto.Id, Quantidade = 1, PeriodoDias = 1 });
         db.Grupos.Add(grupo);
         var func = new Funcionario { EmpresaId = empresaId, Nome = $"FuncO2 {sufixo}", Matricula = $"MO2{sufixo}", Situacao = SituacaoFuncionario.Ativo, SetorId = setorId, GrupoId = grupo.Id };
         db.Funcionarios.Add(func);
@@ -422,8 +476,11 @@ public sealed class AnaliseWebSonnetTests
         Assert.False(mesmoOp.Ok);
 
         // Supervisor distinto com senha errada → rejeita.
+        // BUG-105: a permissão exigida é a específica de Ponto de Entrega (decisão 25/12/2026);
+        // "qualquer Editar" (ex.: só produtos) NÃO autoriza mais a R03.
         var nivelSup = new NivelAcesso { EmpresaId = empresaId, Nome = $"SupO3 {sufixo}", TodosSetores = true };
         nivelSup.Permissoes.Add(new NivelAcessoPermissao { EmpresaId = empresaId, NivelAcessoId = nivelSup.Id, Entidade = "produtos", Visualizar = true, Editar = true });
+        nivelSup.Permissoes.Add(new NivelAcessoPermissao { EmpresaId = empresaId, NivelAcessoId = nivelSup.Id, Entidade = "ponto_entrega", Visualizar = true, Editar = true });
         db.NiveisAcesso.Add(nivelSup);
         var supervisor = new ApplicationUser
         {
@@ -432,6 +489,19 @@ public sealed class AnaliseWebSonnetTests
         };
         var criado = await users.CreateAsync(supervisor, "SupSenha@2026!");
         Assert.True(criado.Succeeded, string.Join(" ", criado.Errors.Select(e => e.Description)));
+
+        // BUG-105: nível só com "produtos" (sem ponto_entrega) NÃO autoriza, mesmo com a senha certa.
+        var nivelSoProdutos = new NivelAcesso { EmpresaId = empresaId, Nome = $"SoProd {sufixo}", TodosSetores = true };
+        nivelSoProdutos.Permissoes.Add(new NivelAcessoPermissao { EmpresaId = empresaId, NivelAcessoId = nivelSoProdutos.Id, Entidade = "produtos", Visualizar = true, Editar = true });
+        db.NiveisAcesso.Add(nivelSoProdutos);
+        var supSoProdutos = new ApplicationUser
+        {
+            Id = Guid.CreateVersion7(), EmpresaId = empresaId, UserName = $"soprod{sufixo}", Email = $"soprod{sufixo}@local",
+            NomeExibicao = "So Produtos", TipoEscopo = TipoEscopoUsuario.Empresa, NivelAcessoId = nivelSoProdutos.Id, Ativo = true
+        };
+        Assert.True((await users.CreateAsync(supSoProdutos, "SupSenha@2026!")).Succeeded);
+        Assert.False((await transacao.RegistrarRetiradaAsync(Montar(supSoProdutos.Id, "SupSenha@2026!"))).Ok);
+
         Assert.True((await transacao.RegistrarRetiradaAsync(Montar(supervisor.Id, "errada"))).Ok == false);
 
         // Supervisor distinto com senha certa → aprova e grava o nome da conta.

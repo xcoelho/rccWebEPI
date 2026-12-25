@@ -24,3 +24,15 @@ https:// {
 	}
 	reverse_proxy web:8080
 }
+
+# BUG-114: porta 80 redireciona para HTTPS (o bloco on-demand não gera redirect automático).
+# O desafio ACME HTTP-01 fica no proxy reverso (handle antes do redirect).
+http:// {
+	@acme path /.well-known/acme-challenge/*
+	handle @acme {
+		reverse_proxy caddy:80
+	}
+	handle {
+		redir https://{host}{uri} 308
+	}
+}

@@ -1,10 +1,10 @@
 # CHECKLIST — newWebEpi (Gestão de EPI)
 
-> Atualizado em: 17/12/2026 (rodada de testes CT-01..CT-13, ~03:11–03:23 America/Sao_Paulo)
+> Atualizado em: 25/12/2026 (Fases 0–4 das análises Qwen 4 Max + Sonnet — BUG-099..116 corrigidos e validados; gate local PASS, VPS pendente)
 > Legenda: `[x]` feito e verificado · `[~]` implementado, falta validação formal · `[ ]` pendente
-> Base: `plano-execucao-newwebepi.md` (Etapas 0–13, R01–R22, CT-XX)
-> Bugs/correções desta rodada: ver `bugs.md` (BUG-001..014)
-> Evidências: `tests/evidence/etapa-01/` (prints Playwright), `tests/evidence/etapa-13/` (gate), `tests/e2e/fluxos-http.mjs`, `tests/e2e/ct-complementar.mjs`
+> Base: `plano-execucao-newwebepi.md` (Etapas 0–13, R01–R22, CT-XX) · Correções recentes: `docs/web IA/PLANO-CORRECAO-2026-12-25.md`
+> Bugs/correções: ver `bugs.md` (BUG-001..116)
+> Evidências: `tests/evidence/etapa-01/` (prints Playwright), `tests/evidence/etapa-13/` (gate), `tests/e2e/fluxos-http.mjs`, `tests/e2e/ct-complementar.mjs`, `tests/e2e/simulacao-fase{1,2,3}*.mjs`
 
 ---
 

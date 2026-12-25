@@ -90,6 +90,10 @@ public class EntregaPendenteItem : EntityBase, ITenantEntity
     public bool TamanhoAutorizado { get; set; }
     public string? AutorizadoPor { get; set; }
     public string? MotivoAutorizacao { get; set; }
+    // BUG-101: supervisor da R03 autenticado na preparação (definido pelo servidor, nunca pelo formulário).
+    public Guid? SupervisorUsuarioId { get; set; }
+    public string? SupervisorNome { get; set; }
+    public DateTimeOffset? AutorizadoEmUtc { get; set; }
 }
 
 public class VerificacaoFacial : EntityBase, ITenantEntity

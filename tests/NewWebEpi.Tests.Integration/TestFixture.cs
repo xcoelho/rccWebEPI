@@ -59,6 +59,21 @@ public sealed class TesteJobScheduler : IJobScheduler
     public void AgendarWebhook(Guid entregaId) { }
 }
 
+/// <summary>Protetor de segredo de teste (identidade): webhook de teste usa segredo vazio.</summary>
+public sealed class TesteSecretProtector : ISecretProtector
+{
+    public string Protect(string segredo) => segredo;
+    public string Unprotect(string protegido) => protegido;
+}
+
+/// <summary>Stub mínimo: só satisfaz o grafo do ExportacaoJobs nos testes de jobs (sem exportar).</summary>
+public sealed class TesteExportService : IExportService
+{
+    public byte[] Gerar(ExportTable tabela, TipoExportacao formato) => Array.Empty<byte>();
+    public string ContentType(TipoExportacao formato) => "text/csv";
+    public string Extensao(TipoExportacao formato) => ".csv";
+}
+
 public sealed class TesteTemplateProtector : IBiometriaTemplateProtector
 {
     public string Protect(string template) => "test:" + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(template));
@@ -139,6 +154,13 @@ public sealed class SqlServerFixture : IAsyncLifetime
         services.AddScoped<FichaService>();
         services.AddScoped<SeedService>();
         services.AddScoped<TokenService>();
+        // BUG-100: jobs instanciáveis em escopo novo (como o ativator do Hangfire).
+        services.AddScoped<NewWebEpi.Infrastructure.Jobs.ExportacaoJobs>();
+        services.AddScoped<NewWebEpi.Infrastructure.Jobs.ManutencaoJobs>();
+        services.AddScoped<NewWebEpi.Infrastructure.Services.WebhookService>();
+        services.AddScoped<NewWebEpi.Infrastructure.Services.ExportacaoDadosService>();
+        services.AddScoped<IExportService, TesteExportService>();
+        services.AddScoped<ISecretProtector, TesteSecretProtector>();
 
         services.AddDbContext<AppDbContext>((sp, opt) =>
         {

@@ -178,36 +178,47 @@ public sealed class EstoqueService : IEstoqueService
         var erro = await ValidarAsync(armazemId, produtoId, tamanhoId, certificadoId, ct);
         if (erro != null) return OperacaoResultado.Falha(erro);
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
-        if (!await AppLock.TentarLockAsync(_db, AppLock.RecursoSaldo(armazemId, produtoId, tamanhoId, certificadoId), ct))
+        decimal anterior = 0;
+        try
         {
-            await tx.RollbackAsync(ct);
-            return OperacaoResultado.Falha("Não foi possível bloquear o saldo para o ajuste. Tente novamente.");
+            if (!await AppLock.TentarLockAsync(_db, AppLock.RecursoSaldo(armazemId, produtoId, tamanhoId, certificadoId), ct))
+            {
+                await tx.RollbackAsync(ct);
+                return OperacaoResultado.Falha("Não foi possível bloquear o saldo para o ajuste. Tente novamente.");
+            }
+            var saldo = await _db.SaldosEstoque.AsNoTracking().FirstOrDefaultAsync(s =>
+                s.ArmazemId == armazemId && s.ProdutoId == produtoId && s.TamanhoId == tamanhoId && s.CertificadoId == certificadoId, ct);
+            anterior = saldo?.Quantidade ?? 0;
+            var delta = novaQuantidade - anterior;
+            if (delta == 0) { await tx.RollbackAsync(ct); return OperacaoResultado.Falha("O novo saldo é igual ao saldo atual."); }
+            // BUG-062: exige tenant (nunca Guid.Empty).
+            if (!_tenant.EmpresaId.HasValue || _tenant.EmpresaId.Value == Guid.Empty)
+            {
+                await tx.RollbackAsync(ct);
+                return OperacaoResultado.Falha("Empresa não identificada.");
+            }
+            var empresaAjuste = _tenant.EmpresaId!.Value;
+            if (saldo == null)
+            {
+                _db.SaldosEstoque.Add(new SaldoEstoque { EmpresaId = empresaAjuste, ArmazemId = armazemId, ProdutoId = produtoId, TamanhoId = tamanhoId, CertificadoId = certificadoId, Quantidade = novaQuantidade });
+            }
+            else
+            {
+                await _db.SaldosEstoque.Where(s => s.Id == saldo.Id).ExecuteUpdateAsync(u => u.SetProperty(x => x.Quantidade, novaQuantidade), ct);
+            }
+            _db.MovimentacoesEstoque.Add(new MovimentacaoEstoque
+            {
+                EmpresaId = empresaAjuste, ArmazemId = armazemId, ProdutoId = produtoId, TamanhoId = tamanhoId, CertificadoId = certificadoId,
+                Tipo = TipoMovimentacao.Ajuste, Quantidade = delta, QuantidadeAnterior = anterior, QuantidadePosterior = novaQuantidade,
+                Origem = OrigemMovimentacao.Manual, Motivo = motivo, UsuarioId = usuarioId, CriadoEmUtc = _dt.UtcNow
+            });
+            await _db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
         }
-        var saldo = await _db.SaldosEstoque.AsNoTracking().FirstOrDefaultAsync(s =>
-            s.ArmazemId == armazemId && s.ProdutoId == produtoId && s.TamanhoId == tamanhoId && s.CertificadoId == certificadoId, ct);
-        decimal anterior = saldo?.Quantidade ?? 0;
-        var delta = novaQuantidade - anterior;
-        if (delta == 0) { await tx.RollbackAsync(ct); return OperacaoResultado.Falha("O novo saldo é igual ao saldo atual."); }
-        // BUG-062: exige tenant (nunca Guid.Empty).
-        if (!_tenant.EmpresaId.HasValue || _tenant.EmpresaId.Value == Guid.Empty)
-            return OperacaoResultado.Falha("Empresa não identificada.");
-        var empresaAjuste = _tenant.EmpresaId!.Value;
-        if (saldo == null)
-        {
-            _db.SaldosEstoque.Add(new SaldoEstoque { EmpresaId = empresaAjuste, ArmazemId = armazemId, ProdutoId = produtoId, TamanhoId = tamanhoId, CertificadoId = certificadoId, Quantidade = novaQuantidade });
-        }
-        else
-        {
-            await _db.SaldosEstoque.Where(s => s.Id == saldo.Id).ExecuteUpdateAsync(u => u.SetProperty(x => x.Quantidade, novaQuantidade), ct);
-        }
-        _db.MovimentacoesEstoque.Add(new MovimentacaoEstoque
-        {
-            EmpresaId = empresaAjuste, ArmazemId = armazemId, ProdutoId = produtoId, TamanhoId = tamanhoId, CertificadoId = certificadoId,
-            Tipo = TipoMovimentacao.Ajuste, Quantidade = delta, QuantidadeAnterior = anterior, QuantidadePosterior = novaQuantidade,
-            Origem = OrigemMovimentacao.Manual, Motivo = motivo, UsuarioId = usuarioId, CriadoEmUtc = _dt.UtcNow
-        });
-        await _db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
+        catch (OperacaoBloqueadaException ex) { await tx.RollbackAsync(ct); _db.ChangeTracker.Clear(); return OperacaoResultado.Falha(ex.Message); }
+        catch (DbUpdateConcurrencyException) { await tx.RollbackAsync(ct); _db.ChangeTracker.Clear(); return OperacaoResultado.Falha("Conflito ao ajustar o saldo (concorrência). Tente novamente."); }
+        catch (DbUpdateException) { await tx.RollbackAsync(ct); _db.ChangeTracker.Clear(); return OperacaoResultado.Falha("Conflito ao ajustar o saldo (concorrência/deadlock). Tente novamente."); }
+        catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number is 1205 or 1222) { await tx.RollbackAsync(ct); _db.ChangeTracker.Clear(); return OperacaoResultado.Falha("Operação bloqueada por concorrência. Tente novamente."); }
         if (_tenant.EmpresaId.HasValue)
         {
             try { await _webhooks.EnviarEstoqueBaixoAsync(_tenant.EmpresaId.Value, armazemId, produtoId, tamanhoId, ct); }

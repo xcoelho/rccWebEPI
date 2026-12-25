@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using NewWebEpi.Application;
 using NewWebEpi.Domain;
@@ -195,6 +196,8 @@ public class RetiradasController : BaseController
         => (await _preparo.PrepararAsync(funcionarioId, armazemId, ct)).ParaVm();
 
     [HttpPost]
+    // BUG-105: contenção da senha do supervisor R03 (substitui o lockout Identity removido).
+    [EnableRateLimiting("login")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Registrar(Guid funcionarioId, Guid armazemId, string? observacao, IFormCollection form, CancellationToken ct)
     {
@@ -376,6 +379,7 @@ public class DevolucoesController : BaseController
     }
 
     [HttpPost]
+    [EnableRateLimiting("login")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Registrar(Guid funcionarioId, Guid armazemId, string? observacao, IFormCollection form, CancellationToken ct)
     {
@@ -547,10 +551,17 @@ public class TrocasController : BaseController
     }
 
     [HttpPost]
+    // BUG-105: contenção da autorização R03; BUG-106: troca bloqueada com confirmação obrigatória.
+    [EnableRateLimiting("login")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Registrar(Guid funcionarioId, Guid armazemId, string? observacao, IFormCollection form, CancellationToken ct)
     {
         if (!await PodeEditar("trocas")) return Negar();
+        if (await Db.ConfiguracoesBiometria.AnyAsync(c => c.EmpresaId == EmpresaId && c.ExigirConfirmacao, ct))
+        {
+            Erro("Esta empresa exige confirmação no Ponto de Entrega. A troca pela web está bloqueada.");
+            return Redirect($"/trocas/nova?funcionarioId={funcionarioId}&armazemId={armazemId}");
+        }
         if (!await FuncionarioNoEscopoAsync(funcionarioId, ct)) return Negar();
         var input = new TrocaInput
         {

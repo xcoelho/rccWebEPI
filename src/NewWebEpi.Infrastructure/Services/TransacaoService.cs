@@ -48,35 +48,43 @@ public sealed class TransacaoService : ITransacaoService
             ProdutoId = i.ProdutoId, TamanhoId = i.TamanhoId, CertificadoId = i.CertificadoId,
             Quantidade = i.Quantidade, TamanhoAutorizado = i.TamanhoAutorizado,
             AutorizadoPor = i.AutorizadoPor, MotivoAutorizacao = i.MotivoAutorizacao,
-            SupervisorUsuarioId = i.SupervisorUsuarioId, SupervisorSenha = i.SupervisorSenha
+            SupervisorUsuarioId = i.SupervisorUsuarioId, SupervisorSenha = i.SupervisorSenha,
+            R03JaAutorizada = i.R03JaAutorizada
         }).ToList()
     };
 
     // BUG-051 (D3): autentica o supervisor da R03 (espelha o fallback do Ponto de Entrega).
-    private async Task<string?> ValidarSupervisorR03Async(RetiradaItemInput item, string produtoNome, Guid empresaId, CancellationToken ct)
+    // BUG-101: devolve o supervisor autenticado; modo "jaAutorizado" ocorre na confirmação da
+    // entrega preparada, onde o item pendente já traz o supervisor e a senha não é pedida de novo
+    // (revalida apenas ativo + permissão específica + ≠ operador).
+    private async Task<(string? Erro, ApplicationUser? Supervisor)> ValidarSupervisorR03Async(RetiradaItemInput item, string produtoNome, Guid empresaId, CancellationToken ct, bool jaAutorizado = false)
     {
         if (!item.SupervisorUsuarioId.HasValue)
-            return $"Informe o supervisor autorizador (conta) para o tamanho autorizado de \"{produtoNome}\" (R03).";
-        if (string.IsNullOrWhiteSpace(item.SupervisorSenha))
-            return $"Informe a senha do supervisor para o tamanho autorizado de \"{produtoNome}\" (R03).";
+            return ($"Informe o supervisor autorizador (conta) para o tamanho autorizado de \"{produtoNome}\" (R03).", null);
+        if (!jaAutorizado && string.IsNullOrWhiteSpace(item.SupervisorSenha))
+            return ($"Informe a senha do supervisor para o tamanho autorizado de \"{produtoNome}\" (R03).", null);
         var supervisor = await _db.Users.FirstOrDefaultAsync(u => u.Id == item.SupervisorUsuarioId.Value
             && u.EmpresaId == empresaId && u.Ativo && u.TipoEscopo == TipoEscopoUsuario.Empresa, ct);
-        if (supervisor == null) return $"Supervisor não encontrado ou inativo para \"{produtoNome}\" (R03).";
+        if (supervisor == null) return ($"Supervisor não encontrado ou inativo para \"{produtoNome}\" (R03).", null);
         if (_user.Id.HasValue && _user.Id.Value == supervisor.Id)
-            return $"O supervisor autorizador deve ser diferente do operador (\"{produtoNome}\") (R03).";
+            return ($"O supervisor autorizador deve ser diferente do operador (\"{produtoNome}\") (R03).", null);
+        // BUG-105: exige a permissão específica de Ponto de Entrega (decisão 25/12/2026),
+        // não "qualquer Editar" — um nível só de treinamentos não autoriza mais a R03.
         var temPermissao = supervisor.NivelAcessoId.HasValue && await _db.NiveisAcessoPermissoes.AnyAsync(p =>
-            p.EmpresaId == empresaId && p.NivelAcessoId == supervisor.NivelAcessoId.Value && p.Editar, ct);
-        if (!temPermissao) return $"O supervisor informado não tem permissão de edição para autorizar \"{produtoNome}\" (R03).";
+            p.EmpresaId == empresaId && p.NivelAcessoId == supervisor.NivelAcessoId.Value && p.Entidade == "ponto_entrega" && p.Editar, ct);
+        if (!temPermissao) return ($"O supervisor informado não tem permissão de Ponto de Entrega para autorizar \"{produtoNome}\" (R03).", null);
+        if (jaAutorizado) return (null, supervisor);
         if (await _users.IsLockedOutAsync(supervisor))
-            return $"Supervisor temporariamente bloqueado por tentativas inválidas (\"{produtoNome}\") (R03).";
-        if (!await _users.CheckPasswordAsync(supervisor, item.SupervisorSenha))
+            return ($"Supervisor temporariamente bloqueado por tentativas inválidas (\"{produtoNome}\") (R03).", null);
+        if (!await _users.CheckPasswordAsync(supervisor, item.SupervisorSenha ?? ""))
         {
-            await _users.AccessFailedAsync(supervisor);
-            return $"Credenciais do supervisor inválidas para \"{produtoNome}\" (R03).";
+            // BUG-105: NÃO alimenta o lockout Identity do supervisor (um operador malicioso
+            // travava a conta dele). A contenção é o rate-limit das rotas de retirada/troca.
+            _log.LogWarning("Senha de supervisor inválida na R03 de \"{Produto}\" (empresa {EmpresaId}, operador {Operador}).", produtoNome, empresaId, _user.Id);
+            return ($"Credenciais do supervisor inválidas para \"{produtoNome}\" (R03).", null);
         }
         await _users.ResetAccessFailedCountAsync(supervisor);
-        item.AutorizadoPor = supervisor.NomeExibicao ?? supervisor.Email ?? supervisor.UserName;
-        return null;
+        return (null, supervisor);
     }
 
     private async Task<(ContextoValidacao? Contexto, OperacaoResultado? Falha)> ConstruirValidarAsync(RetiradaInput input, bool validarEstoque, CancellationToken ct, bool validarR02 = true)
@@ -125,6 +133,16 @@ public sealed class TransacaoService : ITransacaoService
             if (gp?.Produto == null) { erros.Add("Produto selecionado não faz parte do grupo do funcionário (R01/R05)."); continue; }
             if (!gp.Produto.Ativo) { erros.Add($"O produto \"{gp.Produto.Nome}\" está inativo e não pode ser entregue."); continue; }
             if (bloqueados.Contains(item.ProdutoId)) { erros.Add($"O produto \"{gp.Produto.Nome}\" está bloqueado para este funcionário (R05)."); continue; }
+            // R05 — período mínimo do grupo: antes da janela de vencimento, nova
+            // entrega do mesmo EPI é recusada. Libera quando "a vencer" (dentro
+            // da janela) ou vencido (R02 manda repor).
+            if (ultimaPorProduto.TryGetValue(item.ProdutoId, out var ultimaEntrega))
+            {
+                var vencR05 = DateOnly.FromDateTime(_dt.ParaLocal(ultimaEntrega).DateTime).AddDays(gp.PeriodoDias);
+                var (statusR05, _) = Regras.CalcularStatusUso(vencR05, _dt.Hoje, regras.JanelaAvisoVencimentoDias);
+                if (statusR05 == StatusUsoEpi.Ok)
+                    erros.Add($"O EPI \"{gp.Produto.Nome}\" ainda está dentro do período mínimo de uso (R05). Nova entrega liberada a partir de {vencR05.AddDays(-regras.JanelaAvisoVencimentoDias):dd/MM/yyyy}.");
+            }
             if (!vistos.Add((item.ProdutoId, item.TamanhoId))) { erros.Add($"Item duplicado para \"{gp.Produto.Nome}\" (duplicidade)."); continue; }
             var tam = gp.Produto.Tamanhos.FirstOrDefault(t => t.Id == item.TamanhoId);
             if (tam == null) { erros.Add($"Tamanho inválido para \"{gp.Produto.Nome}\"."); continue; }
@@ -146,8 +164,13 @@ public sealed class TransacaoService : ITransacaoService
                 if (string.IsNullOrWhiteSpace(item.MotivoAutorizacao))
                     erros.Add($"Informe o motivo para o tamanho autorizado de \"{gp.Produto.Nome}\" (R03).");
                 // BUG-051 (D3): supervisor autenticado (conta + senha + permissão), diferente do operador.
-                var supErro = await ValidarSupervisorR03Async(item, gp.Produto.Nome, empresaId.Value, ct);
+                // BUG-101: na confirmação da entrega preparada, o supervisor já foi autenticado e
+                // apenas rechecado (sem senha nova nem AccessFailed) via marca R03JaAutorizada.
+                var (supErro, supervisorAutenticado) = await ValidarSupervisorR03Async(item, gp.Produto.Nome, empresaId.Value, ct, item.R03JaAutorizada);
                 if (supErro != null) erros.Add(supErro);
+                // BUG-101: persiste o nome do supervisor AUTENTICADO (nunca o texto livre do formulário).
+                else if (supervisorAutenticado != null)
+                    item.AutorizadoPor = supervisorAutenticado.NomeExibicao ?? supervisorAutenticado.Email ?? supervisorAutenticado.UserName;
             }
         }
 
@@ -271,8 +294,22 @@ public sealed class TransacaoService : ITransacaoService
             input.Itens = pendente.Itens.Select(i => new RetiradaItemInput
             {
                 ProdutoId = i.ProdutoId, TamanhoId = i.TamanhoId, CertificadoId = i.CertificadoId, Quantidade = i.Quantidade,
-                TamanhoAutorizado = i.TamanhoAutorizado, AutorizadoPor = i.AutorizadoPor, MotivoAutorizacao = i.MotivoAutorizacao
+                TamanhoAutorizado = i.TamanhoAutorizado, AutorizadoPor = i.AutorizadoPor, MotivoAutorizacao = i.MotivoAutorizacao,
+                // BUG-101: o supervisor autenticado na preparação (gravado pelo servidor) viaja no item;
+                // a senha NÃO é pedida de novo na confirmação.
+                SupervisorUsuarioId = i.SupervisorUsuarioId,
+                R03JaAutorizada = i.TamanhoAutorizado
             }).ToList();
+
+            // BUG-101: R03 já autorizada na preparação — revalida supervisor ativo/permissão/≠operador.
+            // A marca "já autorizado" só vale para itens montados da sessão pendente (nunca do formulário).
+            foreach (var itemPendente in input.Itens.Where(i => i.TamanhoAutorizado))
+            {
+                var (erroR03, sup) = await ValidarSupervisorR03Async(itemPendente, "item", empresaId.Value, ct, jaAutorizado: true);
+                if (erroR03 != null) return OperacaoResultado.Falha(erroR03);
+                if (sup != null)
+                    itemPendente.AutorizadoPor = sup.NomeExibicao ?? sup.Email ?? sup.UserName;
+            }
 
             switch (confirmacao.Metodo)
             {
@@ -376,6 +413,22 @@ public sealed class TransacaoService : ITransacaoService
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
         try
         {
+            // BUG-102: pré-adquire os locks de saldo em ordem determinística (como na troca) —
+            // duas retiradas com os mesmos produtos em ordem inversa não deadlockam entre si.
+            var recursosRetirada = input.Itens
+                .Select(i => AppLock.RecursoSaldo(input.ArmazemId, i.ProdutoId, i.TamanhoId, i.CertificadoId))
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(x => x, StringComparer.Ordinal);
+            foreach (var recurso in recursosRetirada)
+            {
+                if (!await AppLock.TentarLockAsync(_db, recurso, ct))
+                {
+                    await tx.RollbackAsync(ct);
+                    _db.ChangeTracker.Clear();
+                    return OperacaoResultado.Falha("Não foi possível bloquear os saldos da retirada. Tente novamente.");
+                }
+            }
+
             foreach (var item in input.Itens)
             {
                 var gp = grupoProdutos.First(g => g.ProdutoId == item.ProdutoId);
@@ -529,6 +582,21 @@ public sealed class TransacaoService : ITransacaoService
             }
             return OperacaoResultado.Falha("Não foi possível confirmar a entrega (conflito de dados). Tente novamente.");
         }
+        // BUG-102: timeout de applock/deadlock também vira erro de negócio (espelha devolução/troca) em vez de 500.
+        catch (OperacaoBloqueadaException ex)
+        {
+            _log.LogWarning(ex, "Retirada bloqueada por concorrência da empresa {EmpresaId} para o funcionário {FuncionarioId}.", empresaId, inputOriginal.FuncionarioId);
+            await tx.RollbackAsync(ct);
+            _db.ChangeTracker.Clear();
+            return OperacaoResultado.Falha(ex.Message);
+        }
+        catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number is 1205 or 1222)
+        {
+            _log.LogWarning(ex, "Deadlock/timeout de lock ao salvar retirada da empresa {EmpresaId} para o funcionário {FuncionarioId}.", empresaId, inputOriginal.FuncionarioId);
+            await tx.RollbackAsync(ct);
+            _db.ChangeTracker.Clear();
+            return OperacaoResultado.Falha("Operação bloqueada por concorrência. Tente novamente.");
+        }
         catch
         {
             await tx.RollbackAsync(ct);
@@ -545,8 +613,10 @@ public sealed class TransacaoService : ITransacaoService
         {
             // BUG-088: enfileira (não bloqueia a entrega); dedup fica no NotificacaoService.
             _jobs.AgendarNotificacoes(empresaId, TipoAlerta.EstoqueBaixo);
+            // BUG-111: tempo de uso recalculado logo após a transação (sem esperar o job das 03:00).
+            _jobs.AgendarCalculoUso(empresaId);
         }
-        catch (Exception ex) { _log.LogWarning(ex, "Falha ao enfileirar alerta de estoque baixo da empresa {EmpresaId}.", empresaId); }
+        catch (Exception ex) { _log.LogWarning(ex, "Falha ao enfileirar tarefas pós-retirada da empresa {EmpresaId}.", empresaId); }
         try
         {
             await _webhooks.EnviarAsync(empresaId, "retirada.criada", new { retiradaId = retirada.Id, funcionario = nomeFuncionario, dataEntrega = retirada.DataEntrega }, ct);
@@ -706,6 +776,9 @@ public sealed class TransacaoService : ITransacaoService
         var semEntrada = input.Itens.Where(i => !produtos[i.ProdutoId].PermiteDevolucao).Select(i => produtos[i.ProdutoId].Nome).Distinct().ToList();
         var msg = "Devolução registrada com sucesso.";
         if (semEntrada.Count > 0) msg += $" Sem entrada em estoque (produto não permite devolução): {string.Join(", ", semEntrada)}.";
+        // BUG-111: recalcula o tempo de uso após a devolução.
+        try { _jobs.AgendarCalculoUso(empresaId.Value); }
+        catch (Exception ex) { _log.LogWarning(ex, "Falha ao enfileirar recálculo de uso pós-devolução da empresa {EmpresaId}.", empresaId); }
         return OperacaoResultado.Sucesso(devolucao.Id, msg);
     }
 
@@ -713,6 +786,11 @@ public sealed class TransacaoService : ITransacaoService
     {
         var empresaId = _tenant.EmpresaId;
         if (empresaId == null) return OperacaoResultado.Falha("Empresa não identificada.");
+        // BUG-106 (decisão 25/12/2026): com confirmação obrigatória, a troca pela web é bloqueada
+        // (o item novo não pode ser entregue sem face/senha/supervisor). Defesa em profundidade:
+        // o controller também barra; aqui nenhum chamador fura a regra.
+        if (await _db.ConfiguracoesBiometria.AsNoTracking().AnyAsync(c => c.EmpresaId == empresaId && c.ExigirConfirmacao, ct))
+            return OperacaoResultado.Falha("Esta empresa exige confirmação no Ponto de Entrega. A troca pela web está bloqueada.");
         if (input.Itens == null || input.Itens.Count == 0) return OperacaoResultado.Falha("Adicione ao menos um item à troca.");
         if (input.Itens.Any(i => i.Quantidade <= 0)) return OperacaoResultado.Falha("A quantidade deve ser maior que zero.");
         if (input.ChaveIdempotencia.HasValue)
@@ -855,77 +933,88 @@ public sealed class TransacaoService : ITransacaoService
             try { await _webhooks.EnviarEstoqueBaixoAsync(empresaId.Value, input.ArmazemId, item.ProdutoNovoId, item.TamanhoNovoId, ct); }
             catch { }
         }
+        // BUG-111: recalcula o tempo de uso e agenda o alerta de estoque baixo (como na retirada).
+        try
+        {
+            _jobs.AgendarCalculoUso(empresaId.Value);
+            _jobs.AgendarNotificacoes(empresaId.Value, TipoAlerta.EstoqueBaixo);
+        }
+        catch (Exception ex) { _log.LogWarning(ex, "Falha ao enfileirar tarefas pós-troca da empresa {EmpresaId}.", empresaId); }
         return OperacaoResultado.Sucesso(troca.Id, "Troca registrada com sucesso.");
     }
 
     public async Task<int> RecalcularTempoUsoAsync(Guid empresaId, CancellationToken ct = default)
     {
-        var regras = await _db.RegrasNegocio.FirstOrDefaultAsync(r => r.EmpresaId == empresaId, ct) ?? new RegraNegocio();
-        var funcionarios = await _db.Funcionarios.Where(f => f.EmpresaId == empresaId && f.Situacao == SituacaoFuncionario.Ativo && f.GrupoId != null)
-            .Select(f => new { f.Id, f.GrupoId }).ToListAsync(ct);
-        var grupoProdutos = await _db.GrupoProdutos.Where(g => g.EmpresaId == empresaId).ToListAsync(ct);
-        var produtos = await _db.Produtos.IgnoreQueryFilters().Where(p => p.EmpresaId == empresaId).Select(p => new { p.Id, p.TempoMaximoUsoDias }).ToListAsync(ct);
-        // Histórico completo (sem corte de 6 meses): o período do grupo aceita até 3650 dias,
-        // então EPIs de vida longa precisam continuar no snapshot e virar "Vencido" quando aplicável.
-        // BUG-055 (D1): troca reinicia o relógio — última entrega = retiradas ∪ trocas (lado novo).
-        var ultimasRetiradas = await (
-            from r in _db.Retiradas
-            join it in _db.RetiradaItens on r.Id equals it.RetiradaId
-            where r.EmpresaId == empresaId && r.Status == StatusRetirada.Entregue
-            group new { r, it } by new { r.FuncionarioId, it.ProdutoId } into g
-            select new { g.Key.FuncionarioId, g.Key.ProdutoId, Ultima = g.Max(x => x.r.DataEntrega) }).ToListAsync(ct);
-        var ultimasTrocas = await (
-            from t in _db.Trocas
-            join ti in _db.TrocaItens on t.Id equals ti.TrocaId
-            where t.EmpresaId == empresaId && t.Status == StatusRetirada.Entregue
-            group new { t, ti } by new { t.FuncionarioId, ti.ProdutoNovoId } into g
-            select new { FuncionarioId = g.Key.FuncionarioId, ProdutoId = g.Key.ProdutoNovoId, Ultima = g.Max(x => x.t.DataHora) }).ToListAsync(ct);
-        var todasUltimas = ultimasRetiradas.Select(x => new { x.FuncionarioId, x.ProdutoId, x.Ultima })
-            .Concat(ultimasTrocas)
-            .GroupBy(x => new { x.FuncionarioId, x.ProdutoId })
-            .Select(g => new { g.Key.FuncionarioId, g.Key.ProdutoId, Ultima = g.Max(x => x.Ultima) }).ToList();
-        var mapaUltimas = todasUltimas.ToDictionary(x => (x.FuncionarioId, x.ProdutoId), x => x.Ultima);
-        var ultimaGeral = todasUltimas.GroupBy(x => x.FuncionarioId).ToDictionary(g => g.Key, g => g.Max(x => x.Ultima));
-
-        var resultado = new List<TempoUsoEpiSnapshot>();
-        var agora = _dt.UtcNow;
-        var hoje = _dt.Hoje;
-        foreach (var func in funcionarios)
-        {
-            var gpFunc = grupoProdutos.Where(g => g.GrupoId == func.GrupoId).ToList();
-            if (gpFunc.Count == 0) continue;
-            if (!ultimaGeral.TryGetValue(func.Id, out var ultimaFunc)) continue;
-            foreach (var gp in gpFunc)
-            {
-                if (!mapaUltimas.TryGetValue((func.Id, gp.ProdutoId), out var ultimaProduto)) continue;
-                var periodo = gp.PeriodoDias > 0 ? gp.PeriodoDias : (produtos.FirstOrDefault(p => p.Id == gp.ProdutoId)?.TempoMaximoUsoDias ?? 30);
-                var vencimento = DateOnly.FromDateTime(_dt.ParaLocal(ultimaProduto).DateTime).AddDays(periodo);
-                var (status, dias) = Regras.CalcularStatusUso(vencimento, hoje, regras.JanelaAvisoVencimentoDias);
-                resultado.Add(new TempoUsoEpiSnapshot
-                {
-                    EmpresaId = empresaId, FuncionarioId = func.Id, ProdutoId = gp.ProdutoId, Status = status,
-                    DataVencimento = vencimento, DiasRestantes = dias, UltimaRetiradaProdutoEmUtc = ultimaProduto,
-                    UltimaRetiradaEmUtc = ultimaFunc, CalculadoEmUtc = agora
-                });
-            }
-        }
-
-        // BUG-081: delete+insert na mesma transação, serializado por empresa (applock).
+        // BUG-112: as leituras do histórico rodam DENTRO da transação, após o applock por
+        // empresa — antes liam fora e um snapshot podia nascer desatualizado se uma retirada
+        // comitasse no meio do cálculo.
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
         try
         {
             if (!await AppLock.TentarLockAsync(_db, $"webepi:tempo-uso:{empresaId:N}", ct))
                 throw new InvalidOperationException("Não foi possível bloquear o recálculo de tempo de uso. Tente novamente.");
+
+            var regras = await _db.RegrasNegocio.FirstOrDefaultAsync(r => r.EmpresaId == empresaId, ct) ?? new RegraNegocio();
+            var funcionarios = await _db.Funcionarios.Where(f => f.EmpresaId == empresaId && f.Situacao == SituacaoFuncionario.Ativo && f.GrupoId != null)
+                .Select(f => new { f.Id, f.GrupoId }).ToListAsync(ct);
+            var grupoProdutos = await _db.GrupoProdutos.Where(g => g.EmpresaId == empresaId).ToListAsync(ct);
+            var produtos = await _db.Produtos.IgnoreQueryFilters().Where(p => p.EmpresaId == empresaId).Select(p => new { p.Id, p.TempoMaximoUsoDias }).ToListAsync(ct);
+            // Histórico completo (sem corte de 6 meses): o período do grupo aceita até 3650 dias,
+            // então EPIs de vida longa precisam continuar no snapshot e virar "Vencido" quando aplicável.
+            // BUG-055 (D1): troca reinicia o relógio — última entrega = retiradas ∪ trocas (lado novo).
+            var ultimasRetiradas = await (
+                from r in _db.Retiradas
+                join it in _db.RetiradaItens on r.Id equals it.RetiradaId
+                where r.EmpresaId == empresaId && r.Status == StatusRetirada.Entregue
+                group new { r, it } by new { r.FuncionarioId, it.ProdutoId } into g
+                select new { g.Key.FuncionarioId, g.Key.ProdutoId, Ultima = g.Max(x => x.r.DataEntrega) }).ToListAsync(ct);
+            var ultimasTrocas = await (
+                from t in _db.Trocas
+                join ti in _db.TrocaItens on t.Id equals ti.TrocaId
+                where t.EmpresaId == empresaId && t.Status == StatusRetirada.Entregue
+                group new { t, ti } by new { t.FuncionarioId, ti.ProdutoNovoId } into g
+                select new { FuncionarioId = g.Key.FuncionarioId, ProdutoId = g.Key.ProdutoNovoId, Ultima = g.Max(x => x.t.DataHora) }).ToListAsync(ct);
+            var todasUltimas = ultimasRetiradas.Select(x => new { x.FuncionarioId, x.ProdutoId, x.Ultima })
+                .Concat(ultimasTrocas)
+                .GroupBy(x => new { x.FuncionarioId, x.ProdutoId })
+                .Select(g => new { g.Key.FuncionarioId, g.Key.ProdutoId, Ultima = g.Max(x => x.Ultima) }).ToList();
+            var mapaUltimas = todasUltimas.ToDictionary(x => (x.FuncionarioId, x.ProdutoId), x => x.Ultima);
+            var ultimaGeral = todasUltimas.GroupBy(x => x.FuncionarioId).ToDictionary(g => g.Key, g => g.Max(x => x.Ultima));
+
+            var resultado = new List<TempoUsoEpiSnapshot>();
+            var agora = _dt.UtcNow;
+            var hoje = _dt.Hoje;
+            foreach (var func in funcionarios)
+            {
+                var gpFunc = grupoProdutos.Where(g => g.GrupoId == func.GrupoId).ToList();
+                if (gpFunc.Count == 0) continue;
+                if (!ultimaGeral.TryGetValue(func.Id, out var ultimaFunc)) continue;
+                foreach (var gp in gpFunc)
+                {
+                    if (!mapaUltimas.TryGetValue((func.Id, gp.ProdutoId), out var ultimaProduto)) continue;
+                    var periodo = gp.PeriodoDias > 0 ? gp.PeriodoDias : (produtos.FirstOrDefault(p => p.Id == gp.ProdutoId)?.TempoMaximoUsoDias ?? 30);
+                    var vencimento = DateOnly.FromDateTime(_dt.ParaLocal(ultimaProduto).DateTime).AddDays(periodo);
+                    var (status, dias) = Regras.CalcularStatusUso(vencimento, hoje, regras.JanelaAvisoVencimentoDias);
+                    resultado.Add(new TempoUsoEpiSnapshot
+                    {
+                        EmpresaId = empresaId, FuncionarioId = func.Id, ProdutoId = gp.ProdutoId, Status = status,
+                        DataVencimento = vencimento, DiasRestantes = dias, UltimaRetiradaProdutoEmUtc = ultimaProduto,
+                        UltimaRetiradaEmUtc = ultimaFunc, CalculadoEmUtc = agora
+                    });
+                }
+            }
+
+            // BUG-081: delete+insert na mesma transação, serializado por empresa (applock).
             await _db.TempoUsoEpiSnapshots.Where(s => s.EmpresaId == empresaId).ExecuteDeleteAsync(ct);
             _db.TempoUsoEpiSnapshots.AddRange(resultado);
             await _db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
+            return resultado.Count;
         }
         catch
         {
             await tx.RollbackAsync(ct);
             throw;
         }
-        return resultado.Count;
     }
 }

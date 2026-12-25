@@ -71,16 +71,27 @@ public class FuncionariosController : BaseController
         return View(vm);
     }
 
+    // Datas de formulário: aceita ISO (yyyy-MM-dd) e pt-BR (dd/MM/yyyy). O binding
+    // automático de DateOnly descarta pt-BR em silêncio — parse explícito com erro visível.
+    private static bool TentarData(string? texto, out DateOnly? data)
+    {
+        data = null;
+        if (string.IsNullOrWhiteSpace(texto)) return true;
+        if (!DateOnly.TryParseExact(texto.Trim(), new[] { "yyyy-MM-dd", "dd/MM/yyyy", "dd/MM/yy" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)) return false;
+        data = d; return true;
+    }
+
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Criar(string nome, string matricula, string? email, DateOnly? dataAdmissao, Guid? setorId, Guid? funcaoId,
+    public async Task<IActionResult> Criar(string nome, string matricula, string? email, string? dataAdmissao, Guid? setorId, Guid? funcaoId,
         Guid? centroCustoId, Guid? centroCusto2Id, Guid? grupoId, TipoAcessoFuncionario tipoAcesso = TipoAcessoFuncionario.Funcionario, CancellationToken ct = default)
     {
         if (!await PodeEditar("funcionarios")) return Negar();
+        if (!TentarData(dataAdmissao, out var admissaoData)) { Erro("Data de admissão inválida. Use dd/MM/aaaa."); return Redirect("/funcionarios"); }
         var func = new Funcionario
         {
             EmpresaId = EmpresaId, Nome = (nome ?? "").Trim(), Matricula = (matricula ?? "").Trim(),
-            Email = string.IsNullOrWhiteSpace(email) ? null : email.Trim(), DataAdmissao = dataAdmissao,
+            Email = string.IsNullOrWhiteSpace(email) ? null : email.Trim(), DataAdmissao = admissaoData,
             SetorId = setorId, FuncaoId = funcaoId, CentroCustoId = centroCustoId, CentroCusto2Id = centroCusto2Id, GrupoId = grupoId,
             TipoAcesso = tipoAcesso, Situacao = SituacaoFuncionario.Ativo
         };
@@ -160,17 +171,18 @@ public class FuncionariosController : BaseController
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> SalvarBasico(Guid id, string nome, string matricula, string? email, DateOnly? dataAdmissao,
+    public async Task<IActionResult> SalvarBasico(Guid id, string nome, string matricula, string? email, string? dataAdmissao,
         SituacaoFuncionario situacao, Guid? setorId, Guid? funcaoId, Guid? centroCustoId, Guid? centroCusto2Id, Guid? grupoId,
         TipoAcessoFuncionario tipoAcesso, CancellationToken ct)
     {
         if (!await PodeEditar("funcionarios")) return Negar();
+        if (!TentarData(dataAdmissao, out var admissaoData)) { Erro("Data de admissão inválida. Use dd/MM/aaaa."); return Redirect($"/funcionarios/editar/{id}?tab=geral"); }
         var func = await Db.Funcionarios.FirstOrDefaultAsync(f => f.Id == id && f.EmpresaId == EmpresaId, ct);
         if (func == null) return NotFound();
         if (!SetorPermitido(func.SetorId) || !SetorPermitido(setorId))
         { Erro("Setor inválido para o seu nível de acesso."); return Redirect($"/funcionarios/editar/{id}?tab=geral"); }
         func.Nome = (nome ?? "").Trim(); func.Matricula = (matricula ?? "").Trim();
-        func.Email = string.IsNullOrWhiteSpace(email) ? null : email.Trim(); func.DataAdmissao = dataAdmissao;
+        func.Email = string.IsNullOrWhiteSpace(email) ? null : email.Trim(); func.DataAdmissao = admissaoData;
         func.Situacao = situacao; func.SetorId = setorId; func.FuncaoId = funcaoId; func.CentroCustoId = centroCustoId;
         func.CentroCusto2Id = centroCusto2Id; func.GrupoId = grupoId; func.TipoAcesso = tipoAcesso; func.AtualizadoEmUtc = Dt.UtcNow;
         var val = new FuncionarioValidator().Validate(func);
@@ -360,24 +372,30 @@ public class FuncionariosController : BaseController
         foreach (var linha in linhas)
         {
             num++; resultado.TotalLinhas++;
-            string Val(string k) => linha.TryGetValue(k, out var v) ? (v ?? "").Trim() : "";
-            var nome = Val("Nome"); var matricula = Val("Matricula");
+            // Aceita os cabeçalhos do modelo (sem acento) e os da exportação CSV
+            // (com acento/espaço), para um CSV exportado ser reimportável sem atrito.
+            string Val(params string[] chaves)
+            {
+                foreach (var k in chaves) if (linha.TryGetValue(k, out var v)) return (v ?? "").Trim();
+                return "";
+            }
+            var nome = Val("Nome"); var matricula = Val("Matricula", "Matrícula");
             if (nome.Length == 0 || matricula.Length == 0) { resultado.Erros.Add(new ImportErro(num, "Nome e Matrícula são obrigatórios.")); continue; }
-            var email = Val("Email"); if (email.Length > 0 && !email.Contains('@')) { resultado.Erros.Add(new ImportErro(num, "E-mail inválido.")); continue; }
+            var email = Val("Email", "E-mail"); if (email.Length > 0 && !email.Contains('@')) { resultado.Erros.Add(new ImportErro(num, "E-mail inválido.")); continue; }
             DateOnly? admissao = null;
-            var dataTxt = Val("DataAdmissao");
+            var dataTxt = Val("DataAdmissao", "Admissão");
             if (dataTxt.Length > 0)
             {
                 if (!DateOnly.TryParseExact(dataTxt, new[] { "dd/MM/yyyy", "yyyy-MM-dd", "dd/MM/yy" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d))
                 { resultado.Erros.Add(new ImportErro(num, "DataAdmissao inválida (use dd/MM/yyyy).")); continue; }
                 admissao = d;
             }
-            var sit = Val("Situacao").ToLowerInvariant() switch { "" or "ativo" or "1" => SituacaoFuncionario.Ativo, "inativo" or "2" => SituacaoFuncionario.Inativo, "desligado" or "3" => SituacaoFuncionario.Desligado, _ => (SituacaoFuncionario?)null };
+            var sit = Val("Situacao", "Situação").ToLowerInvariant() switch { "" or "ativo" or "1" => SituacaoFuncionario.Ativo, "inativo" or "2" => SituacaoFuncionario.Inativo, "desligado" or "3" => SituacaoFuncionario.Desligado, _ => (SituacaoFuncionario?)null };
             if (sit == null) { resultado.Erros.Add(new ImportErro(num, "Situacao inválida (Ativo, Inativo ou Desligado).")); continue; }
             Setor? setor = null; var setorNome = Val("Setor");
             if (setorNome.Length > 0) { setor = setores.FirstOrDefault(x => x.Nome.Equals(setorNome, StringComparison.OrdinalIgnoreCase)); if (setor == null) { resultado.Erros.Add(new ImportErro(num, $"Setor \"{setorNome}\" não encontrado.")); continue; } }
             if (RestricaoSetoresAtiva && (setor == null || !SetorPermitido(setor.Id))) { resultado.Erros.Add(new ImportErro(num, "Setor não permitido para o seu nível de acesso.")); continue; }
-            Funcao? funcao = null; var funcaoNome = Val("Funcao");
+            Funcao? funcao = null; var funcaoNome = Val("Funcao", "Função");
             if (funcaoNome.Length > 0) { funcao = funcoes.FirstOrDefault(x => x.Nome.Equals(funcaoNome, StringComparison.OrdinalIgnoreCase)); if (funcao == null) { resultado.Erros.Add(new ImportErro(num, $"Função \"{funcaoNome}\" não encontrada.")); continue; } }
             CentroCusto? cc = null; var ccNome = Val("CentroCusto");
             if (ccNome.Length > 0) { cc = centros.FirstOrDefault(x => x.Nome.Equals(ccNome, StringComparison.OrdinalIgnoreCase) || (x.Codigo != null && x.Codigo.Equals(ccNome, StringComparison.OrdinalIgnoreCase))); if (cc == null) { resultado.Erros.Add(new ImportErro(num, $"Centro de custo \"{ccNome}\" não encontrado.")); continue; } }

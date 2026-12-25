@@ -59,7 +59,8 @@ public sealed class EntregaOnlineTests
         produto.Certificados.Add(certificado);
         db.Produtos.Add(produto);
         var grupo = new Grupo { EmpresaId = empresaId, Nome = $"Grupo Teste {sufixo}" };
-        grupo.Produtos.Add(new GrupoProduto { EmpresaId = empresaId, GrupoId = grupo.Id, ProdutoId = produto.Id, Quantidade = 1, PeriodoDias = 60 });
+        // PeriodoDias = 1 (dentro da janela): cenários de entrega online repetem entregas.
+        grupo.Produtos.Add(new GrupoProduto { EmpresaId = empresaId, GrupoId = grupo.Id, ProdutoId = produto.Id, Quantidade = 1, PeriodoDias = 1 });
         db.Grupos.Add(grupo);
         var func = new Funcionario { EmpresaId = empresaId, Nome = $"Funcionario Teste {sufixo}", Matricula = $"T{sufixo}", Situacao = SituacaoFuncionario.Ativo, SetorId = setorId, GrupoId = grupo.Id };
         db.Funcionarios.Add(func);

@@ -121,11 +121,61 @@
   });
 
   /* ---------- Toasts ---------- */
-  $$('.toast').forEach(t => {
+  function ligarToast(t) {
     const fechar = () => { t.style.opacity = '0'; t.style.transform = 'translateY(-4px)'; setTimeout(() => t.remove(), 180); };
     t.querySelector('button')?.addEventListener('click', fechar);
     setTimeout(fechar, 6000);
-  });
+  }
+  $$('.toast').forEach(ligarToast);
+  function mostrarToast(tipo, texto) {
+    const root = $('.toast-root') || document.body;
+    const div = document.createElement('div');
+    div.className = 'toast ' + tipo;
+    const span = document.createElement('span');
+    span.textContent = texto;
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.setAttribute('aria-label', 'Fechar'); btn.textContent = '✕';
+    div.append(span, btn);
+    root.appendChild(div);
+    ligarToast(div);
+  }
+  window.mostrarToast = mostrarToast;
+
+  /* ---------- Validação do limiar facial (70–95): feedback claro ---------- */
+  document.addEventListener('submit', e => {
+    const form = e.target.closest('form[data-validar-limiar]');
+    if (!form) return;
+    const inp = form.querySelector('input[name=limiarSimilaridade]');
+    if (!inp) return;
+    const v = Number(inp.value);
+    if (!Number.isFinite(v) || v < 70 || v > 95) {
+      e.preventDefault();
+      mostrarToast('error', 'O limiar mínimo de similaridade deve ficar entre 70 e 95.');
+      inp.focus(); inp.select();
+    }
+  }, true);
+
+  /* ---------- Validação de devolução (R07): feedback claro antes do servidor ---------- */
+  document.addEventListener('submit', e => {
+    const form = e.target.closest('form[data-validar-devolucao]');
+    if (!form) return;
+    const qtys = $$('input[type=number][name^=quantidade_]', form);
+    for (const inp of qtys) {
+      const max = Number(inp.max); const val = Number(inp.value);
+      if (Number.isFinite(max) && Number.isFinite(val) && val > max) {
+        e.preventDefault();
+        mostrarToast('error', 'A quantidade a devolver não pode exceder o disponível (' + max + ') (R07).');
+        inp.focus(); inp.select();
+        return;
+      }
+      if (!(val > 0)) {
+        e.preventDefault();
+        mostrarToast('error', 'Informe uma quantidade maior que zero para devolver.');
+        inp.focus();
+        return;
+      }
+    }
+  }, true);
 
   /* ---------- Confirm ---------- */
   document.addEventListener('submit', e => {

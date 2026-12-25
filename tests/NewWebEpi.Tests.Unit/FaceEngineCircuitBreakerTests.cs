@@ -273,8 +273,8 @@ public sealed class FaceEngineCircuitBreakerTests
                 {
                     Content = new StringContent("{\"template\":\"tpl-A\",\"engine\":\"real\",\"modelVersion\":\"v2\",\"quality\":90}", Encoding.UTF8, "application/json")
                 };
-            // frames A em base64 contêm "U09OREEt" (SONDA-); B também — discrimina por "QS0" (A-) vs "Qj" (B)
-            var ehA = body.Contains("U09OREEtQS0") || body.Contains("SONDA-A");
+            // Sonda usa fotos reais (SondaFaces.A/B): discrimina pela foto A (prefixo JPEG /9j/).
+            var ehA = body.Contains(SondaFaces.A.Substring(0, 60));
             var score = ehA ? 96 : 10;
             return new HttpResponseMessage(HttpStatusCode.OK)
             {

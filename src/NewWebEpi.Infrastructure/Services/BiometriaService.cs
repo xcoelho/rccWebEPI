@@ -223,8 +223,15 @@ public sealed class BiometriaService : IBiometriaService
         var ponto = await _db.PontosEntrega.AsNoTracking().FirstOrDefaultAsync(p => p.EmpresaId == empresaId
             && p.TokenHash == hash && p.Ativo && p.RevogadoEmUtc == null, ct);
         if (ponto == null) return null;
-        await _db.PontosEntrega.Where(p => p.Id == ponto.Id && p.EmpresaId == empresaId)
-            .ExecuteUpdateAsync(u => u.SetProperty(x => x.UltimoAcessoEmUtc, _dt.UtcNow), ct);
+        // BUG-115: throttle — o polling do tablet valida o token a cada request; só grava o
+        // último acesso se o anterior estiver a mais de 60s (evita write amplification).
+        var agora = _dt.UtcNow;
+        if (ponto.UltimoAcessoEmUtc == null || agora - ponto.UltimoAcessoEmUtc.Value > TimeSpan.FromSeconds(60))
+        {
+            await _db.PontosEntrega.Where(p => p.Id == ponto.Id && p.EmpresaId == empresaId)
+                .ExecuteUpdateAsync(u => u.SetProperty(x => x.UltimoAcessoEmUtc, agora), ct);
+            ponto.UltimoAcessoEmUtc = agora;
+        }
         return ponto;
     }
 }

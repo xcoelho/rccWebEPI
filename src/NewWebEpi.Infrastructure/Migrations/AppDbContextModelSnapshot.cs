@@ -830,6 +830,9 @@ namespace NewWebEpi.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTimeOffset?>("AutorizadoEmUtc")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<string>("AutorizadoPor")
                         .HasColumnType("nvarchar(max)");
 
@@ -851,6 +854,12 @@ namespace NewWebEpi.Infrastructure.Migrations
                     b.Property<decimal>("Quantidade")
                         .HasPrecision(18, 4)
                         .HasColumnType("decimal(18,4)");
+
+                    b.Property<string>("SupervisorNome")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid?>("SupervisorUsuarioId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<bool>("TamanhoAutorizado")
                         .HasColumnType("bit");

@@ -1,6 +1,8 @@
 // E2E do Ponto de Entrega com confirmação facial (stub de desenvolvimento).
 // Uso: node tests/e2e/entrega-online-biometria.mjs
-// Requer stack dev no ar (http://empresa-a.localhost:5080), ambiente Development e FaceEngine stub.
+// Requer stack dev no ar (http://empresa-a.localhost:5080), ambiente Development e FaceEngine stub
+// (FaceEngine:UseStub=true no web OU FACE_ENGINE_ALLOW_STUB=1 no container).
+// Com o motor real (DeepFace) este script falha de propósito nos frames sintéticos/DEV_*.
 const BASE = process.env.EPI_BASE_A || 'http://empresa-a.localhost:5080';
 let falhas = 0;
 let admin = null;
@@ -117,6 +119,11 @@ async function abrirConfirmacao(session, entregaId) {
   if (page.status !== 200) return { ok: false, page, status: page.status, location: page.location };
   const dataMatch = page.text.match(/<script id="entrega-data" type="application\/json">([\s\S]*?)<\/script>/);
   let data = {}; try { data = JSON.parse(dataMatch ? dataMatch[1] : '{}'); } catch (_) { }
+  // BUG-087: o GET não cria desafio; POST /desafio cria (1 por início de captura).
+  if (data.podeFacial && data.urlDesafio) {
+    const d = await session.postJson(data.urlDesafio, {}, token(page.text));
+    if (d.status === 200 && d.json?.desafioId) data.desafioId = d.json.desafioId;
+  }
   return { ok: true, page, data, token: token(page.text) };
 }
 
@@ -158,8 +165,8 @@ try {
   const gerar = await admin.postForm(`/biometria/pontos/${pontoId}/codigo`, pontosPage.text, []);
   ok('Gera código de pareamento (302)', gerar.status === 302, `status=${gerar.status}`);
   const codigoPage = await admin.req('/biometria');
-  const codigo = (codigoPage.text.match(/id="codigo-pareamento-valor"[^>]*>\s*([A-Z0-9-]{4,12})/) || [])[1] || '';
-  ok('Código de pareamento capturado', /^[0-9A-F]{4}-[0-9A-F]{4}$/.test(codigo), `codigo=${codigo}`);
+  const codigo = (codigoPage.text.match(/id="codigo-pareamento-valor"[^>]*>\s*([A-Z0-9-]+)/) || [])[1] || '';
+  ok('Código de pareamento capturado', /^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/.test(codigo), `codigo=${codigo}`);
 
   // Funcionários do seed.
   const funcsPage = await admin.req('/funcionarios');
@@ -312,15 +319,25 @@ try {
   if (prepLimite.ok) {
     const entregaLimite = prepLimite.location.match(new RegExp(`/entrega/(${guidRe.source})/confirmar`))[1];
     const confLimite = await abrirConfirmacao(tablet, entregaLimite);
-    let ultimaStatus = 0, ultimoMotivo = '';
+    let ultimaStatus = 0, ultimoMotivo = '', recusadas = 0;
     for (let i = 0; i < 5; i++) {
-      const payload = i === 0 ? { desafioId: confLimite.data.desafioId, frames: framesLivenessFail } : { frames: framesLivenessFail };
+      // Cada tentativa começa com um desafio novo (BUG-087); sem ele o facial
+      // cria verificação avulsa e a rajada estoura a janela do rate-limit.
+      if (i > 0 && confLimite.data.urlDesafio) {
+        const d = await tablet.postJson(confLimite.data.urlDesafio, {}, confLimite.token);
+        if (d.status === 200 && d.json?.desafioId) { confLimite.data.desafioId = d.json.desafioId; await new Promise(r => setTimeout(r, 1300)); }
+      }
+      const payload = { desafioId: confLimite.data.desafioId, frames: framesLivenessFail };
       const tentativa = await tablet.postJson(confLimite.data.urlFacial, payload, confLimite.token);
       ultimaStatus = tentativa.status; ultimoMotivo = tentativa.json?.motivo || '';
-      if (tentativa.status !== 200 || tentativa.json?.aprovado !== false) break;
+      if (tentativa.status === 200 && tentativa.json?.aprovado === false) recusadas++;
+      else break;
     }
-    ok('5 tentativas faciais recusadas retornam aprovado=false/vivacidade',
-      ultimaStatus === 200 && ultimoMotivo === 'vivacidade', `status=${ultimaStatus} motivo=${ultimoMotivo}`);
+    // O contador (5 scope funcionário+ponto) pode já vir quente de rodadas
+    // anteriores do mesmo funcionário: o contrato é recusar por vivacidade
+    // até bloquear; a última resposta do loop pode ser o próprio 429 do limite.
+    ok('Tentativas faciais recusadas retornam aprovado=false/vivacidade até o bloqueio',
+      recusadas >= 1 && (ultimoMotivo === 'vivacidade' || ultimaStatus === 429), `recusadas=${recusadas} status=${ultimaStatus} motivo=${ultimoMotivo}`);
     const sexta = await tablet.postJson(confLimite.data.urlFacial, { frames: framesLivenessFail }, confLimite.token);
     ok('Sexta tentativa facial é bloqueada (429 limite_tentativas)',
       sexta.status === 429 && sexta.json && sexta.json.erro === 'limite_tentativas',

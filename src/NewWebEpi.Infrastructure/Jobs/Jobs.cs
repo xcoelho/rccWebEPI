@@ -38,8 +38,10 @@ public sealed class ExportacaoJobs
     private readonly ITransacaoService _transacao;
     private readonly INotificacaoService _notificacoes;
     private readonly WebhookService _webhook;
-    public ExportacaoJobs(AppDbContext db, ExportacaoDadosService exportacao, ITransacaoService transacao, INotificacaoService notificacoes, WebhookService webhook)
-    { _db = db; _exportacao = exportacao; _transacao = transacao; _notificacoes = notificacoes; _webhook = webhook; }
+    private readonly ITenantContext _tenant;
+    private readonly ILogger<ExportacaoJobs> _log;
+    public ExportacaoJobs(AppDbContext db, ExportacaoDadosService exportacao, ITransacaoService transacao, INotificacaoService notificacoes, WebhookService webhook, ITenantContext tenant, ILogger<ExportacaoJobs> log)
+    { _db = db; _exportacao = exportacao; _transacao = transacao; _notificacoes = notificacoes; _webhook = webhook; _tenant = tenant; _log = log; }
 
     [AutomaticRetry(Attempts = 2)]
     public async Task Executar(Guid exportacaoId) => await _exportacao.ExecutarExportacaoJobAsync(exportacaoId);
@@ -47,15 +49,33 @@ public sealed class ExportacaoJobs
     [AutomaticRetry(Attempts = 1)]
     public async Task RecalcularTempoUso(Guid empresaId)
     {
-        await _transacao.RecalcularTempoUsoAsync(empresaId);
-        await _notificacoes.DispararAsync(empresaId, TipoAlerta.TempoMaximoUso);
+        // BUG-100: job roda sem tenant da request; sem contexto a RLS fail-closed/filtro vazio retornaria 0 linhas.
+        _tenant.DefinirEmpresa(empresaId, "", "", null);
+        var afetados = await _transacao.RecalcularTempoUsoAsync(empresaId);
+        var enviados = await _notificacoes.DispararAsync(empresaId, TipoAlerta.TempoMaximoUso);
+        // BUG-114/observabilidade: loga o efeito — um job que "roda" sem afetar nada é visível aqui.
+        _log.LogInformation("RecalcularTempoUso empresa {EmpresaId}: {Snapshots} snapshot(s), {Alertas} alerta(s).", empresaId, afetados, enviados);
     }
 
     [AutomaticRetry(Attempts = 2)]
-    public async Task DispararNotificacoes(Guid empresaId, TipoAlerta tipo) => await _notificacoes.DispararAsync(empresaId, tipo);
+    public async Task DispararNotificacoes(Guid empresaId, TipoAlerta tipo)
+    {
+        _tenant.DefinirEmpresa(empresaId, "", "", null);
+        var enviados = await _notificacoes.DispararAsync(empresaId, tipo);
+        _log.LogInformation("DispararNotificacoes empresa {EmpresaId} tipo {Tipo}: {Enviados} envio(s).", empresaId, tipo, enviados);
+    }
 
     [AutomaticRetry(Attempts = 2)]
-    public async Task EntregarWebhook(Guid entregaId) => await _webhook.ExecutarEntregaAsync(entregaId);
+    public async Task EntregarWebhook(Guid entregaId)
+    {
+        // BUG-100: a entrega é de tenant; localizar a empresa exige bypass pontual (sem vazar entre tenants depois).
+        _tenant.DefinirBypass(true);
+        var empresaId = await _db.WebhookEntregas.AsNoTracking().Where(e => e.Id == entregaId).Select(e => (Guid?)e.EmpresaId).FirstOrDefaultAsync();
+        if (!empresaId.HasValue) return;
+        _tenant.DefinirBypass(false);
+        _tenant.DefinirEmpresa(empresaId.Value, "", "", null);
+        await _webhook.ExecutarEntregaAsync(entregaId);
+    }
 }
 
 public sealed class ManutencaoJobs
@@ -65,8 +85,9 @@ public sealed class ManutencaoJobs
     private readonly INotificacaoService _notificacoes;
     private readonly Microsoft.Extensions.Configuration.IConfiguration _cfg;
     private readonly ILogger<ManutencaoJobs> _log;
-    public ManutencaoJobs(AppDbContext db, ITransacaoService transacao, INotificacaoService notificacoes, Microsoft.Extensions.Configuration.IConfiguration cfg, ILogger<ManutencaoJobs> log)
-    { _db = db; _transacao = transacao; _notificacoes = notificacoes; _cfg = cfg; _log = log; }
+    private readonly ITenantContext _tenant;
+    public ManutencaoJobs(AppDbContext db, ITransacaoService transacao, INotificacaoService notificacoes, Microsoft.Extensions.Configuration.IConfiguration cfg, ILogger<ManutencaoJobs> log, ITenantContext tenant)
+    { _db = db; _transacao = transacao; _notificacoes = notificacoes; _cfg = cfg; _log = log; _tenant = tenant; }
 
     [AutomaticRetry(Attempts = 1)]
     public async Task ExecutarDiario()
@@ -78,11 +99,14 @@ public sealed class ManutencaoJobs
         {
             try
             {
-                await _transacao.RecalcularTempoUsoAsync(id);
-                await _notificacoes.DispararAsync(id, TipoAlerta.TempoMaximoUso);
-                await _notificacoes.DispararAsync(id, TipoAlerta.EstoqueBaixo);
-                await _notificacoes.DispararAsync(id, TipoAlerta.DispositivoOffline);
-                await _notificacoes.DispararAsync(id, TipoAlerta.ErroRetirada);
+                // BUG-100: escopo por empresa (menor privilégio que bypass global no loop).
+                _tenant.DefinirEmpresa(id, "", "", null);
+                var snaps = await _transacao.RecalcularTempoUsoAsync(id);
+                var a1 = await _notificacoes.DispararAsync(id, TipoAlerta.TempoMaximoUso);
+                var a2 = await _notificacoes.DispararAsync(id, TipoAlerta.EstoqueBaixo);
+                var a3 = await _notificacoes.DispararAsync(id, TipoAlerta.DispositivoOffline);
+                var a4 = await _notificacoes.DispararAsync(id, TipoAlerta.ErroRetirada);
+                _log.LogInformation("Manutenção diária empresa {EmpresaId}: {Snapshots} snapshot(s), alertas {A1}+{A2}+{A3}+{A4}.", id, snaps, a1, a2, a3, a4);
             }
             catch (Exception ex)
             {
@@ -96,16 +120,21 @@ public sealed class ManutencaoJobs
     [AutomaticRetry(Attempts = 1)]
     public async Task LimparEntregasExpiradas()
     {
+        // BUG-100: varredura cross-empresa — bypass explícito (RLS/filtro liberam por desenho aqui).
+        _tenant.DefinirBypass(true);
         var agora = DateTimeOffset.UtcNow;
-        await _db.EntregasPendentes
+        var nEntregas = await _db.EntregasPendentes
             .Where(e => e.Status == StatusEntregaPendente.AguardandoConfirmacao && e.ExpiraEmUtc <= agora)
             .ExecuteUpdateAsync(u => u.SetProperty(e => e.Status, StatusEntregaPendente.Expirada));
-        await _db.VerificacoesFaciais
+        var nVerif = await _db.VerificacoesFaciais
             .Where(v => v.Resultado == ResultadoVerificacaoFacial.Pendente && v.ExpiraEmUtc <= agora)
             .ExecuteUpdateAsync(u => u
                 .SetProperty(v => v.Resultado, ResultadoVerificacaoFacial.Recusada)
                 .SetProperty(v => v.Motivo, "desafio_expirado")
                 .SetProperty(v => v.ConcluidaEmUtc, (DateTimeOffset?)agora));
+        // Observabilidade: um job que "roda" sem efeito aparece aqui (teria denunciado o BUG-100).
+        if (nEntregas > 0 || nVerif > 0)
+            _log.LogInformation("Limpeza de expiradas: {Entregas} entrega(s), {Verificacoes} verificação(ões) marcadas.", nEntregas, nVerif);
     }
 
     /// <summary>Retenção opcional da auditoria (Auditoria:RetencaoDias; 0 = mantém tudo).</summary>
@@ -113,6 +142,8 @@ public sealed class ManutencaoJobs
     {
         var dias = _cfg.GetValue("Auditoria:RetencaoDias", 0);
         if (dias <= 0) return;
+        // BUG-100: purga é cross-empresa por definição.
+        _tenant.DefinirBypass(true);
         var corte = DateTimeOffset.UtcNow.AddDays(-dias);
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
         try

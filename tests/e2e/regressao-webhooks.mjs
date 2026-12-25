@@ -94,9 +94,30 @@ class Sessao {
     ok('emissão de ficha para disparar webhook', emit.status === 200 && String(emit.headers.get('content-type') || '').includes('pdf'), `status=${emit.status}`);
   }
 
-  // retirada.criada + estoque.baixo (Juliana / Protetor Auricular)
+  // retirada.criada + estoque.baixo (funcionário temporário sem histórico:
+  // com o R05, a Juliana do seed já tem todos os EPIs dentro do período)
   {
-    const nova = await a.req(`/retiradas/nova?funcionarioId=${juliana}&armazemId=${armazem}`);
+    const matriculaTemp = '96' + String(Date.now()).slice(-4);
+    const grupoOpId = (funcsPage.text.match(/name="grupoId"[\s\S]*?<option value="([^"]*)">Operacionais/) || [])[1] || '';
+    const crW = await a.postForm('/funcionarios/criar', funcsPage.text, [
+      ['nome', 'ZZ Webhook Teste ' + matriculaTemp], ['matricula', matriculaTemp], ['email', 'zzhook' + matriculaTemp + '@empresa-a.com.br'],
+      ['dataAdmissao', ''], ['setorId', ''], ['funcaoId', ''], ['centroCustoId', ''], ['centroCusto2Id', ''],
+      ['grupoId', grupoOpId], ['tipoAcesso', 'Funcionario']
+    ]);
+    const alvoW = (crW.location.match(/editar\/([0-9a-fA-F-]{36})/) || [])[1] || juliana;
+    // Setup: garantir saldo do protetor na Portaria (rodadas repetidas esgotam o seed -> R06).
+    {
+      const mov = await a.req('/movimentacoes/nova');
+      const pjW = mov.text.match(/id="produtos-data">([\s\S]*?)<\/script>/);
+      let prodsW = []; try { prodsW = JSON.parse(pjW ? pjW[1] : '[]'); } catch (_) {}
+      const protW = prodsW.find(p => /Protetor Auricular/i.test(p.nome || ''));
+      if (protW) {
+        const formSetup = [['tipo', 'entrada'], ['armazemId', armazem], ['armazemDestinoId', ''], ['produtoId', protW.id],
+          ['tamanhoId', protW.tamanhos[0].id], ['certificadoId', protW.certificados && protW.certificados.length ? protW.certificados[0].id : ''], ['quantidade', '10'], ['novaQuantidade', '10'], ['motivo', 'E2E webhook setup saldo']];
+        await a.postForm('/movimentacoes/executar', mov.text, formSetup);
+      }
+    }
+    const nova = await a.req(`/retiradas/nova?funcionarioId=${alvoW}&armazemId=${armazem}`);
     const bloco = nova.text.split('<tr>').find(b => b.includes('Protetor Auricular'));
     const pid = bloco ? (bloco.match(/name="item" value="([0-9a-f-]{36})"/) || [])[1] : null;
     const selTam = bloco ? (bloco.match(new RegExp(`<select[^>]*name="tamanho_${pid}"[^>]*>([\\s\\S]*?)<\\/select>`)) || [])[1] || '' : '';
@@ -105,9 +126,27 @@ class Sessao {
     const cert = [...selCert.matchAll(/<option[^>]*value="([^"]+)"[^>]*>/g)].map(x => x[1]).find(v => v !== '') || '';
     ok('dados da retirada de Protetor', !!pid && !!tam, JSON.stringify({ pid, tam }));
     if (pid && tam) {
-      const form = [['funcionarioId', juliana], ['armazemId', armazem], ['observacao', 'E2E webhook retirada'], ['item', pid], [`tamanho_${pid}`, tam], [`quantidade_${pid}`, '1']];
+      const form = [['funcionarioId', alvoW], ['armazemId', armazem], ['observacao', 'E2E webhook retirada'], ['item', pid], [`tamanho_${pid}`, tam], [`quantidade_${pid}`, '1']];
       if (cert) form.push([`certificado_${pid}`, cert]);
-      const r = await a.postForm('/retiradas/registrar', nova.text, form);
+      let r = await a.postForm('/retiradas/registrar', nova.text, form);
+      if (!(r.status === 302 && r.location === '/retiradas')) {
+        // R05 (período mínimo): se a Juliana já tem o protetor dentro do período,
+        // tentar qualquer outro item não bloqueado do preparo dela.
+        const blocosAlt = nova.text.split('<tr>').filter(b => /name="item"/.test(b) && !/Bloqueado \(R05\)/.test(b));
+        for (const b2 of blocosAlt) {
+          const pid2 = (b2.match(/name="item" value="([0-9a-f-]{36})"/) || [])[1];
+          if (!pid2 || pid2 === pid) continue;
+          const sel2 = (b2.match(new RegExp(`<select[^>]*name="tamanho_${pid2}"[^>]*>([\\s\\S]*?)<\\/select>`)) || [])[1] || '';
+          const tam2 = [...sel2.matchAll(/<option[^>]*value="([^"]+)"[^>]*>/g)].map(x => x[1]).find(v => v !== '');
+          if (!tam2) continue;
+          const selC2 = (b2.match(new RegExp(`<select[^>]*name="certificado_${pid2}"[^>]*>([\\s\\S]*?)<\\/select>`)) || [])[1] || '';
+          const cert2 = [...selC2.matchAll(/<option[^>]*value="([^"]+)"[^>]*>/g)].map(x => x[1]).find(v => v !== '') || '';
+          const form2 = [['funcionarioId', alvoW], ['armazemId', armazem], ['observacao', 'E2E webhook retirada (fallback)'], ['item', pid2], [`tamanho_${pid2}`, tam2], [`quantidade_${pid2}`, '1']];
+          if (cert2) form2.push([`certificado_${pid2}`, cert2]);
+          r = await a.postForm('/retiradas/registrar', nova.text, form2);
+          if (r.status === 302 && r.location === '/retiradas') break;
+        }
+      }
       ok('retirada registrada para disparar webhooks', r.status === 302 && r.location === '/retiradas', `status=${r.status} loc=${r.location}`);
     }
   }
