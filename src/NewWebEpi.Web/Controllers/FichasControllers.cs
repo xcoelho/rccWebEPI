@@ -266,7 +266,8 @@ public class FichasController : BaseController
     {
         if (!await PodeVer("modelos_ficha") && !await PodeVer("funcionarios")) return Negar();
         Pagina("Emitir Ficha", "Gere a ficha de controle de EPI em PDF para um funcionário", "fichas-emitir");
-        var funcs = Db.Funcionarios.Where(f => f.EmpresaId == EmpresaId && f.Situacao == SituacaoFuncionario.Ativo);
+        // BUG-127: ficha é documento histórico — lista também inativos/desligados (com rótulo).
+        var funcs = Db.Funcionarios.Where(f => f.EmpresaId == EmpresaId);
         if (Tenant.SetoresPermitidos is not null)
         {
             var ids = Tenant.SetoresPermitidos.ToList();
@@ -274,7 +275,14 @@ public class FichasController : BaseController
         }
         ViewBag.Funcionarios = await funcs.OrderBy(f => f.Nome).ToListAsync(ct);
         ViewBag.Modelos = await Db.ModelosFicha.Where(m => m.EmpresaId == EmpresaId).OrderByDescending(m => m.Padrao).ThenBy(m => m.Nome).ToListAsync(ct);
-        ViewBag.Emitidas = await Db.FichasEmitidas.IgnoreQueryFilters().AsNoTracking().Include(f => f.Funcionario).Where(f => f.EmpresaId == EmpresaId).OrderByDescending(f => f.EmitidoEmUtc).Take(10).ToListAsync(ct);
+        // BUG-134: a lista de últimas emitidas também respeita os setores permitidos do nível.
+        var emitidasQ = Db.FichasEmitidas.IgnoreQueryFilters().AsNoTracking().Include(f => f.Funcionario).Where(f => f.EmpresaId == EmpresaId);
+        if (Tenant.SetoresPermitidos is { } permitidosEm)
+        {
+            var idsEm = permitidosEm.ToList();
+            emitidasQ = emitidasQ.Where(f => f.Funcionario != null && f.Funcionario.SetorId != null && idsEm.Contains(f.Funcionario.SetorId.Value));
+        }
+        ViewBag.Emitidas = await emitidasQ.OrderByDescending(f => f.EmitidoEmUtc).Take(10).ToListAsync(ct);
         return View();
     }
 
@@ -310,7 +318,8 @@ public class FichasController : BaseController
     {
         if (!await PodeVer("modelos_ficha") && !await PodeVer("funcionarios")) return Negar();
         Pagina("Fichas em Lote", "Gere fichas em PDF para vários funcionários em um arquivo ZIP", "fichas-lote");
-        var funcs = Db.Funcionarios.Where(f => f.EmpresaId == EmpresaId && f.Situacao == SituacaoFuncionario.Ativo);
+        // BUG-127: inclui inativos/desligados na seleção (o lote com filtro de setor respeita "incluirInativos").
+        var funcs = Db.Funcionarios.Where(f => f.EmpresaId == EmpresaId);
         if (Tenant.SetoresPermitidos is not null) { var ids = Tenant.SetoresPermitidos.ToList(); funcs = funcs.Where(f => f.SetorId != null && ids.Contains(f.SetorId.Value)); }
         ViewBag.Funcionarios = await funcs.OrderBy(f => f.Nome).ToListAsync(ct);
         var setoresQ = Db.Setores.Where(s => s.EmpresaId == EmpresaId);

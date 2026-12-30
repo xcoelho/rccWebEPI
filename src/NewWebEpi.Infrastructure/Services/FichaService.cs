@@ -167,16 +167,18 @@ public sealed class FichaService
             }
         }
 
+        // BUG-147: uma única consulta de certificados serve devoluções e trocas (antes eram duas).
+        var certNumeros = await _db.ProdutoCertificados.IgnoreQueryFilters().Where(c => c.EmpresaId == empresaId)
+            .Select(c => new { c.Id, c.Numero }).ToDictionaryAsync(c => c.Id, c => c.Numero, ct);
+        // BUG-147: ficha é comprovante — defesa em profundidade filtrando transações entregues.
         var devolucoes = await _db.Devolucoes.Include(d => d.Armazem).Include(d => d.Itens).ThenInclude(i => i.Produto)
             .Include(d => d.Itens).ThenInclude(i => i.Tamanho)
-            .Where(d => d.FuncionarioId == funcionarioId && d.EmpresaId == empresaId).ToListAsync(ct);
-        var certNumerosDev = await _db.ProdutoCertificados.IgnoreQueryFilters().Where(c => c.EmpresaId == empresaId)
-            .Select(c => new { c.Id, c.Numero }).ToDictionaryAsync(c => c.Id, c => c.Numero, ct);
+            .Where(d => d.FuncionarioId == funcionarioId && d.EmpresaId == empresaId && d.Status == StatusRetirada.Entregue).ToListAsync(ct);
         foreach (var d in devolucoes.Where(d => NoPeriodo(d.DataHora)))
         {
             foreach (var it in d.Itens)
             {
-                var certDevNumero = it.CertificadoId.HasValue && certNumerosDev.TryGetValue(it.CertificadoId.Value, out var cdn) ? cdn : "-";
+                var certDevNumero = it.CertificadoId.HasValue && certNumeros.TryGetValue(it.CertificadoId.Value, out var cdn) ? cdn : "-";
                 linhas.Add(new FichaMovimentacaoLinha
                 {
                     Quando = d.DataHora, Tipo = "Devolucao", Produto = it.Produto?.Nome ?? "-",
@@ -192,10 +194,8 @@ public sealed class FichaService
 
         var trocas = await _db.Trocas.Include(t => t.Armazem).Include(t => t.Itens).ThenInclude(i => i.ProdutoDevolvido)
             .Include(t => t.Itens).ThenInclude(i => i.ProdutoNovo)
-            .Where(t => t.FuncionarioId == funcionarioId && t.EmpresaId == empresaId).ToListAsync(ct);
+            .Where(t => t.FuncionarioId == funcionarioId && t.EmpresaId == empresaId && t.Status == StatusRetirada.Entregue).ToListAsync(ct);
         var tamNomes = await _db.ProdutoTamanhos.IgnoreQueryFilters().Where(t => t.EmpresaId == empresaId).ToDictionaryAsync(t => t.Id, t => new { t.Nome, t.Codigo }, ct);
-        var certNumeros = await _db.ProdutoCertificados.IgnoreQueryFilters().Where(c => c.EmpresaId == empresaId)
-            .Select(c => new { c.Id, c.Numero }).ToDictionaryAsync(c => c.Id, c => c.Numero, ct);
         foreach (var t in trocas.Where(t => NoPeriodo(t.DataHora)))
         {
             foreach (var it in t.Itens)
@@ -209,7 +209,9 @@ public sealed class FichaService
                     Quando = t.DataHora, Tipo = "Troca", Produto = it.ProdutoNovo?.Nome ?? "-",
                     Tamanho = tamNovoNome, Codigo = tamNovoCodigo, Certificado = certNovoNumero,
                     DataEntrega = TimeZoneInfo.ConvertTime(t.DataHora, local).ToString("dd/MM/yyyy HH:mm", CultureInfo.GetCultureInfo("pt-BR")),
-                    TempoMaxUso = it.ProdutoNovo != null ? $"{it.ProdutoNovo.TempoMaximoUsoDias} dias" : "-", LocalSolicitacao = t.Armazem?.Nome ?? "-", Autorizacao = "-",
+                    TempoMaxUso = it.ProdutoNovo != null ? $"{it.ProdutoNovo.TempoMaximoUsoDias} dias" : "-", LocalSolicitacao = t.Armazem?.Nome ?? "-",
+                    // BUG-148: a autorização R03 da troca (BUG-118) aparece na ficha como na retirada.
+                    Autorizacao = it.TamanhoAutorizado ? $"{it.AutorizadoPor} — {it.MotivoAutorizacao}" : "-",
                     Quantidade = it.Quantidade.ToString("0.####", CultureInfo.GetCultureInfo("pt-BR")),
                     Total = it.TotalUnidades.ToString("0.####", CultureInfo.GetCultureInfo("pt-BR")),
                     TipoEntrega = "-", Status = t.Status.ToString(), ConfirmadoPor = "-",

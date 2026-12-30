@@ -105,8 +105,11 @@ public sealed class ExportService : IExportService
     {
         valor ??= "";
         // Anti CSV-injection: campo de texto iniciando com = + - @ (após espaços) vira fórmula no Excel.
+        // BUG-145: inclui também \t e \r iniciais (lista OWASP).
         var aparado = valor.TrimStart();
-        var eFormula = aparado.Length > 0 && (aparado[0] is '=' or '+' or '-' or '@');
+        var primeiro = valor.Length > 0 ? valor[0] : '\0';
+        var eFormula = primeiro is '=' or '+' or '-' or '@' or '\t' or '\r'
+            || (aparado.Length > 0 && (aparado[0] is '=' or '+' or '-' or '@'));
         var seguro = eFormula ? "'" + valor : valor;
         if (seguro.Contains(sep) || seguro.Contains('"') || seguro.Contains('\n') || seguro.Contains('\r'))
             return "\"" + seguro.Replace("\"", "\"\"") + "\"";
@@ -149,15 +152,15 @@ public sealed class ImportService : IImportService
         {
             using var reader = new StreamReader(conteudo, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
             var texto = await reader.ReadToEndAsync(ct);
-            var linhas = texto.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
-            if (linhas.Length == 0) return new();
-            var sep = (linhas[0].Count(c => c == ';') >= linhas[0].Count(c => c == ',')) ? ';' : ',';
-            var headers = ParseCsvLine(linhas[0], sep);
+            var primeiraLinha = texto.Split(new[] { "\r\n", "\n", "\r" }, StringSplitOptions.None).FirstOrDefault() ?? "";
+            var sep = (primeiraLinha.Count(c => c == ';') >= primeiraLinha.Count(c => c == ',')) ? ';' : ',';
+            // BUG-145: parser respeita aspas (inclusive campos multilinha) — antes fazia Split('\n') antes de tratar aspas.
+            var registros = ParseCsvRecords(texto, sep);
+            if (registros.Count == 0) return new();
+            var headers = registros[0];
             var result = new List<Dictionary<string, string>>();
-            foreach (var l in linhas.Skip(1))
+            foreach (var campos in registros.Skip(1))
             {
-                if (string.IsNullOrWhiteSpace(l)) continue;
-                var campos = ParseCsvLine(l, sep);
                 var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 for (var i = 0; i < headers.Count; i++)
                     dict[headers[i].Trim()] = i < campos.Count ? campos[i].Trim() : "";
@@ -168,29 +171,45 @@ public sealed class ImportService : IImportService
         throw new InvalidOperationException("Formato não suportado. Envie um arquivo .csv ou .xlsx.");
     }
 
-    private static List<string> ParseCsvLine(string linha, char sep)
+    /// <summary>Parser CSV (RFC 4180 simplificado): aspas, aspas duplas escapadas ("") e quebra de linha dentro de aspas.</summary>
+    private static List<List<string>> ParseCsvRecords(string texto, char sep)
     {
+        var registros = new List<List<string>>();
         var campos = new List<string>();
         var sb = new StringBuilder();
         var emAspas = false;
-        for (var i = 0; i < linha.Length; i++)
+
+        void FecharCampo() { campos.Add(sb.ToString()); sb.Clear(); }
+        void FecharRegistro()
         {
-            var ch = linha[i];
+            FecharCampo();
+            if (!(campos.Count == 1 && campos[0].Length == 0)) registros.Add(new List<string>(campos));
+            campos.Clear();
+        }
+
+        for (var i = 0; i < texto.Length; i++)
+        {
+            var ch = texto[i];
             if (emAspas)
             {
                 if (ch == '"')
                 {
-                    if (i + 1 < linha.Length && linha[i + 1] == '"') { sb.Append('"'); i++; }
+                    if (i + 1 < texto.Length && texto[i + 1] == '"') { sb.Append('"'); i++; }
                     else emAspas = false;
                 }
                 else sb.Append(ch);
             }
-            else if (ch == '"') emAspas = true;
-            else if (ch == sep) { campos.Add(sb.ToString()); sb.Clear(); }
+            else if (ch == '"' && sb.Length == 0) emAspas = true;
+            else if (ch == sep) FecharCampo();
+            else if (ch == '\r' || ch == '\n')
+            {
+                if (ch == '\r' && i + 1 < texto.Length && texto[i + 1] == '\n') i++;
+                FecharRegistro();
+            }
             else sb.Append(ch);
         }
-        campos.Add(sb.ToString());
-        return campos;
+        if (sb.Length > 0 || campos.Count > 0) FecharRegistro();
+        return registros;
     }
 
     public byte[] GerarModelo(string[] cabecalhos, string[] exemplo)

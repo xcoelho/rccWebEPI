@@ -41,11 +41,7 @@ public sealed class TokenService
         return registro;
     }
 
-    public async Task MarcarUsadoAsync(TokenUsuario registro, CancellationToken ct = default)
-    {
-        registro.UsadoEmUtc = _dt.UtcNow;
-        await _db.SaveChangesAsync(ct);
-    }
+    // BUG-147: MarcarUsadoAsync (sem chamadores e incompatível com o AsNoTracking de ValidarAsync) foi removido.
 
     /// <summary>BUG-082: consumo atômico — só um chamador vence (UPDATE ... WHERE UsadoEmUtc IS NULL).</summary>
     public async Task<bool> ConsumirAsync(Guid empresaId, string token, TipoTokenUsuario tipo, CancellationToken ct = default)

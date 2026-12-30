@@ -12,7 +12,8 @@ public static class Regras
     {
         var d = SomenteAlfanumerico(cnpj);
         if (d.Length != 14 || d.Distinct().Count() == 1) return false;
-        if (!char.IsDigit(d[12]) || !char.IsDigit(d[13])) return false;
+        // BUG-142: DVs são dígitos ASCII (char.IsDigit aceitava dígitos Unicode).
+        if (!EhDigitoAscii(d[12]) || !EhDigitoAscii(d[13])) return false;
         int[] pesos1 = { 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2 };
         int[] pesos2 = { 6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2 };
         var d1 = DigitoAlfanumerico(d, pesos1);
@@ -28,10 +29,15 @@ public static class Regras
         return resto < 2 ? 0 : 11 - resto;
     }
 
-    public static string SomenteAlfanumerico(string? v) =>
-        new((v ?? "").Where(c => char.IsLetterOrDigit(c)).Select(char.ToUpperInvariant).ToArray());
+    private static bool EhDigitoAscii(char c) => c is >= '0' and <= '9';
 
-    public static string SomenteDigitos(string? v) => new((v ?? "").Where(char.IsDigit).ToArray());
+    private static bool EhAlfanumericoAscii(char c) => c is >= '0' and <= '9' or >= 'A' and <= 'Z' or >= 'a' and <= 'z';
+
+    // BUG-142: só ASCII [0-9A-Z] — char.IsLetterOrDigit aceitava Ç/É/Á e dígitos de outros alfabetos.
+    public static string SomenteAlfanumerico(string? v) =>
+        new((v ?? "").Where(EhAlfanumericoAscii).Select(char.ToUpperInvariant).ToArray());
+
+    public static string SomenteDigitos(string? v) => new((v ?? "").Where(EhDigitoAscii).ToArray());
 
     public static bool CepValido(string? cep) => SomenteDigitos(cep).Length == 8;
 
@@ -106,9 +112,49 @@ public static class Regras
         return s;
     }
 
-    private static readonly HashSet<string> SlugsReservados = new(StringComparer.OrdinalIgnoreCase) { "admin", "www" };
+    // Auditoria §5 (melhoria 5): inclui nomes técnicos/rota que não podem virar slug de tenant.
+    private static readonly HashSet<string> SlugsReservados = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "admin", "www", "api", "hangfire", "health", "static", "cdn", "mail", "smtp"
+    };
 
     public static bool SlugValido(string? slug) => !string.IsNullOrWhiteSpace(slug) && Regex.IsMatch(slug, "^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$");
 
     public static bool SlugReservado(string? slug) => !string.IsNullOrWhiteSpace(slug) && SlugsReservados.Contains(slug.Trim());
+}
+
+/// <summary>
+/// BUG-125: contador separado de tentativas inválidas de senha de supervisor na R03
+/// (janela deslizante em memória, por operador). Substitui o lockout Identity do supervisor
+/// (removido no BUG-105 para não permitir travar a conta de terceiros).
+/// </summary>
+public static class LimiteTentativasSupervisorR03
+{
+    public const int MaxFalhas = 10;
+    public static readonly TimeSpan Janela = TimeSpan.FromMinutes(1);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, List<DateTimeOffset>> _falhas = new();
+
+    public static bool Permitido(Guid operador, DateTimeOffset agora)
+    {
+        if (!_falhas.TryGetValue(operador, out var lista)) return true;
+        lock (lista)
+        {
+            lista.RemoveAll(t => agora - t >= Janela);
+            return lista.Count < MaxFalhas;
+        }
+    }
+
+    public static void RegistrarFalha(Guid operador, DateTimeOffset agora)
+    {
+        var lista = _falhas.GetOrAdd(operador, _ => new List<DateTimeOffset>());
+        lock (lista)
+        {
+            lista.RemoveAll(t => agora - t >= Janela);
+            lista.Add(agora);
+        }
+    }
+
+    public static void RegistrarSucesso(Guid operador) => _falhas.TryRemove(operador, out _);
+
+    public static void Limpar() => _falhas.Clear();
 }

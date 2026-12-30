@@ -69,8 +69,15 @@ if (!publica) {
 }
 console.log('Endereco publico: ' + publica);
 
+// BUG-120: credenciais nunca hard-coded — defina EPI_ADMIN_USER / EPI_ADMIN_PASS no ambiente.
+const ADMIN_USER = process.env.EPI_ADMIN_USER || '';
+const ADMIN_PASS = process.env.EPI_ADMIN_PASS || '';
+if (!ADMIN_USER || !ADMIN_PASS) {
+  console.error('ERRO: defina EPI_ADMIN_USER e EPI_ADMIN_PASS no ambiente.');
+  process.exit(1);
+}
 const s = new Sessao(INTERNA);
-const lg = await s.login('admin', 'Admin@2026!');
+const lg = await s.login(ADMIN_USER, ADMIN_PASS);
 if (lg.status !== 302) {
   console.error('ERRO: login interno falhou (HTTP ' + lg.status + '). A stack local (Docker) esta no ar?');
   process.exit(1);

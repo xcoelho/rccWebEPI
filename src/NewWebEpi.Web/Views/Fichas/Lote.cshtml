@@ -48,7 +48,7 @@
                 <div class="form-grid-3" style="max-height:260px;overflow:auto;padding:2px">
                     @foreach (var f in funcionarios)
                     {
-                        <label class="check-field"><input type="checkbox" name="funcionarioIds" value="@f.Id" /> @f.Nome (@f.Matricula)</label>
+                        <label class="check-field"><input type="checkbox" name="funcionarioIds" value="@f.Id" /> @f.Nome (@f.Matricula)@(f.Situacao == SituacaoFuncionario.Desligado ? " [Desligado]" : "")</label>
                     }
                 </div>
             </div>

@@ -230,6 +230,12 @@ public class FuncionariosController : BaseController
             func.SenhaDispositivoHash = null;
             alterou = true;
         }
+        // BUG-140: o indicador "Acesso web" do cadastro também reflete o desligamento.
+        if (func.AcessoWeb)
+        {
+            func.AcessoWeb = false;
+            alterou = true;
+        }
         return alterou;
     }
 
@@ -356,10 +362,9 @@ public class FuncionariosController : BaseController
         if (!await PodeVer("funcionarios")) return Negar();
         var filtro = new RelatorioFiltro
         {
-            Texto = busca, Status = (int?)situacao, SetorId = setorId, GrupoId = grupoId, CentroCustoId = centroCustoId, Formato = formato,
+            Texto = busca, Status = (int?)situacao, SetorId = setorId, FuncaoId = funcaoId, GrupoId = grupoId, CentroCustoId = centroCustoId, Formato = formato,
             SetoresPermitidos = Tenant.SetoresPermitidos?.ToList()
         };
-        if (funcaoId.HasValue) filtro.Tipo = funcaoId.Value.ToString();
         var arquivo = await _exportDados.ExportarAsync(EmpresaId, "funcionarios", filtro, ct);
         await Audit.RegistrarAsync("Exportar", "Funcionarios", null, $"Exportação de funcionários ({arquivo.NomeArquivo}).");
         return File(arquivo.Bytes, arquivo.ContentType, arquivo.NomeArquivo);

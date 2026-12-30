@@ -139,7 +139,8 @@ public class AuditSaveChangesInterceptor : SaveChangesInterceptor
         foreach (var p in entry.Properties)
         {
             var nome = p.Metadata.Name;
-            if (nome is "RowVersion" or "SenhaDispositivoHash" or "ImagemSha256" or "TemplateProtegido" or "TokenHash" or "CodigoPareamentoHash" or "ChaveHash") continue;
+            // BUG-143: SegredoCriptografado (ciphertext do segredo de webhook) também não vai para a trilha.
+            if (nome is "RowVersion" or "SenhaDispositivoHash" or "ImagemSha256" or "TemplateProtegido" or "TokenHash" or "CodigoPareamentoHash" or "ChaveHash" or "SegredoCriptografado") continue;
             if (apenasAlteradas && !original && !p.IsModified) continue;
             if (apenasAlteradas && original)
             {

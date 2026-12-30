@@ -25,6 +25,33 @@ public class WebhookSegurancaTests
         Assert.Equal(esperado, WebhookSeguranca.UrlPermitida(uri, out _));
     }
 
+    [Theory]
+    [InlineData("http://[::ffff:169.254.169.254]/x", false)]
+    [InlineData("http://[::ffff:10.0.0.5]/x", false)]
+    [InlineData("http://[::ffff:192.168.1.1]/x", false)]
+    [InlineData("http://[::ffff:127.0.0.1]/x", false)]
+    [InlineData("http://[fc00::1]/x", false)]
+    [InlineData("http://[fd12:3456::1]/x", false)]
+    [InlineData("http://[::]/x", false)]
+    [InlineData("http://[2606:4700:4700::1111]/x", true)]
+    public void UrlPermitida_BloqueiaIpv6MapeadoUlaEUnspecified(string url, bool esperado)
+    {
+        // BUG-133: IPv4 mapeado em IPv6 (não-loopback), ULA fc00::/7 e :: são proibidos.
+        var uri = new Uri(url);
+        Assert.Equal(esperado, WebhookSeguranca.UrlPermitida(uri, out _));
+    }
+
+    [Fact]
+    public void IpProibido_NormalizaMapeadoEBlocheiaUla()
+    {
+        Assert.True(WebhookSeguranca.IpProibido(IPAddress.Parse("::ffff:169.254.169.254")));
+        Assert.True(WebhookSeguranca.IpProibido(IPAddress.Parse("::ffff:10.1.2.3")));
+        Assert.True(WebhookSeguranca.IpProibido(IPAddress.Parse("fc00::1")));
+        Assert.True(WebhookSeguranca.IpProibido(IPAddress.Parse("::")));
+        Assert.False(WebhookSeguranca.IpProibido(IPAddress.Parse("93.184.216.34")));
+        Assert.False(WebhookSeguranca.IpProibido(IPAddress.Parse("::ffff:93.184.216.34")));
+    }
+
     [Fact]
     public async Task HostQueResolveParaPrivado_EhRejeitado()
     {

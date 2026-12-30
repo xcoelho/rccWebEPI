@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -15,10 +16,13 @@ public sealed class NotificacaoService : INotificacaoService
     private readonly IDateTimeProvider _dt;
     public NotificacaoService(AppDbContext db, IEmailSenderService email, IDateTimeProvider dt) { _db = db; _email = email; _dt = dt; }
 
-    public async Task<int> DispararAsync(Guid empresaId, TipoAlerta tipo, string? contexto = null, CancellationToken ct = default)
+    public async Task<int> DispararAsync(Guid empresaId, TipoAlerta tipo, string? contexto = null, CancellationToken ct = default, Guid? alertaId = null, bool ignorarDedup = false)
     {
-        var alertas = await _db.AlertasNotificacao.Include(a => a.Destinatarios).Include(a => a.Produtos)
-            .Where(a => a.EmpresaId == empresaId && a.Tipo == tipo && a.Ativo).ToListAsync(ct);
+        var alertasQ = _db.AlertasNotificacao.Include(a => a.Destinatarios).Include(a => a.Produtos)
+            .Where(a => a.EmpresaId == empresaId && a.Tipo == tipo && a.Ativo);
+        // BUG-147: no disparo manual só o alerta escolhido é processado.
+        if (alertaId.HasValue) alertasQ = alertasQ.Where(a => a.Id == alertaId.Value);
+        var alertas = await alertasQ.ToListAsync(ct);
         if (alertas.Count == 0) return 0;
         var regras = await _db.RegrasNegocio.AsNoTracking().FirstOrDefaultAsync(r => r.EmpresaId == empresaId, ct) ?? new RegraNegocio();
         var enviados = 0;
@@ -100,34 +104,40 @@ public sealed class NotificacaoService : INotificacaoService
                 }
             }
             if (!houveOcorrencia) continue;
-            // BUG-088: dedup por (alerta, tipo) — suprime reenvio dentro de 6h se já enviado.
+            // BUG-088/BUG-147: dedup por (alerta, tipo, destinatário) — suprime reenvio dentro de 6h
+            // apenas para quem já recebeu; uma falha no 2º e-mail não reenvia ao 1º no retry.
             var desdeDedup = _dt.UtcNow.AddHours(-6);
-            var jaEnviado = await _db.NotificacaoEnvios.AsNoTracking()
-                .AnyAsync(e => e.EmpresaId == empresaId && e.AlertaId == alerta.Id && e.Tipo == tipo.ToString()
-                    && e.Status == StatusEnvio.Enviado && e.CriadoEmUtc >= desdeDedup, ct);
-            if (jaEnviado) continue;
             corpo.Append($"<p style=\"color:#666\">Enviado automaticamente pelo sistema de Gestão de EPI em {_dt.ParaLocal(_dt.UtcNow):dd/MM/yyyy HH:mm}.</p>");
             var html = corpo.ToString();
 
-            var envio = new NotificacaoEnvio
+            foreach (var email in emails)
             {
-                EmpresaId = empresaId, AlertaId = alerta.Id, Tipo = tipo.ToString(), Assunto = assunto,
-                Destinatarios = string.Join(", ", emails), PayloadJson = contexto, CriadoEmUtc = _dt.UtcNow
-            };
-            try
-            {
-                foreach (var email in emails)
+                if (!ignorarDedup)
+                {
+                    var jaEnviado = await _db.NotificacaoEnvios.AsNoTracking()
+                        .AnyAsync(e => e.EmpresaId == empresaId && e.AlertaId == alerta.Id && e.Tipo == tipo.ToString()
+                            && e.Destinatarios == email && e.Status == StatusEnvio.Enviado && e.CriadoEmUtc >= desdeDedup, ct);
+                    if (jaEnviado) continue;
+                }
+                var envio = new NotificacaoEnvio
+                {
+                    EmpresaId = empresaId, AlertaId = alerta.Id, Tipo = tipo.ToString(), Assunto = assunto,
+                    Destinatarios = email, PayloadJson = contexto, CriadoEmUtc = _dt.UtcNow
+                };
+                try
+                {
                     await _email.EnviarAsync(new EmailMessage(email, assunto, html), ct);
-                envio.Status = StatusEnvio.Enviado;
-                enviados++;
+                    envio.Status = StatusEnvio.Enviado;
+                    enviados++;
+                }
+                catch (Exception ex)
+                {
+                    envio.Status = StatusEnvio.Falha;
+                    envio.Erro = ex.Message.Length > 500 ? ex.Message[..500] : ex.Message;
+                }
+                _db.NotificacaoEnvios.Add(envio);
+                await _db.SaveChangesAsync(ct);
             }
-            catch (Exception ex)
-            {
-                envio.Status = StatusEnvio.Falha;
-                envio.Erro = ex.Message.Length > 500 ? ex.Message[..500] : ex.Message;
-            }
-            _db.NotificacaoEnvios.Add(envio);
-            await _db.SaveChangesAsync(ct);
         }
         return enviados;
     }
@@ -170,7 +180,15 @@ public sealed class WebhookService
                 await _db.SaveChangesAsync(ct);
                 return;
             }
-            using var handler = new HttpClientHandler { AllowAutoRedirect = false };
+            // BUG-133: a validação de IP acontece de novo no momento de conectar (ConnectCallback),
+            // fechando a janela de DNS rebinding entre a resolução acima e o envio; o handler é
+            // reutilizável em pool curto (evita IP obsoleto após restart do destino).
+            using var handler = new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false,
+                PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+                ConnectCallback = ConectarWebhookValidadoAsync
+            };
             using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
             var segredo = _protector.Unprotect(webhook.SegredoCriptografado ?? "");
             var ts = _dt.UtcNow.ToUnixTimeSeconds();
@@ -182,7 +200,7 @@ public sealed class WebhookService
             req.Headers.Add("X-Webhook-Signature", assinatura);
             req.Headers.Add("X-Webhook-Timestamp", ts.ToString());
             req.Headers.Add("X-Webhook-Nonce", nonce);
-            var resp = await http.SendAsync(req, ct);
+            using var resp = await http.SendAsync(req, ct);
             entrega.Tentativas++;
             entrega.RespostaHttp = $"{(int)resp.StatusCode} {resp.ReasonPhrase}";
             entrega.Status = resp.IsSuccessStatusCode ? StatusEnvio.Enviado : (entrega.Tentativas >= 3 ? StatusEnvio.Falha : StatusEnvio.Pendente);
@@ -198,5 +216,32 @@ public sealed class WebhookService
         await _db.SaveChangesAsync(ct);
         if (entrega.Status == StatusEnvio.Pendente)
             throw new InvalidOperationException("Falha temporária na entrega do webhook; nova tentativa será agendada.");
+    }
+
+    /// <summary>
+    /// BUG-133: conecta somente a IPs públicos/validados (revalidação no connect — anti DNS rebinding/TOCTOU).
+    /// </summary>
+    private static async ValueTask<Stream> ConectarWebhookValidadoAsync(SocketsHttpConnectionContext ctx, CancellationToken ct)
+    {
+        var host = ctx.DnsEndPoint.Host.Trim('[', ']');
+        IPAddress[] ips = IPAddress.TryParse(host, out var literal)
+            ? new[] { literal }
+            : await Dns.GetHostAddressesAsync(host, ct);
+        if (ips.Length == 0) throw new HttpRequestException("Host do webhook sem endereço.");
+        if (ips.Any(WebhookSeguranca.IpProibido)) throw new HttpRequestException("Destino do webhook aponta para IP privado/loopback/link-local.");
+        foreach (var ip in ips)
+        {
+            var socket = new Socket(ip.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            try
+            {
+                await socket.ConnectAsync(new IPEndPoint(ip, ctx.DnsEndPoint.Port), ct);
+                return new NetworkStream(socket, ownsSocket: true);
+            }
+            catch
+            {
+                socket.Dispose();
+            }
+        }
+        throw new HttpRequestException("Não foi possível conectar ao destino do webhook.");
     }
 }

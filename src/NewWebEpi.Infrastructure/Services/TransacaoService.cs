@@ -74,15 +74,20 @@ public sealed class TransacaoService : ITransacaoService
             p.EmpresaId == empresaId && p.NivelAcessoId == supervisor.NivelAcessoId.Value && p.Entidade == "ponto_entrega" && p.Editar, ct);
         if (!temPermissao) return ($"O supervisor informado não tem permissão de Ponto de Entrega para autorizar \"{produtoNome}\" (R03).", null);
         if (jaAutorizado) return (null, supervisor);
+        // BUG-125: contador próprio de tentativas de senha de supervisor por operador (não compartilha o login).
+        if (_user.Id.HasValue && !LimiteTentativasSupervisorR03.Permitido(_user.Id.Value, _dt.UtcNow))
+            return ($"Muitas tentativas de senha de supervisor para \"{produtoNome}\" (R03). Aguarde um minuto e tente novamente.", null);
         if (await _users.IsLockedOutAsync(supervisor))
             return ($"Supervisor temporariamente bloqueado por tentativas inválidas (\"{produtoNome}\") (R03).", null);
         if (!await _users.CheckPasswordAsync(supervisor, item.SupervisorSenha ?? ""))
         {
             // BUG-105: NÃO alimenta o lockout Identity do supervisor (um operador malicioso
-            // travava a conta dele). A contenção é o rate-limit das rotas de retirada/troca.
+            // travava a conta dele). A contenção é o contador por operador (BUG-125).
+            if (_user.Id.HasValue) LimiteTentativasSupervisorR03.RegistrarFalha(_user.Id.Value, _dt.UtcNow);
             _log.LogWarning("Senha de supervisor inválida na R03 de \"{Produto}\" (empresa {EmpresaId}, operador {Operador}).", produtoNome, empresaId, _user.Id);
             return ($"Credenciais do supervisor inválidas para \"{produtoNome}\" (R03).", null);
         }
+        if (_user.Id.HasValue) LimiteTentativasSupervisorR03.RegistrarSucesso(_user.Id.Value);
         await _users.ResetAccessFailedCountAsync(supervisor);
         return (null, supervisor);
     }
@@ -373,14 +378,20 @@ public sealed class TransacaoService : ITransacaoService
                     var temPermissao = supervisor.NivelAcessoId.HasValue && await _db.NiveisAcessoPermissoes.AnyAsync(p =>
                         p.EmpresaId == empresaId && p.NivelAcessoId == supervisor.NivelAcessoId.Value && p.Entidade == "ponto_entrega" && p.Editar, ct);
                     if (!temPermissao) return OperacaoResultado.Falha("O usuário informado não tem permissão de Ponto de Entrega.");
+                    var operadorLimite = _user.Id ?? pendente.OperadorUsuarioId;
+                    // BUG-125: contador próprio por operador para a senha de supervisor do fallback.
+                    if (!LimiteTentativasSupervisorR03.Permitido(operadorLimite, _dt.UtcNow))
+                        return OperacaoResultado.Falha("Muitas tentativas de senha de supervisor. Aguarde um minuto e tente novamente.");
                     if (await _users.IsLockedOutAsync(supervisor))
                         return OperacaoResultado.Falha("Supervisor temporariamente bloqueado por tentativas inválidas. Tente novamente em 15 minutos.");
                     if (!await _users.CheckPasswordAsync(supervisor, confirmacao.SupervisorSenha))
                     {
-                        // BUG-087: contenção — não alimenta o lockout Identity por terceiros (rate-limit da rota já freia).
+                        // BUG-087/BUG-125: contenção — não alimenta o lockout Identity por terceiros; usa o contador por operador.
+                        LimiteTentativasSupervisorR03.RegistrarFalha(operadorLimite, _dt.UtcNow);
                         _log.LogWarning("Senha de supervisor inválida na confirmação da entrega {EntregaId} (operador {Operador}).", pendente.Id, _user.Id);
                         return OperacaoResultado.Falha("Credenciais do supervisor inválidas.");
                     }
+                    LimiteTentativasSupervisorR03.RegistrarSucesso(operadorLimite);
                     await _users.ResetAccessFailedCountAsync(supervisor);
                     supervisorId = supervisor.Id;
                     supervisorNome = supervisor.NomeExibicao ?? supervisor.Email ?? supervisor.UserName;
@@ -397,32 +408,48 @@ public sealed class TransacaoService : ITransacaoService
             return OperacaoResultado.Falha("Esta empresa exige confirmação no Ponto de Entrega.");
         }
 
-        var (contexto, falhaValidacao) = await ConstruirValidarAsync(input, validarEstoque: true, ct);
-        if (falhaValidacao != null || contexto == null) return falhaValidacao ?? OperacaoResultado.Falha("Não foi possível validar a retirada.");
-        var func = contexto.Func;
-        var regras = contexto.Regras;
-        var grupoProdutos = contexto.GrupoProdutos;
-
-        var retirada = new Retirada
-        {
-            EmpresaId = empresaId.Value,
-            FuncionarioId = func.Id,
-            ArmazemId = input.ArmazemId,
-            Status = StatusRetirada.Entregue,
-            TipoEntrega = string.IsNullOrWhiteSpace(input.TipoEntrega) ? "Normal" : input.TipoEntrega,
-            StatusAprovacao = "Aprovada",
-            Origem = confirmacao != null ? OrigemTransacao.PontoEntrega : OrigemTransacao.Web,
-            StatusEntrega = StatusEntrega.Sucesso,
-            DataEntrega = agora,
-            Observacao = input.Observacao,
-            UsuarioRegistroId = _user.Id,
-            ChaveIdempotencia = input.ChaveIdempotencia,
-            CriadoEmUtc = agora
-        };
-
+        Funcionario func;
+        Retirada retirada;
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
         try
         {
+            // BUG-126: serializa as transações do funcionário ANTES de validar R02/R04/R05 — duas
+            // retiradas simultâneas do mesmo funcionário não podem validar juntas e furar o período mínimo.
+            if (!await AppLock.TentarLockAsync(_db, AppLock.RecursoFuncionario(empresaId.Value, input.FuncionarioId), ct))
+            {
+                await tx.RollbackAsync(ct);
+                _db.ChangeTracker.Clear();
+                return OperacaoResultado.Falha("Não foi possível bloquear as transações deste funcionário. Tente novamente.");
+            }
+            // Revalidação dentro da transação (após o lock): R01–R06 + estoque com estado consistente.
+            var (contexto, falhaValidacao) = await ConstruirValidarAsync(input, validarEstoque: true, ct);
+            if (falhaValidacao != null || contexto == null)
+            {
+                await tx.RollbackAsync(ct);
+                _db.ChangeTracker.Clear();
+                return falhaValidacao ?? OperacaoResultado.Falha("Não foi possível validar a retirada.");
+            }
+            func = contexto.Func;
+            var regras = contexto.Regras;
+            var grupoProdutos = contexto.GrupoProdutos;
+
+            retirada = new Retirada
+            {
+                EmpresaId = empresaId.Value,
+                FuncionarioId = func.Id,
+                ArmazemId = input.ArmazemId,
+                Status = StatusRetirada.Entregue,
+                TipoEntrega = string.IsNullOrWhiteSpace(input.TipoEntrega) ? "Normal" : input.TipoEntrega,
+                StatusAprovacao = "Aprovada",
+                Origem = confirmacao != null ? OrigemTransacao.PontoEntrega : OrigemTransacao.Web,
+                StatusEntrega = StatusEntrega.Sucesso,
+                DataEntrega = agora,
+                Observacao = input.Observacao,
+                UsuarioRegistroId = _user.Id,
+                ChaveIdempotencia = input.ChaveIdempotencia,
+                CriadoEmUtc = agora
+            };
+
             // BUG-102: pré-adquire os locks de saldo em ordem determinística (como na troca) —
             // duas retiradas com os mesmos produtos em ordem inversa não deadlockam entre si.
             var recursosRetirada = input.Itens
@@ -776,7 +803,19 @@ public sealed class TransacaoService : ITransacaoService
         }
         catch (OperacaoBloqueadaException ex) { await tx.RollbackAsync(ct); _db.ChangeTracker.Clear(); return OperacaoResultado.Falha(ex.Message); }
         catch (DbUpdateConcurrencyException ex) { _log.LogError(ex, "Conflito de concorrência ao salvar devolução (empresa {EmpresaId}).", empresaId.Value); await tx.RollbackAsync(ct); _db.ChangeTracker.Clear(); return OperacaoResultado.Falha("Conflito ao salvar a devolução (concorrência). Tente novamente."); }
-        catch (DbUpdateException ex) { _log.LogError(ex, "Conflito ao salvar devolução (empresa {EmpresaId}). Interno: {Inner}", empresaId.Value, ex.InnerException?.Message); await tx.RollbackAsync(ct); _db.ChangeTracker.Clear(); return OperacaoResultado.Falha("Conflito ao salvar a devolução (concorrência/deadlock). Tente novamente."); }
+        catch (DbUpdateException ex)
+        {
+            _log.LogError(ex, "Conflito ao salvar devolução (empresa {EmpresaId}). Interno: {Inner}", empresaId.Value, ex.InnerException?.Message);
+            await tx.RollbackAsync(ct); _db.ChangeTracker.Clear();
+            // BUG-147: conflito por chave de idempotência (duas requisições iguais) devolve a devolução já gravada.
+            if (input.ChaveIdempotencia.HasValue)
+            {
+                var porChave = await _db.Devolucoes.AsNoTracking().FirstOrDefaultAsync(d =>
+                    d.EmpresaId == empresaId.Value && d.ChaveIdempotencia == input.ChaveIdempotencia.Value, ct);
+                if (porChave != null) return OperacaoResultado.Sucesso(porChave.Id, "Devolução já registrada.");
+            }
+            return OperacaoResultado.Falha("Conflito ao salvar a devolução (concorrência/deadlock). Tente novamente.");
+        }
         catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number is 1205 or 1222) { await tx.RollbackAsync(ct); _db.ChangeTracker.Clear(); return OperacaoResultado.Falha("Operação bloqueada por concorrência. Tente novamente."); }
         catch
         {
@@ -963,7 +1002,19 @@ public sealed class TransacaoService : ITransacaoService
         }
         catch (OperacaoBloqueadaException ex) { await tx.RollbackAsync(ct); _db.ChangeTracker.Clear(); return OperacaoResultado.Falha(ex.Message); }
         catch (DbUpdateConcurrencyException ex) { _log.LogError(ex, "Conflito de concorrência ao salvar troca (empresa {EmpresaId}).", empresaId.Value); await tx.RollbackAsync(ct); _db.ChangeTracker.Clear(); return OperacaoResultado.Falha("Conflito ao salvar a troca (concorrência). Tente novamente."); }
-        catch (DbUpdateException ex) { _log.LogError(ex, "Conflito ao salvar troca (empresa {EmpresaId}). Interno: {Inner}", empresaId.Value, ex.InnerException?.Message); await tx.RollbackAsync(ct); _db.ChangeTracker.Clear(); return OperacaoResultado.Falha("Conflito ao salvar a troca (concorrência/deadlock). Tente novamente."); }
+        catch (DbUpdateException ex)
+        {
+            _log.LogError(ex, "Conflito ao salvar troca (empresa {EmpresaId}). Interno: {Inner}", empresaId.Value, ex.InnerException?.Message);
+            await tx.RollbackAsync(ct); _db.ChangeTracker.Clear();
+            // BUG-147: conflito por chave de idempotência devolve a troca já gravada (como na retirada).
+            if (input.ChaveIdempotencia.HasValue)
+            {
+                var porChave = await _db.Trocas.AsNoTracking().FirstOrDefaultAsync(t =>
+                    t.EmpresaId == empresaId.Value && t.ChaveIdempotencia == input.ChaveIdempotencia.Value, ct);
+                if (porChave != null) return OperacaoResultado.Sucesso(porChave.Id, "Troca já registrada.");
+            }
+            return OperacaoResultado.Falha("Conflito ao salvar a troca (concorrência/deadlock). Tente novamente.");
+        }
         catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number is 1205 or 1222) { await tx.RollbackAsync(ct); _db.ChangeTracker.Clear(); return OperacaoResultado.Falha("Operação bloqueada por concorrência. Tente novamente."); }
         catch
         {

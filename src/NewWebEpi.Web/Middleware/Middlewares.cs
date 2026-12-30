@@ -21,13 +21,16 @@ public sealed class TenantResolutionMiddleware
     public async Task InvokeAsync(HttpContext ctx, AppDbContext db, ITenantContext tenant, SignInManager<ApplicationUser> signIn)
     {
         var path = ctx.Request.Path.Value ?? "/";
-        if (path.StartsWith("/health") || path.StartsWith("/internal/caddy") || path.StartsWith("/css") || path.StartsWith("/js") || path.StartsWith("/lib") || path.StartsWith("/favicon"))
+        // Recursos estáticos/PWA ficam fora dos bloqueios de sessão (senão manifest/service worker somem
+        // para quem está com senha provisória ou 2FA pendente).
+        if (path.StartsWith("/health") || path.StartsWith("/internal/caddy") || path.StartsWith("/css") || path.StartsWith("/js") || path.StartsWith("/lib")
+            || path.StartsWith("/favicon") || path.StartsWith("/img") || path.StartsWith("/sw.js") || path.StartsWith("/manifest.webmanifest"))
         {
             await _next(ctx);
             return;
         }
 
-        var host = (ctx.Request.Host.Host ?? "").ToLowerInvariant();
+        var host = (ctx.Request.Host.Host ?? "").TrimEnd('.').ToLowerInvariant();
         var baseDomain = (_cfg["Tenant:BaseDomain"] ?? "localhost").ToLowerInvariant();
         var adminHosts = new HashSet<string> { baseDomain, "www." + baseDomain, "admin." + baseDomain, "127.0.0.1", "admin.localhost" };
 
@@ -96,23 +99,25 @@ public sealed class TenantResolutionMiddleware
                     return;
                 }
 
-                if (slug != null && empresa != null && user != null)
+                if (user != null)
                 {
-                    if (user.NivelAcessoId.HasValue)
+                    if (slug != null && empresa != null && user.NivelAcessoId.HasValue)
                     {
                         var nivel = await db.NiveisAcesso.AsNoTracking().Include(n => n.Setores)
                             .FirstOrDefaultAsync(n => n.Id == user.NivelAcessoId.Value && n.EmpresaId == empresa.Id);
                         if (nivel != null && !nivel.TodosSetores)
                             tenant.DefinirSetoresPermitidos(nivel.Setores.Select(s => s.SetorId).ToList());
                     }
-                    if (user.DeveTrocarSenha && !path.StartsWith("/conta", StringComparison.OrdinalIgnoreCase) && !path.StartsWith("/sair", StringComparison.OrdinalIgnoreCase))
+                    // BUG-132: os bloqueios de sessão valem também para o AdminRC (host admin), não só para tenants.
+                    bool Pular(string p) => path.StartsWith(p, StringComparison.OrdinalIgnoreCase);
+                    var pular = Pular("/conta") || Pular("/sair") || Pular("/fichas/verificar")
+                        || Pular("/entrar") || Pular("/admin/entrar") || Pular("/admin/sair");
+                    if (!pular && user.DeveTrocarSenha)
                     {
                         ctx.Response.Redirect("/conta/trocar-senha");
                         return;
                     }
-                    if (user.Requer2FA && !user.TwoFactorEnabled && !path.StartsWith("/conta", StringComparison.OrdinalIgnoreCase)
-                        && !path.StartsWith("/sair", StringComparison.OrdinalIgnoreCase) && !path.StartsWith("/entrar", StringComparison.OrdinalIgnoreCase)
-                        && !path.StartsWith("/fichas/verificar", StringComparison.OrdinalIgnoreCase))
+                    if (!pular && user.Requer2FA && !user.TwoFactorEnabled)
                     {
                         ctx.Response.Redirect("/conta/ativar-2fa");
                         return;

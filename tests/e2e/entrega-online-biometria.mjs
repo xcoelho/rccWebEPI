@@ -219,6 +219,10 @@ try {
   ok('GET confirmação da entrega (200)', conf1.ok && dec(conf1.page.text).includes('Conferência'), `ok=${conf1.ok} status=${conf1.status || (conf1.page && conf1.page.status)}`);
   ok('Confirmar sem biometria usa PodeFacial e desafio', conf1.data && conf1.data.podeFacial === true && !!conf1.data.desafioId, JSON.stringify({ podeFacial: conf1.data?.podeFacial, desafioId: !!conf1.data?.desafioId }));
 
+  // BUG-144: sem desafioId explícito o facial é recusado (não cria verificação avulsa).
+  const semDesafio = await tablet.postJson(conf1.data.urlFacial, { frames: framesOk }, conf1.token);
+  ok('POST /facial sem desafioId é recusado (400 desafio_invalido)', semDesafio.status === 400 && semDesafio.json && semDesafio.json.erro === 'desafio_invalido', `status=${semDesafio.status} body=${semDesafio.text.slice(0, 140)}`);
+
   const facial = await tablet.postJson(conf1.data.urlFacial, { desafioId: conf1.data.desafioId, frames: framesOk }, conf1.token);
   ok('POST /entrega/{id}/facial aprovado pelo stub (200)', facial.status === 200 && facial.json && facial.json.aprovado === true && !!facial.json.verificacaoId,
     `status=${facial.status} body=${facial.text.slice(0, 180)}`);

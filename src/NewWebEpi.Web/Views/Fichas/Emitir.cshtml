@@ -32,7 +32,7 @@
                                 <option value="">Selecione…</option>
                                 @foreach (var f in funcionarios)
                                 {
-                                    <option value="@f.Id">@f.Nome (@f.Matricula)</option>
+                                    <option value="@f.Id">@f.Nome (@f.Matricula)@(f.Situacao == SituacaoFuncionario.Desligado ? " [Desligado]" : "")</option>
                                 }
                             </select>
                         </label>

@@ -238,8 +238,14 @@ public class TreinamentosController : BaseController
         ViewBag.PodeEditar = await PodeEditar("treinamentos");
         ViewBag.Grupos = await Db.GrupoTreinamentos.AsNoTracking().Where(g => g.TreinamentoId == id)
             .Join(Db.Grupos, g => g.GrupoId, gr => gr.Id, (g, gr) => new { gr.Nome, g.Obrigatorio, g.ValidadeDias }).ToListAsync(ct);
-        ViewBag.Registros = await Db.TreinamentoRegistros.AsNoTracking().Include(r => r.Funcionario).Where(r => r.TreinamentoId == id)
-            .OrderByDescending(r => r.DataHora).Take(20).ToListAsync(ct);
+        // BUG-134: registros de treinamento também respeitam os setores permitidos do nível.
+        var registrosQ = Db.TreinamentoRegistros.AsNoTracking().Include(r => r.Funcionario).Where(r => r.TreinamentoId == id);
+        if (RestricaoSetoresAtiva)
+        {
+            var permitidosReg = Tenant.SetoresPermitidos!.ToList();
+            registrosQ = registrosQ.Where(r => r.Funcionario != null && r.Funcionario.SetorId != null && permitidosReg.Contains(r.Funcionario.SetorId.Value));
+        }
+        ViewBag.Registros = await registrosQ.OrderByDescending(r => r.DataHora).Take(20).ToListAsync(ct);
         // BUG-110: idem — só funcionários dos setores permitidos (quando há restrição ativa).
         var qFuncTrein = Db.Funcionarios.AsNoTracking().Where(f => f.EmpresaId == EmpresaId && f.Situacao == SituacaoFuncionario.Ativo);
         if (RestricaoSetoresAtiva) { var permitidos = Tenant.SetoresPermitidos!; qFuncTrein = qFuncTrein.Where(f => f.SetorId != null && permitidos.Contains(f.SetorId.Value)); }
@@ -404,6 +410,8 @@ public class TreinamentosController : BaseController
         if (!await PodeEditar("treinamentos")) return Negar();
         var r = await Db.TreinamentoRegistros.FirstOrDefaultAsync(x => x.Id == registroId && x.TreinamentoId == id && x.EmpresaId == EmpresaId, ct);
         if (r == null) return NotFound();
+        // BUG-134: excluir registro de treinamento também respeita a restrição de setores.
+        if (!await FuncionarioNoEscopoAsync(r.FuncionarioId, ct)) return Negar();
         Db.TreinamentoRegistros.Remove(r);
         await Db.SaveChangesAsync(ct);
         Ok("Registro removido.");

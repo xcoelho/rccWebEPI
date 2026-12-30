@@ -149,9 +149,16 @@
     try {
       stream = await window.EpiCamera.iniciar(video);
       setCameraVisual('scan', 'Câmera ativa');
-      // BUG-087: desafio criado por POST ao iniciar a captura (janela curta a partir daqui).
+      // BUG-087/BUG-144: desafio criado por POST ao iniciar a captura; falha aqui aborta a tentativa
+      // (o servidor não aceita mais verificação sem desafio explícito).
       if (!desafioId && data.urlDesafio) {
-        try { var d = await postJson(data.urlDesafio, {}); desafioId = d.desafioId || null; } catch (_) { /* segue sem desafio */ }
+        var d = await postJson(data.urlDesafio, {});
+        desafioId = d.desafioId || null;
+        if (!desafioId) {
+          var erroDesafio = new Error('Não foi possível iniciar o desafio de verificação. Recarregue a tela e tente novamente.');
+          erroDesafio.status = 400;
+          throw erroDesafio;
+        }
       }
       var frames = await window.EpiCamera.capturarSequencia(video, canvas, 3, 180);
       pararCamera();

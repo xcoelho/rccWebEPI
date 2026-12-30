@@ -122,8 +122,14 @@ builder.Services.AddRateLimiter(o =>
     o.RejectionStatusCode = 429;
     static string ChaveLimite(HttpContext ctx) =>
         $"{(ctx.Request.Host.Host ?? "").ToLowerInvariant()}|{ctx.Connection.RemoteIpAddress?.ToString() ?? "desconhecido"}";
+    // BUG-125: partição por usuário autenticado (exige UseRateLimiter DEPOIS de UseAuthentication).
+    static string ChaveUsuario(HttpContext ctx) =>
+        $"{(ctx.Request.Host.Host ?? "").ToLowerInvariant()}|{ctx.User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? ctx.Connection.RemoteIpAddress?.ToString() ?? "desconhecido"}";
     o.AddPolicy("login", ctx => RateLimitPartition.GetFixedWindowLimiter(ChaveLimite(ctx), _ =>
         new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = 10, QueueLimit = 0 }));
+    // BUG-125: transações web (retirada/devolução/troca) têm política própria, separada do login.
+    o.AddPolicy("transacoes", ctx => RateLimitPartition.GetFixedWindowLimiter(ChaveUsuario(ctx), _ =>
+        new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = 60, QueueLimit = 0 }));
     o.AddPolicy("api", ctx => RateLimitPartition.GetFixedWindowLimiter(ChaveLimite(ctx), _ =>
         new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = 240, QueueLimit = 0 }));
     o.AddPolicy("facial", ctx => RateLimitPartition.GetFixedWindowLimiter(ChaveLimite(ctx), _ =>
@@ -256,8 +262,10 @@ app.UseStaticFiles(new StaticFileOptions
     }
 });
 app.UseRouting();
-app.UseRateLimiter();
+// BUG-125: o rate-limit vem DEPOIS da autenticação para que a política "transacoes" possa
+// particionar por usuário autenticado (antes ficava antes e só enxergava host+IP, igual ao login).
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseMiddleware<TenantResolutionMiddleware>();
 app.UseAuthorization();
 

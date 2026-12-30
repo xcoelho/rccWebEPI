@@ -46,7 +46,7 @@ public sealed class TesteCurrentUser : ICurrentUser
 
 public sealed class TesteNotificacaoService : INotificacaoService
 {
-    public Task<int> DispararAsync(Guid empresaId, TipoAlerta tipo, string? contexto = null, CancellationToken ct = default)
+    public Task<int> DispararAsync(Guid empresaId, TipoAlerta tipo, string? contexto = null, CancellationToken ct = default, Guid? alertaId = null, bool ignorarDedup = false)
         => Task.FromResult(0);
 }
 
@@ -132,6 +132,7 @@ public sealed class SqlServerFixture : IAsyncLifetime
 
         var services = new ServiceCollection();
         services.AddLogging(b => b.AddConsole().SetMinimumLevel(LogLevel.Warning));
+        services.AddHttpContextAccessor();
         services.AddSingleton<IConfiguration>(cfg);
         services.AddScoped<ITenantContext>(_ => new TesteTenantContext());
         services.AddScoped<ICurrentUser>(_ => new TesteCurrentUser());

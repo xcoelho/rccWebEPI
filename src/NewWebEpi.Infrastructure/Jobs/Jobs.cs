@@ -52,9 +52,10 @@ public sealed class ExportacaoJobs
         // BUG-100: job roda sem tenant da request; sem contexto a RLS fail-closed/filtro vazio retornaria 0 linhas.
         _tenant.DefinirEmpresa(empresaId, "", "", null);
         var afetados = await _transacao.RecalcularTempoUsoAsync(empresaId);
-        var enviados = await _notificacoes.DispararAsync(empresaId, TipoAlerta.TempoMaximoUso);
+        // BUG-124: este job é enfileirado a cada retirada/devolução/troca e só recalcula os snapshots.
+        // O alerta de TempoMaximoUso é enviado pelo job diário (ManutencaoJobs.ExecutarDiario).
         // BUG-114/observabilidade: loga o efeito — um job que "roda" sem afetar nada é visível aqui.
-        _log.LogInformation("RecalcularTempoUso empresa {EmpresaId}: {Snapshots} snapshot(s), {Alertas} alerta(s).", empresaId, afetados, enviados);
+        _log.LogInformation("RecalcularTempoUso empresa {EmpresaId}: {Snapshots} snapshot(s).", empresaId, afetados);
     }
 
     [AutomaticRetry(Attempts = 2)]
@@ -69,10 +70,12 @@ public sealed class ExportacaoJobs
     public async Task EntregarWebhook(Guid entregaId)
     {
         // BUG-100: a entrega é de tenant; localizar a empresa exige bypass pontual (sem vazar entre tenants depois).
+        // BUG-147: o bypass é desligado em finally — a saída antecipada (entrega inexistente) não o deixa ligado.
+        Guid? empresaId;
         _tenant.DefinirBypass(true);
-        var empresaId = await _db.WebhookEntregas.AsNoTracking().Where(e => e.Id == entregaId).Select(e => (Guid?)e.EmpresaId).FirstOrDefaultAsync();
+        try { empresaId = await _db.WebhookEntregas.AsNoTracking().Where(e => e.Id == entregaId).Select(e => (Guid?)e.EmpresaId).FirstOrDefaultAsync(); }
+        finally { _tenant.DefinirBypass(false); }
         if (!empresaId.HasValue) return;
-        _tenant.DefinirBypass(false);
         _tenant.DefinirEmpresa(empresaId.Value, "", "", null);
         await _webhook.ExecutarEntregaAsync(entregaId);
     }

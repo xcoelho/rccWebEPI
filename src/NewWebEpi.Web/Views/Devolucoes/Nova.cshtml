@@ -13,7 +13,7 @@
                     <option value="">Selecione…</option>
                     @foreach (var f in Model.Funcionarios)
                     {
-                        <option value="@f.Id" selected="@(Model.FuncionarioId == f.Id ? "selected" : null)">@f.Nome (@f.Matricula)</option>
+                        <option value="@f.Id" selected="@(Model.FuncionarioId == f.Id ? "selected" : null)">@f.Nome (@f.Matricula)@(f.Situacao == SituacaoFuncionario.Desligado ? " [Desligado]" : "")</option>
                     }
                 </select>
             </label>

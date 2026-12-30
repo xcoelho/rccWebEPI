@@ -106,14 +106,14 @@ else if (Model.Funcionario != null)
                                             <input class="input" type="number" name="quantidade_@i" step="0.0001" min="0.0001" max="@Fmt.Num(item.Disponivel)" value="@Fmt.Num(item.Disponivel)" />
                                         </td>
                                         <td style="min-width:320px" data-produto-scope>
-                                            <select class="input" name="novoProduto_@i" data-produto-select required style="margin-bottom:6px">
+                                            <select class="input" name="novoProduto_@i" data-produto-select style="margin-bottom:6px">
                                                 <option value="">Selecione o produto…</option>
                                                 @foreach (var p in Model.Produtos)
                                                 {
                                                     <option value="@p.Id">@p.Nome</option>
                                                 }
                                             </select>
-                                            <select class="input" name="novoTamanho_@i" data-tamanho-select required style="margin-bottom:6px">
+                                            <select class="input" name="novoTamanho_@i" data-tamanho-select style="margin-bottom:6px">
                                                 <option value="">Selecione o tamanho…</option>
                                             </select>
                                             <select class="input" name="novoCertificado_@i" data-certificado-select>

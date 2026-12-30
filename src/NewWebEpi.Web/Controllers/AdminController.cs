@@ -82,6 +82,9 @@ public class AdminController : Controller
             model.Erro = "E-mail ou senha inválidos.";
             return View(model);
         }
+        // BUG-132: o AdminRC também cumpre troca de senha provisória e 2FA obrigatório.
+        if (user.DeveTrocarSenha) return Redirect("/conta/trocar-senha");
+        if (user.Requer2FA && !user.TwoFactorEnabled) return Redirect("/conta/ativar-2fa");
         await _audit.RegistrarAsync("Login", "AdminRC", user.Id.ToString(), "Login AdminRC realizado.", empresaId: Guid.Empty, origem: "AdminRC");
         return Redirect("/admin");
     }
@@ -99,27 +102,41 @@ public class AdminController : Controller
     public async Task<IActionResult> TwoFactor(LoginVm model)
     {
         var codigo = (model.Codigo ?? "").Replace(" ", "").Replace("-", "");
+        // BUG-131: no desafio 2FA o principal da sessão ainda não existe (o cookie é
+        // Identity.TwoFactorUserId); GetUserAsync(User) retornava null e o lockout/auditoria
+        // de falhas nunca executava. O usuário em verificação vem do novo helper do SignInManager.
+        var pendente = await _signIn.GetTwoFactorAuthenticationUserAsync();
+        if (pendente == null)
+        {
+            model.Erro = "Sessão de verificação expirada. Faça login novamente.";
+            return View(model);
+        }
+        var falhasAntes = await _users.GetAccessFailedCountAsync(pendente);
         var result = await _signIn.TwoFactorAuthenticatorSignInAsync(codigo, false, false);
         if (result.Succeeded)
         {
-            await _audit.RegistrarAsync("Login 2FA", "AdminRC", null, "Login AdminRC com 2FA.", empresaId: Guid.Empty, origem: "AdminRC");
+            await _users.ResetAccessFailedCountAsync(pendente);
+            await _audit.RegistrarAsync("Login 2FA", "AdminRC", pendente.Id.ToString(), "Login AdminRC com 2FA.", empresaId: Guid.Empty, origem: "AdminRC");
+            if (pendente.DeveTrocarSenha) return Redirect("/conta/trocar-senha");
             return Redirect("/admin");
         }
         // BUG-104: conta a falha no usuário em verificação 2FA (lockout Identity após o limiar)
         // e audita a tentativa — fecha força bruta mesmo trocando de IP.
-        var pendente = await _users.GetUserAsync(User);
-        if (pendente != null)
+        if (await _users.IsLockedOutAsync(pendente))
         {
-            if (await _users.IsLockedOutAsync(pendente))
-            {
-                await _audit.RegistrarAsync("Login 2FA bloqueado", "AdminRC", pendente.Id.ToString(), "Conta temporariamente bloqueada por falhas de 2FA.", empresaId: Guid.Empty, origem: "AdminRC");
-                model.Erro = "Conta temporariamente bloqueada por tentativas inválidas. Tente novamente em 15 minutos.";
-                return View(model);
-            }
-            await _users.AccessFailedAsync(pendente);
-            await _audit.RegistrarAsync("Login 2FA falhou", "AdminRC", pendente.Id.ToString(), "Código TOTP inválido na segunda etapa do AdminRC.", empresaId: Guid.Empty, origem: "AdminRC");
+            await _audit.RegistrarAsync("Login 2FA bloqueado", "AdminRC", pendente.Id.ToString(), "Conta temporariamente bloqueada por falhas de 2FA.", empresaId: Guid.Empty, origem: "AdminRC");
+            model.Erro = "Conta temporariamente bloqueada por tentativas inválidas. Tente novamente em 15 minutos.";
+            return View(model);
         }
-        model.Erro = "Código inválido ou expirado.";
+        // O SignInManager já incrementa a falha em algumas versões do Identity; só conta aqui se não contou.
+        if (await _users.GetAccessFailedCountAsync(pendente) == falhasAntes)
+            await _users.AccessFailedAsync(pendente);
+        var bloqueadoAgora = await _users.IsLockedOutAsync(pendente);
+        await _audit.RegistrarAsync(bloqueadoAgora ? "Login 2FA bloqueado" : "Login 2FA falhou", "AdminRC", pendente.Id.ToString(),
+            bloqueadoAgora ? "Conta temporariamente bloqueada por falhas de 2FA." : "Código TOTP inválido na segunda etapa do AdminRC.", empresaId: Guid.Empty, origem: "AdminRC");
+        model.Erro = bloqueadoAgora
+            ? "Conta temporariamente bloqueada por tentativas inválidas. Tente novamente em 15 minutos."
+            : "Código inválido ou expirado.";
         return View(model);
     }
 

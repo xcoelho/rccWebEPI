@@ -526,7 +526,9 @@ public sealed class AnaliseWebSonnetTests
         }
         var saldos = await db.SaldosEstoque.AsNoTracking().Where(s => s.EmpresaId == empresaId && s.ArmazemId == armazem.Id && s.ProdutoId == produto.Id && s.TamanhoId == tB.Id && s.CertificadoId == null).ToListAsync();
         Assert.Single(saldos);
-        Assert.Equal(15m, saldos[0].Quantidade); // 10 inicial −1 retirada +5 entradas
+        // 10 inicial −1 retirada +5 entradas = 14 (o valor antigo 15 dependia de um saldo obsoleto
+        // ainda rastreado no DbContext; com o ChangeTracker.Clear() no rollback da validação — BUG-126 — o saldo é lido do banco).
+        Assert.Equal(14m, saldos[0].Quantidade);
     }
 
     [Fact]

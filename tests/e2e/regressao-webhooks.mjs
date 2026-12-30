@@ -67,11 +67,17 @@ class Sessao {
   ]);
   const pgSsrf = await a.req('/integracao-api');
   ok('BUG-058 URL loopback rejeitada no cadastro', chSsrf.status === 302 && !pgSsrf.text.includes(nomeSsrf));
-  // URL pública fictícia: cadastro aceito (DNS só é validado na entrega); entrega será
-  // rejeitada na resolução/validação sem rede externa — assinatura/retry validados por unidade.
+  // BUG-133: host que não resolve no DNS é rejeitado já no cadastro (antes só o literal era checado).
+  const nomeDns = 'E2E Webhook DNS ' + Date.now();
+  const chDns = await a.postForm('/integracao-api/criarwebhook', integ.text, [
+    ['nome', nomeDns], ['url', 'https://host-inexistente-auditoria.invalid/hook'], ['eventos', 'retirada.criada'], ['segredo', 'segredo-e2e-123']
+  ]);
+  const pgDns = await a.req('/integracao-api');
+  ok('BUG-133 host sem DNS é rejeitado no cadastro', chDns.status === 302 && !pgDns.text.includes(nomeDns));
+  // URL pública real (example.com resolve para IP público): cadastro aceito; entrega é validada de novo no connect.
   const nome1 = 'E2E Webhook Pub ' + Date.now();
   const ch1 = await a.postForm('/integracao-api/criarwebhook', integ.text, [
-    ['nome', nome1], ['url', 'https://hooks.example.com/hook'], ['eventos', 'retirada.criada'], ['segredo', 'segredo-e2e-123']
+    ['nome', nome1], ['url', 'https://example.com/hook'], ['eventos', 'retirada.criada'], ['segredo', 'segredo-e2e-123']
   ]);
   const pg1 = await a.req('/integracao-api');
   ok('webhook público criado e segredo exibido uma vez', ch1.status === 302 && pg1.text.includes('segredo-e2e-123'));

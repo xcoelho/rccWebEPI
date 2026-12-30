@@ -63,6 +63,7 @@ public sealed class ExportacaoDadosService
         if (f.FuncionarioId.HasValue) q = q.Where(x => x.Id == f.FuncionarioId.Value);
         if (f.FuncionarioIds is { Count: > 0 }) q = q.Where(x => f.FuncionarioIds.Contains(x.Id));
         if (f.SetorId.HasValue) q = q.Where(x => x.SetorId == f.SetorId.Value);
+        if (f.FuncaoId.HasValue) q = q.Where(x => x.FuncaoId == f.FuncaoId.Value);
         if (f.SetoresPermitidos is not null) { var ids = f.SetoresPermitidos; q = q.Where(x => x.SetorId != null && ids.Contains(x.SetorId.Value)); }
         if (f.GrupoId.HasValue) q = q.Where(x => x.GrupoId == f.GrupoId.Value);
         if (!string.IsNullOrWhiteSpace(f.Texto))
@@ -365,8 +366,9 @@ public sealed class ExportacaoDadosService
         var linhas = new List<object?[]>();
         foreach (var t in dados)
             foreach (var i in t.Itens)
-                linhas.Add(new object?[] { t.Funcionario?.Nome, t.Funcionario?.Matricula, i.ProdutoDevolvido?.Nome, tamanhos.GetValueOrDefault(i.TamanhoDevolvidoId), i.ProdutoNovo?.Nome, tamanhos.GetValueOrDefault(i.TamanhoNovoId), i.Quantidade, i.TotalUnidades, t.Armazem?.Nome, t.Status.ToString(), DataLocal(t.DataHora), t.Observacao });
-        return new ExportTable(new[] { "Funcionário", "Matrícula", "Produto Devolvido", "Tamanho Devolvido", "Novo Produto", "Tamanho Novo", "Qtd", "Total de Unidades", "Ponto de Troca", "Status", "Data/Hora", "Observação" }, linhas) { Truncado = Truncou(totalTro, TetoExportacao) };
+                // BUG-148: inclui a autorização R03 da troca (mesma informação da retirada).
+                linhas.Add(new object?[] { t.Funcionario?.Nome, t.Funcionario?.Matricula, i.ProdutoDevolvido?.Nome, tamanhos.GetValueOrDefault(i.TamanhoDevolvidoId), i.ProdutoNovo?.Nome, tamanhos.GetValueOrDefault(i.TamanhoNovoId), i.Quantidade, i.TotalUnidades, t.Armazem?.Nome, t.Status.ToString(), DataLocal(t.DataHora), i.TamanhoAutorizado ? "Sim" : "Não", i.AutorizadoPor, i.MotivoAutorizacao, t.Observacao });
+        return new ExportTable(new[] { "Funcionário", "Matrícula", "Produto Devolvido", "Tamanho Devolvido", "Novo Produto", "Tamanho Novo", "Qtd", "Total de Unidades", "Ponto de Troca", "Status", "Data/Hora", "Tamanho Autorizado", "Autorizado Por", "Motivo Autorização", "Observação" }, linhas) { Truncado = Truncou(totalTro, TetoExportacao) };
     }
 
     private async Task<ExportTable> TabelaTreinamentos(Guid empresaId, RelatorioFiltro f, CancellationToken ct)
@@ -520,56 +522,64 @@ public sealed class ExportacaoDadosService
         var processados = 0;
         // BUG-072: ZIP em arquivo temporário em disco (streaming), sem ToArray()/MemoryStream integral.
         var caminhoTemp = Path.Combine(Path.GetTempPath(), $"fichas-{exp.Id:N}.zip");
-        using var ms = new FileStream(caminhoTemp, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.SequentialScan);
-        using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+        try
         {
-            foreach (var fn in funcs)
+            using var ms = new FileStream(caminhoTemp, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.SequentialScan);
+            using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
             {
-                try
+                foreach (var fn in funcs)
                 {
-                    var temMov = await _db.Retiradas.AnyAsync(r => r.EmpresaId == exp.EmpresaId && r.FuncionarioId == fn.Id, ct)
-                        || await _db.Devolucoes.AnyAsync(r => r.EmpresaId == exp.EmpresaId && r.FuncionarioId == fn.Id, ct)
-                        || await _db.Trocas.AnyAsync(r => r.EmpresaId == exp.EmpresaId && r.FuncionarioId == fn.Id, ct);
-                    if (!temMov && !f.GerarSemMovimentacoes)
+                    try
                     {
-                        motivos.Add($"{fn.Matricula} - {fn.Nome}: sem movimentações registradas.");
-                    }
-                    else
-                    {
-                        var gerada = await _fichas.GerarAsync(exp.EmpresaId, fn.Id, f.ModeloId, f.Inicio, f.Fim, exp.UsuarioId, await UrlBaseFichasAsync(exp.EmpresaId, ct), true, ct);
-                        try
+                        var temMov = await _db.Retiradas.AnyAsync(r => r.EmpresaId == exp.EmpresaId && r.FuncionarioId == fn.Id, ct)
+                            || await _db.Devolucoes.AnyAsync(r => r.EmpresaId == exp.EmpresaId && r.FuncionarioId == fn.Id, ct)
+                            || await _db.Trocas.AnyAsync(r => r.EmpresaId == exp.EmpresaId && r.FuncionarioId == fn.Id, ct);
+                        if (!temMov && !f.GerarSemMovimentacoes)
                         {
-                            await _webhooks.EnviarAsync(exp.EmpresaId, "ficha.emitida", new { fichaId = gerada.Id, codigo = gerada.CodigoVerificacao, funcionarioId = fn.Id, matricula = fn.Matricula }, ct);
+                            motivos.Add($"{fn.Matricula} - {fn.Nome}: sem movimentações registradas.");
                         }
-                        catch { }
-                        var entry = zip.CreateEntry($"{FichaService.Sanitizar(fn.Matricula)}-{FichaService.Sanitizar(fn.Nome)}.pdf");
-                        using var es = entry.Open();
-                        await es.WriteAsync(gerada.Pdf, ct);
-                        pdfs++;
+                        else
+                        {
+                            var gerada = await _fichas.GerarAsync(exp.EmpresaId, fn.Id, f.ModeloId, f.Inicio, f.Fim, exp.UsuarioId, await UrlBaseFichasAsync(exp.EmpresaId, ct), true, ct);
+                            try
+                            {
+                                await _webhooks.EnviarAsync(exp.EmpresaId, "ficha.emitida", new { fichaId = gerada.Id, codigo = gerada.CodigoVerificacao, funcionarioId = fn.Id, matricula = fn.Matricula }, ct);
+                            }
+                            catch { }
+                            var entry = zip.CreateEntry($"{FichaService.Sanitizar(fn.Matricula)}-{FichaService.Sanitizar(fn.Nome)}.pdf");
+                            using var es = entry.Open();
+                            await es.WriteAsync(gerada.Pdf, ct);
+                            pdfs++;
+                        }
                     }
+                    catch (Exception ex)
+                    {
+                        _log.LogError(ex, "Falha ao gerar ficha do funcionário {Matricula} na exportação {ExportacaoId}.", fn.Matricula, exp.Id);
+                        motivos.Add($"{fn.Matricula} - {fn.Nome}: falha ao gerar ficha (consulte os logs).");
+                    }
+                    processados++;
+                    exp.Progresso = (int)(processados * 100.0 / Math.Max(1, funcs.Count));
+                    if (processados % 5 == 0 || processados == funcs.Count) await _db.SaveChangesAsync(ct);
                 }
-                catch (Exception ex)
+                if (motivos.Count > 0)
                 {
-                    _log.LogError(ex, "Falha ao gerar ficha do funcionário {Matricula} na exportação {ExportacaoId}.", fn.Matricula, exp.Id);
-                    motivos.Add($"{fn.Matricula} - {fn.Nome}: falha ao gerar ficha (consulte os logs).");
+                    var entry = zip.CreateEntry("relatorio-motivos.txt");
+                    await using var sw = new StreamWriter(entry.Open(), new UTF8Encoding(true));
+                    await sw.WriteLineAsync("Relatório de motivos — Fichas de EPI em lote");
+                    await sw.WriteLineAsync($"Gerado em {_dt.ParaLocal(_dt.UtcNow):dd/MM/yyyy HH:mm} · PDFs gerados: {pdfs} · Sem ficha: {motivos.Count}");
+                    await sw.WriteLineAsync(new string('-', 60));
+                    foreach (var m in motivos) await sw.WriteLineAsync(m);
                 }
-                processados++;
-                exp.Progresso = (int)(processados * 100.0 / Math.Max(1, funcs.Count));
-                if (processados % 5 == 0 || processados == funcs.Count) await _db.SaveChangesAsync(ct);
             }
-            if (motivos.Count > 0)
-            {
-                var entry = zip.CreateEntry("relatorio-motivos.txt");
-                await using var sw = new StreamWriter(entry.Open(), new UTF8Encoding(true));
-                await sw.WriteLineAsync("Relatório de motivos — Fichas de EPI em lote");
-                await sw.WriteLineAsync($"Gerado em {_dt.ParaLocal(_dt.UtcNow):dd/MM/yyyy HH:mm} · PDFs gerados: {pdfs} · Sem ficha: {motivos.Count}");
-                await sw.WriteLineAsync(new string('-', 60));
-                foreach (var m in motivos) await sw.WriteLineAsync(m);
-            }
+            ms.Position = 0;
+            exp.StorageKey = await _storage.SalvarAsync(exp.EmpresaId, "exportacoes", ms, ".zip", ct);
         }
-        ms.Position = 0;
-        exp.StorageKey = await _storage.SalvarAsync(exp.EmpresaId, "exportacoes", ms, ".zip", ct);
-        try { File.Delete(caminhoTemp); } catch { }
+        finally
+        {
+            // BUG-147: remove o temporário sempre (inclusive em exceção); o `using var ms` acima já
+            // foi descartado ao fim do bloco try, então o delete funciona também no Windows.
+            try { if (File.Exists(caminhoTemp)) File.Delete(caminhoTemp); } catch { }
+        }
         exp.NomeArquivo = $"fichas-epi-{_dt.ParaLocal(_dt.UtcNow):yyyyMMdd-HHmm}.zip";
         exp.Status = StatusExportacao.Concluida;
         exp.Progresso = 100;

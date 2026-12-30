@@ -40,13 +40,22 @@ public static class WebhookSeguranca
         return (true, "");
     }
 
-    private static bool EhPrivadoOuProibido(IPAddress ip)
+    /// <summary>
+    /// BUG-133: bloqueia loopback/privados/reservados nas duas famílias. IPv4 mapeado em IPv6
+    /// (ex.: ::ffff:169.254.169.254) é normalizado para IPv4 antes da checagem; ULA (fc00::/7)
+    /// e :: também são proibidos. Público para reutilização no ConnectCallback (anti DNS rebinding).
+    /// </summary>
+    public static bool IpProibido(IPAddress ip)
     {
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
         if (IPAddress.IsLoopback(ip)) return true;
         var b = ip.GetAddressBytes();
         if (ip.AddressFamily == AddressFamily.InterNetworkV6)
         {
-            return ip.IsIPv6LinkLocal || ip.IsIPv6Multicast || ip.IsIPv6SiteLocal;
+            if (ip.Equals(IPAddress.IPv6Any)) return true;             // ::
+            if (ip.IsIPv6LinkLocal || ip.IsIPv6Multicast || ip.IsIPv6SiteLocal) return true;
+            if ((b[0] & 0xFE) == 0xFC) return true;                    // ULA fc00::/7
+            return false;
         }
         if (b.Length != 4) return true;
         if (b[0] == 10) return true;                                   // 10/8
@@ -57,4 +66,6 @@ public static class WebhookSeguranca
         if (b[0] == 0 || b[0] >= 224) return true;                    // 0/8, multicast/reservado
         return false;
     }
+
+    private static bool EhPrivadoOuProibido(IPAddress ip) => IpProibido(ip);
 }

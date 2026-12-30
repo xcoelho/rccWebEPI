@@ -174,9 +174,14 @@ public class ProdutosController : BaseController
         if (!await PodeEditar("produtos")) return Negar();
         var tam = await Db.ProdutoTamanhos.FirstOrDefaultAsync(t => t.Id == tamanhoId && t.ProdutoId == id && t.EmpresaId == EmpresaId, ct);
         if (tam == null) return NotFound();
+        // BUG-146: checa todos os vínculos (histórico de devolução/troca, canais de máquina e tamanhos fixados).
         var temUso = await Db.SaldosEstoque.AnyAsync(s => s.TamanhoId == tamanhoId && s.Quantidade > 0, ct)
             || await Db.RetiradaItens.AnyAsync(i => i.TamanhoId == tamanhoId, ct)
-            || await Db.MovimentacoesEstoque.AnyAsync(m => m.TamanhoId == tamanhoId, ct);
+            || await Db.MovimentacoesEstoque.AnyAsync(m => m.TamanhoId == tamanhoId, ct)
+            || await Db.DevolucaoItens.AnyAsync(i => i.TamanhoId == tamanhoId, ct)
+            || await Db.TrocaItens.AnyAsync(i => i.TamanhoNovoId == tamanhoId || i.TamanhoDevolvidoId == tamanhoId, ct)
+            || await Db.MaquinaCanais.AnyAsync(c => c.TamanhoId == tamanhoId, ct)
+            || await Db.FuncionarioTamanhosFixados.AnyAsync(f => f.TamanhoId == tamanhoId || f.TamanhoSugeridoId == tamanhoId, ct);
         if (temUso) { Erro("Tamanho com estoque ou histórico não pode ser excluído."); return Redirect($"/produtos/detalhe/{id}?tab=tamanhos"); }
         Db.ProdutoTamanhos.Remove(tam);
         await Db.SaveChangesAsync(ct);
@@ -216,7 +221,13 @@ public class ProdutosController : BaseController
         if (!await PodeEditar("produtos")) return Negar();
         var cert = await Db.ProdutoCertificados.FirstOrDefaultAsync(c => c.Id == certificadoId && c.ProdutoId == id && c.EmpresaId == EmpresaId, ct);
         if (cert == null) return NotFound();
-        var temUso = await Db.SaldosEstoque.AnyAsync(s => s.CertificadoId == certificadoId && s.Quantidade > 0, ct) || await Db.RetiradaItens.AnyAsync(i => i.CertificadoId == certificadoId, ct);
+        // BUG-146: checa também movimentações, devoluções, trocas e canais de máquina.
+        var temUso = await Db.SaldosEstoque.AnyAsync(s => s.CertificadoId == certificadoId && s.Quantidade > 0, ct)
+            || await Db.RetiradaItens.AnyAsync(i => i.CertificadoId == certificadoId, ct)
+            || await Db.MovimentacoesEstoque.AnyAsync(m => m.CertificadoId == certificadoId, ct)
+            || await Db.DevolucaoItens.AnyAsync(i => i.CertificadoId == certificadoId, ct)
+            || await Db.TrocaItens.AnyAsync(i => i.CertificadoNovoId == certificadoId || i.CertificadoDevolvidoId == certificadoId, ct)
+            || await Db.MaquinaCanais.AnyAsync(c => c.CertificadoId == certificadoId, ct);
         if (temUso) { Erro("Certificado com estoque ou histórico não pode ser excluído."); return Redirect($"/produtos/detalhe/{id}?tab=certificados"); }
         Db.ProdutoCertificados.Remove(cert);
         await Db.SaveChangesAsync(ct);
@@ -287,30 +298,68 @@ public class ProdutosController : BaseController
         {
             num++; resultado.TotalLinhas++;
             string Val(string k) => linha.TryGetValue(k, out var v) ? (v ?? "").Trim() : "";
+            // BUG-146: no modo atualizar só altera as colunas presentes no arquivo (mesma regra do BUG-121).
+            bool TemColuna(string k) => linha.ContainsKey(k);
             var nome = Val("Nome");
             if (nome.Length == 0) { resultado.Erros.Add(new ImportErro(num, "Nome é obrigatório.")); continue; }
-            if (!int.TryParse(Val("TempoMaximoUsoDias"), out var tempo) || tempo <= 0) { resultado.Erros.Add(new ImportErro(num, "TempoMaximoUsoDias inválido.")); continue; }
-            var ret = Val("RetiradaObrigatoria").ToLowerInvariant() switch { "1" or "habilitada" or "sim" => 1, "2" or "desabilitada" or "não" or "nao" => 2, _ => 0 };
-            decimal? embalagem = null;
-            var emb = Val("UnidadesPorEmbalagem");
-            if (emb.Length > 0) { if (!decimal.TryParse(emb.Replace(',', '.'), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var e) || e <= 0) { resultado.Erros.Add(new ImportErro(num, "UnidadesPorEmbalagem inválida.")); continue; } embalagem = e; }
-            var permite = Val("PermiteDevolucao").ToLowerInvariant() is "" or "sim" or "1" or "true" or "s";
-            decimal? minimo = null;
-            var min = Val("EstoqueMinimo");
-            if (min.Length > 0) { if (!decimal.TryParse(min.Replace(',', '.'), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var m) || m < 0) { resultado.Erros.Add(new ImportErro(num, "EstoqueMinimo inválido.")); continue; } minimo = m; }
-            var unidade = Val("UnidadeMedida"); if (unidade.Length == 0) unidade = "UN";
             var existente = await Db.Produtos.FirstOrDefaultAsync(p => p.EmpresaId == EmpresaId && p.Nome.ToLower() == nome.ToLower(), ct);
+            int? tempo = null;
+            if (TemColuna("TempoMaximoUsoDias"))
+            {
+                if (!int.TryParse(Val("TempoMaximoUsoDias"), out var t) || t <= 0) { resultado.Erros.Add(new ImportErro(num, "TempoMaximoUsoDias inválido.")); continue; }
+                tempo = t;
+            }
+            else if (existente == null) { resultado.Erros.Add(new ImportErro(num, "TempoMaximoUsoDias é obrigatório.")); continue; }
+            int? ret = null;
+            if (TemColuna("RetiradaObrigatoria"))
+                ret = Val("RetiradaObrigatoria").ToLowerInvariant() switch { "1" or "habilitada" or "sim" => 1, "2" or "desabilitada" or "não" or "nao" => 2, _ => 0 };
+            decimal? embalagem = null; var temEmbalagem = TemColuna("UnidadesPorEmbalagem");
+            if (temEmbalagem)
+            {
+                var emb = Val("UnidadesPorEmbalagem");
+                if (emb.Length > 0) { if (!decimal.TryParse(emb.Replace(',', '.'), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var e) || e <= 0) { resultado.Erros.Add(new ImportErro(num, "UnidadesPorEmbalagem inválida.")); continue; } embalagem = e; }
+            }
+            bool? permite = null;
+            if (TemColuna("PermiteDevolucao"))
+            {
+                var pv = Val("PermiteDevolucao").ToLowerInvariant();
+                if (pv.Length > 0 && pv is not ("sim" or "1" or "true" or "s" or "nao" or "não" or "0" or "false" or "n"))
+                { resultado.Erros.Add(new ImportErro(num, "PermiteDevolucao inválido (use Sim/Não).")); continue; }
+                permite = pv is "" or "sim" or "1" or "true" or "s";
+            }
+            decimal? minimo = null; var temMinimo = TemColuna("EstoqueMinimo");
+            if (temMinimo)
+            {
+                var min = Val("EstoqueMinimo");
+                if (min.Length > 0) { if (!decimal.TryParse(min.Replace(',', '.'), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var m) || m < 0) { resultado.Erros.Add(new ImportErro(num, "EstoqueMinimo inválido.")); continue; } minimo = m; }
+            }
+            string? unidade = null;
+            if (TemColuna("UnidadeMedida")) { var un = Val("UnidadeMedida"); unidade = un.Length == 0 ? "UN" : un; }
             if (existente != null)
             {
                 if (modo == "criar") { resultado.Erros.Add(new ImportErro(num, "Produto já existe.")); continue; }
-                existente.TempoMaximoUsoDias = tempo; existente.RetiradaObrigatoria = ret; existente.UnidadesPorEmbalagem = embalagem;
-                existente.UnidadeMedida = unidade; existente.PermiteDevolucao = permite; existente.EstoqueMinimo = minimo; existente.AtualizadoEmUtc = Dt.UtcNow;
+                if (tempo.HasValue) existente.TempoMaximoUsoDias = tempo.Value;
+                if (ret.HasValue) existente.RetiradaObrigatoria = ret.Value;
+                if (temEmbalagem) existente.UnidadesPorEmbalagem = embalagem;
+                if (unidade != null) existente.UnidadeMedida = unidade;
+                if (permite.HasValue) existente.PermiteDevolucao = permite.Value;
+                if (temMinimo) existente.EstoqueMinimo = minimo;
+                existente.AtualizadoEmUtc = Dt.UtcNow;
+                var valExistente = new ProdutoValidator().Validate(existente);
+                if (!valExistente.IsValid) { resultado.Erros.Add(new ImportErro(num, string.Join(" ", valExistente.Errors.Select(x => x.ErrorMessage)))); continue; }
                 resultado.Atualizados++;
             }
             else
             {
                 if (modo == "atualizar") { resultado.Erros.Add(new ImportErro(num, "Produto não encontrado para atualizar.")); continue; }
-                Db.Produtos.Add(new Produto { EmpresaId = EmpresaId, Nome = nome, TempoMaximoUsoDias = tempo, RetiradaObrigatoria = ret, UnidadesPorEmbalagem = embalagem, UnidadeMedida = unidade, PermiteDevolucao = permite, EstoqueMinimo = minimo });
+                var novo = new Produto
+                {
+                    EmpresaId = EmpresaId, Nome = nome, TempoMaximoUsoDias = tempo ?? 30, RetiradaObrigatoria = ret ?? 0,
+                    UnidadesPorEmbalagem = embalagem, UnidadeMedida = unidade ?? "UN", PermiteDevolucao = permite ?? true, EstoqueMinimo = minimo
+                };
+                var valNovo = new ProdutoValidator().Validate(novo);
+                if (!valNovo.IsValid) { resultado.Erros.Add(new ImportErro(num, string.Join(" ", valNovo.Errors.Select(x => x.ErrorMessage)))); continue; }
+                Db.Produtos.Add(novo);
                 resultado.Criados++;
             }
             await Db.SaveChangesAsync(ct);
@@ -321,6 +370,8 @@ public class ProdutosController : BaseController
             return View("~/Views/Shared/Importar.cshtml", vm);
         }
         await tx.CommitAsync(ct);
+        // BUG-146: importação agora entra na trilha de auditoria (como a de funcionários).
+        await Audit.RegistrarAsync("Importar", "Produtos", null, $"Importação: {resultado.Criados} criado(s), {resultado.Atualizados} atualizado(s).");
         Ok($"Importação concluída: {resultado.Criados} criado(s), {resultado.Atualizados} atualizado(s).");
         return Redirect("/produtos");
     }
@@ -413,9 +464,11 @@ public class ArmazensController : BaseController
         if (!await PodeEditar("armazens")) return Negar();
         var armazem = await Db.Armazens.FirstOrDefaultAsync(a => a.Id == id && a.EmpresaId == EmpresaId, ct);
         if (armazem == null) return NotFound();
+        // BUG-146: inclui pontos de entrega e sessões de entrega (pendentes/confirmadas) vinculados ao armazém.
         var temVinculos = await Db.SaldosEstoque.AnyAsync(s => s.ArmazemId == id, ct) || await Db.MovimentacoesEstoque.AnyAsync(m => m.ArmazemId == id, ct)
-            || await Db.Retiradas.AnyAsync(r => r.ArmazemId == id, ct) || await Db.Devolucoes.AnyAsync(d => d.ArmazemId == id, ct) || await Db.Trocas.AnyAsync(t => t.ArmazemId == id, ct);
-        if (temVinculos) { Erro("Armazém com saldos ou movimentações não pode ser excluído."); return Redirect("/armazens"); }
+            || await Db.Retiradas.AnyAsync(r => r.ArmazemId == id, ct) || await Db.Devolucoes.AnyAsync(d => d.ArmazemId == id, ct) || await Db.Trocas.AnyAsync(t => t.ArmazemId == id, ct)
+            || await Db.PontosEntrega.AnyAsync(p => p.ArmazemId == id, ct) || await Db.EntregasPendentes.AnyAsync(e => e.ArmazemId == id, ct);
+        if (temVinculos) { Erro("Armazém com saldos, movimentações ou pontos de entrega não pode ser excluído."); return Redirect("/armazens"); }
         Db.Armazens.Remove(armazem);
         await Db.SaveChangesAsync(ct);
         Ok("Armazém excluído.");

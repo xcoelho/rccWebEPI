@@ -22,14 +22,16 @@ Nenhum frame é persistido; os bytes ficam apenas em memória durante a requisi�
 """
 import base64
 import hashlib
+import hmac
 import json
 import logging
 import os
 import statistics
+import threading
 from typing import Any, Dict, List, Tuple
 
 from fastapi import FastAPI, Header, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 
 log = logging.getLogger("face-engine")
 logging.basicConfig(level=logging.INFO)
@@ -49,21 +51,46 @@ STUB_MODEL_VERSION = "placeholder-1.0"
 app = FastAPI(title="NewWebEpi face-engine", docs_url=None, redoc_url=None)
 
 _state: Dict[str, Any] = {"mode": "uninitialized", "error": None, "deepface": None}
+_init_lock = threading.Lock()
+
+# BUG-141: teto de frames e de tamanho por frame (o cliente envia 3; o contrato interno é fechado).
+MAX_FRAMES = 10
+MAX_FRAME_CHARS = 8_000_000
 
 
 class EnrollRequest(BaseModel):
-    frames: List[str] = []
+    frames: List[str] = Field(default_factory=list, max_length=MAX_FRAMES)
+
+    @field_validator("frames")
+    @classmethod
+    def _limitar_frames(cls, v: List[str]) -> List[str]:
+        if any(len(f) > MAX_FRAME_CHARS for f in v):
+            raise ValueError("frame excede o tamanho máximo permitido")
+        return v
 
 
 class VerifyRequest(BaseModel):
     template: str = ""
-    frames: List[str] = []
+    frames: List[str] = Field(default_factory=list, max_length=MAX_FRAMES)
     threshold: int = 85
     requireLiveness: bool = True
 
+    @field_validator("frames")
+    @classmethod
+    def _limitar_frames(cls, v: List[str]) -> List[str]:
+        if any(len(f) > MAX_FRAME_CHARS for f in v):
+            raise ValueError("frame excede o tamanho máximo permitido")
+        return v
+
 
 def verificar_chave(x_api_key: str | None) -> None:
-    if API_KEY and x_api_key != API_KEY:
+    # BUG-141: comparação em tempo constante e falha fechada quando a chave não está configurada
+    # (exceto em modo stub explícito de dev/CI, onde a rede não é pública).
+    if not API_KEY:
+        if ALLOW_STUB:
+            return
+        raise HTTPException(status_code=503, detail="FACE_ENGINE_API_KEY não configurada.")
+    if not x_api_key or not hmac.compare_digest(x_api_key, API_KEY):
         raise HTTPException(status_code=401, detail="API key inválida.")
 
 
@@ -166,9 +193,12 @@ def _try_init_deepface() -> None:
         os.environ.setdefault("DEEPFACE_BACKEND_ENGINE", "onnx")
         from deepface import DeepFace  # noqa: WPS433 (import tardio: só quando há pesos)
 
-        # Aquecimento: carrega detector + modelo na subida (falha rápido no boot).
+        # BUG-141: aquecimento com imagem ndarray válida (o placeholder antigo era uma lista inválida
+        # que sempre lançava exceção e nunca carregava detector+modelo no boot).
+        import numpy as np
+        _cinza = np.full((160, 160, 3), 255, dtype=np.uint8)
         DeepFace.represent(
-            img_path=[[255, 255, 255]] * 1,  # placeholder substituído abaixo
+            img_path=_cinza,
             model_name=MODEL_NAME,
             detector_backend=DETECTOR_BACKEND,
             enforce_detection=False,
@@ -191,8 +221,13 @@ def _try_init_deepface() -> None:
 
 
 def _ensure_initialized() -> None:
-    if _state["mode"] == "uninitialized":
-        _try_init_deepface()
+    if _state["mode"] != "uninitialized":
+        return
+    # BUG-141: lock — endpoints síncronos do FastAPI rodam concorrentes no threadpool; sem lock
+    # duas chamadas simultâneas inicializavam o DeepFace em paralelo.
+    with _init_lock:
+        if _state["mode"] == "uninitialized":
+            _try_init_deepface()
 
 
 def _identity() -> Tuple[str, str]:
@@ -299,21 +334,39 @@ def _quality_from_confidences(confidences: List[float]) -> int:
 
 
 def _check_liveness(images: List[bytes]) -> bool:
-    """MiniFASNet: todos os frames precisam parecer reais (is_real)."""
+    """MiniFASNet: todos os frames precisam parecer reais (is_real == True; falha fechada)."""
     import numpy as np
 
     DeepFace = _state["deepface"]
+    detector = DETECTOR_BACKEND
     for dados in images:
         arr = np.frombuffer(dados, dtype=np.uint8)
         img_bgr = _cv2_imdecode(arr)
-        faces = DeepFace.extract_faces(
-            img_path=img_bgr,
-            detector_backend=DETECTOR_BACKEND,
-            enforce_detection=True,
-            align=False,
-            anti_spoofing=True,
-        )
-        if not faces or not all(f.get("is_real", True) for f in faces):
+        faces: List[Dict[str, Any]] = []
+        try:
+            faces = DeepFace.extract_faces(
+                img_path=img_bgr,
+                detector_backend=detector,
+                enforce_detection=True,
+                align=False,
+                anti_spoofing=True,
+            )
+        except Exception:
+            faces = []
+        if not faces and detector != "opencv":
+            # BUG-141: mesmo fallback de detector usado nos embeddings (YuNet pode não achar rosto pequeno/escuro).
+            try:
+                faces = DeepFace.extract_faces(
+                    img_path=img_bgr,
+                    detector_backend="opencv",
+                    enforce_detection=True,
+                    align=False,
+                    anti_spoofing=True,
+                )
+            except Exception:
+                faces = []
+        # BUG-141: fail-closed — se is_real não vier explicitamente como True, o frame não é aceito.
+        if not faces or not all(f.get("is_real") is True for f in faces):
             return False
     return True
 
@@ -355,8 +408,9 @@ def verificar_real(template: str, frames: List[str], threshold: int, require_liv
         log.exception("falha no verify real")
         return None, "Falha ao processar a verificação facial."
     sims = [_cosine_similarity(stored, e) for e, _ in reps]
-    best = max(sims) if sims else -1.0
-    # Converte cosine [-1,1] para a escala 0..100 usada pelo limiar da empresa (70..95).
+    # BUG-141: mediana das capturas — um único frame parecido entre os 3 não aprova a verificação.
+    best = statistics.median(sims) if sims else -1.0
+    # Converte cosine [-1,1] para a escala 0..100 usada pelo limiar da empresa (83..95).
     score = int(round(max(0.0, min(1.0, (best + 1.0) / 2.0)) * 100))
     # Qualidade da melhor captura (confiança do detector).
     quality = _quality_from_confidences([c for _, c in reps])

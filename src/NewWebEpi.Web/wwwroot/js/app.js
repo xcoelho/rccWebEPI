@@ -155,14 +155,20 @@
     }
   }, true);
 
-  /* ---------- Validação de devolução (R07): feedback claro antes do servidor ---------- */
+  /* ---------- Validação de devolução (R07): só linhas marcadas; feedback claro antes do servidor ---------- */
   document.addEventListener('submit', e => {
     const form = e.target.closest('form[data-validar-devolucao]');
     if (!form) return;
     const qtys = $$('input[type=number][name^=quantidade_]', form);
     for (const inp of qtys) {
-      const max = Number(inp.max); const val = Number(inp.value);
-      if (Number.isFinite(max) && Number.isFinite(val) && val > max) {
+      const idx = inp.name.slice('quantidade_'.length);
+      const chk = form.querySelector(`input[name="sel"][value="${idx}"]`);
+      // BUG-135: linha desmarcada não participa da devolução e não bloqueia o envio.
+      if (chk && !chk.checked) continue;
+      const temMax = inp.max !== '' && inp.max != null;
+      const max = temMax ? Number(inp.max) : NaN;
+      const val = Number(inp.value);
+      if (temMax && Number.isFinite(max) && Number.isFinite(val) && val > max) {
         e.preventDefault();
         mostrarToast('error', 'A quantidade a devolver não pode exceder o disponível (' + max + ') (R07).');
         inp.focus(); inp.select();
@@ -176,6 +182,37 @@
       }
     }
   }, true);
+
+  /* ---------- BUG-135: required só nas linhas marcadas (troca/retirada parciais) ---------- */
+  function aplicarRequiredLinhas(form) {
+    if (!form) return;
+    // Troca: checkbox name="sel" value=i controla novoProduto_i / novoTamanho_i.
+    $$('input[type=checkbox][name="sel"]', form).forEach(chk => {
+      const i = chk.value;
+      const prod = form.querySelector(`[name="novoProduto_${i}"]`);
+      if (!prod) return;
+      const tam = form.querySelector(`[name="novoTamanho_${i}"]`);
+      if (chk.checked) { prod.setAttribute('required', 'required'); if (tam) tam.setAttribute('required', 'required'); }
+      else { prod.removeAttribute('required'); if (tam) tam.removeAttribute('required'); }
+    });
+    // Retirada: checkbox name="item" value=produtoId controla tamanho_<pid>.
+    $$('input[type=checkbox][name="item"]', form).forEach(chk => {
+      const tam = form.querySelector(`[name="tamanho_${chk.value}"]`);
+      if (!tam) return;
+      if (chk.checked) tam.setAttribute('required', 'required'); else tam.removeAttribute('required');
+    });
+  }
+  function aplicarRequiredEmTodos() {
+    $$('form[action="/trocas/registrar"], form[action="/retiradas/registrar"]').forEach(aplicarRequiredLinhas);
+  }
+  document.addEventListener('change', e => {
+    if (e.target.matches('input[type=checkbox][name="sel"], input[type=checkbox][name="item"]'))
+      aplicarRequiredLinhas(e.target.closest('form'));
+    if (e.target.matches('[data-produto-select]'))
+      aplicarRequiredLinhas(e.target.closest('form'));
+  });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', aplicarRequiredEmTodos);
+  else aplicarRequiredEmTodos();
 
   /* ---------- Confirm ---------- */
   document.addEventListener('submit', e => {

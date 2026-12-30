@@ -387,6 +387,8 @@ public class UsuariosController : BaseController
             if (func != null) func.AcessoWeb = false;
         }
         await _users.UpdateAsync(user);
+        // BUG-140: desativar também invalida sessões/cookies existentes (gira o security stamp).
+        if (!user.Ativo) await _users.UpdateSecurityStampAsync(user);
         await Audit.RegistrarAsync(user.Ativo ? "Ativar" : "Desativar", "UsuarioWeb", user.Id.ToString(), $"Usuário {user.NomeExibicao} {(user.Ativo ? "ativado" : "desativado")}.");
         Ok(user.Ativo ? "Usuário ativado." : "Usuário desativado.");
         return Redirect("/usuarios");
@@ -557,9 +559,10 @@ public class NotificacoesController : BaseController
         if (!await PodeEditar("alertas_notificacao")) return Negar();
         var alerta = await Db.AlertasNotificacao.FirstOrDefaultAsync(a => a.Id == id && a.EmpresaId == EmpresaId, ct);
         if (alerta == null) return NotFound();
-        var enviados = await _notificacoes.DispararAsync(EmpresaId, alerta.Tipo, $"Disparo manual por {UserAtual.Nome}", ct);
+        // BUG-147: disparo manual do alerta escolhido, sem cair no dedup de 6h e sem disparar outros alertas do mesmo tipo.
+        var enviados = await _notificacoes.DispararAsync(EmpresaId, alerta.Tipo, $"Disparo manual por {UserAtual.Nome}", ct, alertaId: alerta.Id, ignorarDedup: true);
         await Audit.RegistrarAsync("Disparar", "AlertaNotificacao", id.ToString(), $"Disparo manual do alerta {alerta.Nome} ({enviados} envio(s)).");
-        Ok(enviados > 0 ? $"{enviados} envio(s) realizado(s) para os alertas ativos do tipo {alerta.Tipo}." : $"Nenhuma ocorrência para notificar no tipo {alerta.Tipo} (ou nenhum alerta ativo com destinatários).");
+        Ok(enviados > 0 ? $"{enviados} envio(s) realizado(s) para o alerta {alerta.Nome}." : $"Nenhuma ocorrência para notificar no alerta {alerta.Nome} (ou sem destinatários).");
         return Redirect("/notificacoes");
     }
 }
@@ -692,7 +695,11 @@ public class IntegracaoApiController : BaseController
             foreach (var item in ips.Split(new[] { ',', ';', '\n', '\r', ' ' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
                 var partes = item.Split('/');
-                if (!IPAddress.TryParse(partes[0], out _) || (partes.Length == 2 && (!int.TryParse(partes[1], out var pref) || pref < 0 || pref > 128)))
+                if (!IPAddress.TryParse(partes[0], out var ipFaixa))
+                { Erro($"IP ou faixa CIDR inválida: {item}"); return Redirect("/integracao-api"); }
+                // BUG-147: prefixo máximo depende da família (32 para IPv4, 128 para IPv6).
+                var maxPrefixo = ipFaixa.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 ? 128 : 32;
+                if (partes.Length == 2 && (!int.TryParse(partes[1], out var pref) || pref < 0 || pref > maxPrefixo))
                 { Erro($"IP ou faixa CIDR inválida: {item}"); return Redirect("/integracao-api"); }
                 if (partes.Length > 2) { Erro($"IP ou faixa CIDR inválida: {item}"); return Redirect("/integracao-api"); }
             }
@@ -737,8 +744,11 @@ public class IntegracaoApiController : BaseController
         if (nome.Length == 0 || nome.Length > 100) { Erro("Informe um nome de 1 a 100 caracteres para o webhook."); return Redirect("/integracao-api"); }
         if (url.Length > 500 || !Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != "http" && uri.Scheme != "https"))
         { Erro("Informe uma URL http(s) válida para o webhook."); return Redirect("/integracao-api"); }
-        // BUG-058: anti-SSRF no cadastro (literal + DNS).
+        // BUG-058/BUG-133: anti-SSRF no cadastro (literal + DNS) — o comentário antigo prometia DNS,
+        // mas só o literal era checado; agora resolve o host e rejeita nomes que apontem para IP proibido.
         if (!WebhookSeguranca.UrlPermitida(uri, out var motivoUrl)) { Erro($"URL não permitida: {motivoUrl}"); return Redirect("/integracao-api"); }
+        var (okHostWh, motivoHostWh) = await WebhookSeguranca.HostPermitidoAsync(uri.Host, async h => await System.Net.Dns.GetHostAddressesAsync(h, ct));
+        if (!okHostWh) { Erro($"URL não permitida: {motivoHostWh}"); return Redirect("/integracao-api"); }
         var permitidos = new[] { "*", "retirada.criada", "estoque.baixo", "ficha.emitida" };
         var listaEventos = (eventos ?? "").Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(e => e.ToLowerInvariant()).Distinct().ToList();
         if (listaEventos.Count == 0) listaEventos.Add("retirada.criada");

@@ -43,14 +43,18 @@ public class PontoEntregaController : BaseController
     {
         var ponto = PontoAtual;
         if (ponto == null) return null;
-        return await Db.EntregasPendentes.AsNoTracking()
+        var q = Db.EntregasPendentes.AsNoTracking()
             .Include(e => e.Funcionario).ThenInclude(f => f!.Setor)
             .Include(e => e.Funcionario).ThenInclude(f => f!.Grupo)
             .Include(e => e.Armazem)
             .Include(e => e.Itens).ThenInclude(i => i.Produto)
             .Include(e => e.Itens).ThenInclude(i => i.Tamanho)
             .Include(e => e.Itens).ThenInclude(i => i.Certificado)
-            .FirstOrDefaultAsync(e => e.Id == id && e.EmpresaId == EmpresaId && e.PontoEntregaId == ponto.Id, ct);
+            .Where(e => e.Id == id && e.EmpresaId == EmpresaId && e.PontoEntregaId == ponto.Id);
+        // BUG-134: a restrição de setores do nível vale também na conferência/confirmação/comprovante.
+        if (Tenant.SetoresPermitidos is { } permitidos)
+            q = q.Where(e => e.Funcionario != null && e.Funcionario.SetorId != null && permitidos.Contains(e.Funcionario.SetorId.Value));
+        return await q.FirstOrDefaultAsync(ct);
     }
 
     // BUG-063: grava a tentativa recusada como Retirada Falha (fonte real do alerta ErroRetirada).
@@ -127,13 +131,16 @@ public class PontoEntregaController : BaseController
         if (!await PodeEditar("ponto_entrega")) return Negar();
         var ponto = PontoAtual!;
         var agora = Dt.UtcNow;
-        var entregas = await Db.EntregasPendentes.AsNoTracking()
+        var entregasQ = Db.EntregasPendentes.AsNoTracking()
             .Include(e => e.Funcionario).ThenInclude(f => f!.Setor)
             .Include(e => e.Itens).ThenInclude(i => i.Produto)
             .Include(e => e.Itens).ThenInclude(i => i.Tamanho)
             .Where(e => e.EmpresaId == EmpresaId && e.PontoEntregaId == ponto.Id
-                && e.Status == StatusEntregaPendente.AguardandoConfirmacao && e.ExpiraEmUtc > agora)
-            .OrderBy(e => e.CriadaEmUtc).ToListAsync(ct);
+                && e.Status == StatusEntregaPendente.AguardandoConfirmacao && e.ExpiraEmUtc > agora);
+        // BUG-134: fila do posto respeita os setores permitidos do nível de acesso.
+        if (Tenant.SetoresPermitidos is { } permitidosFila)
+            entregasQ = entregasQ.Where(e => e.Funcionario != null && e.Funcionario.SetorId != null && permitidosFila.Contains(e.Funcionario.SetorId.Value));
+        var entregas = await entregasQ.OrderBy(e => e.CriadaEmUtc).ToListAsync(ct);
         var funcIds = entregas.Select(e => e.FuncionarioId).Distinct().ToList();
         var bioAtiva = (await Db.FuncionarioBiometrias.AsNoTracking()
             .Where(b => b.EmpresaId == EmpresaId && b.Status == StatusBiometria.Ativa && funcIds.Contains(b.FuncionarioId))
@@ -313,55 +320,47 @@ public class PontoEntregaController : BaseController
         if (RegrasBiometria.TentativasExcedidas(tentativas, maxTentativas))
             return JsonErro(429, "limite_tentativas", "Limite de tentativas de reconhecimento facial atingido. Use outra forma de confirmação ou cancele a entrega.");
 
-        VerificacaoFacial? verificacao = null;
-        if (Guid.TryParse(req?.DesafioId, out var desafioId))
+        // BUG-144: o fluxo exige o desafio explícito criado por POST /desafio; sem ele não se
+        // cria verificação avulsa. Exceção: funcionário sem biometria (não há como criar desafio)
+        // registra a tentativa e responde sem_cadastro.
+        var bio = await Db.FuncionarioBiometrias.AsNoTracking()
+            .FirstOrDefaultAsync(b => b.EmpresaId == EmpresaId && b.FuncionarioId == entrega.FuncionarioId && b.Status == StatusBiometria.Ativa, ct);
+        if (bio == null)
         {
-            verificacao = await Db.VerificacoesFaciais.FirstOrDefaultAsync(v => v.DesafioId == desafioId && v.EmpresaId == EmpresaId && v.EntregaId == id, ct);
-            if (verificacao == null) return JsonErro(400, "desafio_invalido", "Desafio de verificação inválido. Recarregue a tela e tente novamente.");
-            if (verificacao.Resultado != ResultadoVerificacaoFacial.Pendente) return JsonErro(409, "desafio_utilizado", "Este desafio já foi utilizado. Inicie uma nova tentativa.");
-            if (verificacao.ExpiraEmUtc <= agora)
-            {
-                // BUG-087: expiração não consome tentativa (motivo excluído da contagem).
-                verificacao.Resultado = ResultadoVerificacaoFacial.Recusada;
-                verificacao.Motivo = "desafio_expirado";
-                verificacao.ConcluidaEmUtc = agora;
-                await Db.SaveChangesAsync(ct);
-                return JsonErro(400, "desafio_expirado", "O desafio de verificação expirou. Tente novamente.");
-            }
-        }
-        else
-        {
-            verificacao = new VerificacaoFacial
+            var semBio = new VerificacaoFacial
             {
                 EmpresaId = EmpresaId, EntregaId = id, FuncionarioId = entrega.FuncionarioId, PontoEntregaId = ponto.Id,
                 OperadorUsuarioId = UserAtual.Id ?? entrega.OperadorUsuarioId, DesafioId = Guid.NewGuid(),
-                Resultado = ResultadoVerificacaoFacial.Pendente, IniciadaEmUtc = agora,
+                Resultado = ResultadoVerificacaoFacial.Recusada, Motivo = "sem_cadastro",
+                IniciadaEmUtc = agora, ConcluidaEmUtc = agora,
                 ExpiraEmUtc = agora.AddSeconds(RegrasBiometria.ExpiracaoVerificacaoSegundos)
             };
-        }
-
-        var bio = await Db.FuncionarioBiometrias.AsNoTracking()
-            .FirstOrDefaultAsync(b => b.EmpresaId == EmpresaId && b.FuncionarioId == entrega.FuncionarioId && b.Status == StatusBiometria.Ativa, ct);
-        var ehNova = !Db.VerificacoesFaciais.Local.Contains(verificacao);
-        verificacao.FuncionarioBiometriaId = bio?.Id;
-        verificacao.Engine = bio?.Engine;
-        verificacao.ModeloVersao = bio?.ModeloVersao;
-
-        if (bio == null)
-        {
-            verificacao.Resultado = ResultadoVerificacaoFacial.Recusada;
-            verificacao.Motivo = "sem_cadastro";
-            verificacao.ConcluidaEmUtc = agora;
-            if (ehNova) Db.VerificacoesFaciais.Add(verificacao);
+            Db.VerificacoesFaciais.Add(semBio);
             await Db.SaveChangesAsync(ct);
             return Ok(new
             {
                 ok = true, aprovado = false, motivo = "sem_cadastro",
                 mensagem = "Biometria facial não cadastrada para este funcionário. Peça o cadastro ao administrador ou use outra forma de confirmação.",
-                verificacaoId = verificacao.Id, expiraEm = verificacao.ExpiraEmUtc
+                verificacaoId = semBio.Id, expiraEm = semBio.ExpiraEmUtc
             });
         }
-        if (ehNova) Db.VerificacoesFaciais.Add(verificacao);
+        if (!Guid.TryParse(req?.DesafioId, out var desafioId))
+            return JsonErro(400, "desafio_invalido", "Desafio de verificação inválido. Recarregue a tela e tente novamente.");
+        var verificacao = await Db.VerificacoesFaciais.FirstOrDefaultAsync(v => v.DesafioId == desafioId && v.EmpresaId == EmpresaId && v.EntregaId == id, ct);
+        if (verificacao == null) return JsonErro(400, "desafio_invalido", "Desafio de verificação inválido. Recarregue a tela e tente novamente.");
+        if (verificacao.Resultado != ResultadoVerificacaoFacial.Pendente) return JsonErro(409, "desafio_utilizado", "Este desafio já foi utilizado. Inicie uma nova tentativa.");
+        if (verificacao.ExpiraEmUtc <= agora)
+        {
+            // BUG-087: expiração não consome tentativa (motivo excluído da contagem).
+            verificacao.Resultado = ResultadoVerificacaoFacial.Recusada;
+            verificacao.Motivo = "desafio_expirado";
+            verificacao.ConcluidaEmUtc = agora;
+            await Db.SaveChangesAsync(ct);
+            return JsonErro(400, "desafio_expirado", "O desafio de verificação expirou. Tente novamente.");
+        }
+        verificacao.FuncionarioBiometriaId = bio.Id;
+        verificacao.Engine = bio.Engine;
+        verificacao.ModeloVersao = bio.ModeloVersao;
 
         var frames = req?.Frames;
         // BUG-084: valida base64/tamanho ANTES do engine (erro de entrada não toca o breaker global).
@@ -589,6 +588,8 @@ public class PontoEntregaController : BaseController
         var ponto = PontoAtual!;
         var entrega = await Db.EntregasPendentes.FirstOrDefaultAsync(e => e.Id == id && e.EmpresaId == EmpresaId && e.PontoEntregaId == ponto.Id, ct);
         if (entrega == null) return NotFound();
+        // BUG-134: cancelar também respeita a restrição de setores do operador.
+        if (!await FuncionarioNoEscopoAsync(entrega.FuncionarioId, ct)) return Negar();
         if (entrega.Status == StatusEntregaPendente.Confirmada)
         {
             Erro("Entrega já confirmada; não pode ser cancelada.");

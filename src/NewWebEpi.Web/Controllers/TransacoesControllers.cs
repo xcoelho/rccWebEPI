@@ -16,7 +16,8 @@ internal static class FiltrosHelper
 {
     public static async Task<FiltroOpcoes> OpcoesAsync(AppDbContext db, Guid empresaId, IReadOnlyCollection<Guid>? setoresPermitidos, CancellationToken ct)
     {
-        var funcs = db.Funcionarios.AsNoTracking().Where(f => f.EmpresaId == empresaId && f.Situacao != SituacaoFuncionario.Desligado);
+        // BUG-127: filtros de listas/relatórios incluem funcionários Desligado (o rótulo [Desligado] aparece no dropdown).
+        var funcs = db.Funcionarios.AsNoTracking().Where(f => f.EmpresaId == empresaId);
         var setores = db.Setores.AsNoTracking().Where(s => s.EmpresaId == empresaId);
         if (setoresPermitidos != null)
         {
@@ -196,8 +197,9 @@ public class RetiradasController : BaseController
         => (await _preparo.PrepararAsync(funcionarioId, armazemId, ct)).ParaVm();
 
     [HttpPost]
-    // BUG-105: contenção da senha do supervisor R03 (substitui o lockout Identity removido).
-    [EnableRateLimiting("login")]
+    // BUG-105/BUG-125: contenção própria das transações (60/min por usuário), separada do login;
+    // tentativas de senha do supervisor R03 têm contador à parte em LimiteTentativasSupervisorR03.
+    [EnableRateLimiting("transacoes")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Registrar(Guid funcionarioId, Guid armazemId, string? observacao, IFormCollection form, CancellationToken ct)
     {
@@ -348,7 +350,8 @@ public class DevolucoesController : BaseController
 
     private async Task<DevolucaoNovaVm> MontarNovaAsync(Guid? funcionarioId, Guid? armazemId, CancellationToken ct)
     {
-        var funcs = Db.Funcionarios.Include(f => f.Setor).Where(f => f.EmpresaId == EmpresaId && f.Situacao != SituacaoFuncionario.Desligado);
+        // BUG-127: devolução inclui funcionários Desligado (podem devolver EPI); retirada/troca seguem bloqueadas no serviço.
+        var funcs = Db.Funcionarios.Include(f => f.Setor).Where(f => f.EmpresaId == EmpresaId);
         if (Tenant.SetoresPermitidos is not null)
         {
             var ids = Tenant.SetoresPermitidos.ToList();
@@ -379,7 +382,8 @@ public class DevolucoesController : BaseController
     }
 
     [HttpPost]
-    [EnableRateLimiting("login")]
+    // BUG-125: política própria das transações (não compartilha o limite do login).
+    [EnableRateLimiting("transacoes")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Registrar(Guid funcionarioId, Guid armazemId, string? observacao, IFormCollection form, CancellationToken ct)
     {
@@ -526,10 +530,11 @@ public class TrocasController : BaseController
             funcs = funcs.Where(f => f.SetorId != null && ids.Contains(f.SetorId.Value));
         }
         // BUG-118: candidatos a supervisor da R03 na troca (mesma regra da retirada).
+        // BUG-137: só quem tem ponto_entrega Editar (mesmo critério de ValidarSupervisorR03Async).
         var supervisores = await (from u in Db.Users.AsNoTracking()
             where u.EmpresaId == EmpresaId && u.Ativo && u.TipoEscopo == TipoEscopoUsuario.Empresa
                 && u.NivelAcessoId != null
-                && Db.NiveisAcessoPermissoes.Any(p => p.EmpresaId == EmpresaId && p.NivelAcessoId == u.NivelAcessoId.Value && p.Editar)
+                && Db.NiveisAcessoPermissoes.Any(p => p.EmpresaId == EmpresaId && p.NivelAcessoId == u.NivelAcessoId.Value && p.Entidade == "ponto_entrega" && p.Editar)
             orderby u.NomeExibicao
             select new SupervisorOpcao(u.Id, u.NomeExibicao ?? u.Email ?? u.UserName ?? "Supervisor")).ToListAsync(ct);
         var vm = new TrocaNovaVm
@@ -554,13 +559,20 @@ public class TrocasController : BaseController
     public async Task<IActionResult> Nova(Guid? funcionarioId, Guid? armazemId, CancellationToken ct)
     {
         if (!await PodeEditar("trocas")) return Negar();
+        // BUG-138: com confirmação obrigatória a troca web já é bloqueada aqui (antes só no POST,
+        // depois de o operador preencher a tela inteira).
+        if (await Db.ConfiguracoesBiometria.AnyAsync(c => c.EmpresaId == EmpresaId && c.ExigirConfirmacao, ct))
+        {
+            Erro("Esta empresa exige confirmação no Ponto de Entrega. A troca pela web está bloqueada.");
+            return Redirect("/trocas");
+        }
         Pagina("Nova troca", "Registre a troca de um EPI retirado por outro produto ou tamanho", "trocas");
         return View(await MontarNovaAsync(funcionarioId, armazemId, ct));
     }
 
     [HttpPost]
-    // BUG-105: contenção da autorização R03; BUG-106: troca bloqueada com confirmação obrigatória.
-    [EnableRateLimiting("login")]
+    // BUG-105/BUG-125: contenção própria das transações (separada do login); BUG-106: troca bloqueada com confirmação obrigatória.
+    [EnableRateLimiting("transacoes")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Registrar(Guid funcionarioId, Guid armazemId, string? observacao, IFormCollection form, CancellationToken ct)
     {
@@ -582,8 +594,13 @@ public class TrocasController : BaseController
             if (!Guid.TryParse(form[$"devProduto_{idx}"], out var devProdutoId)) continue;
             var devTamanhoId = Guid.TryParse(form[$"devTamanho_{idx}"], out var dt) ? dt : Guid.Empty;
             Guid? devCertId = Guid.TryParse(form[$"devCertificado_{idx}"], out var dc) ? dc : null;
-            if (!Guid.TryParse(form[$"novoProduto_{idx}"], out var novoProdutoId)) continue;
-            var novoTamanhoId = Guid.TryParse(form[$"novoTamanho_{idx}"], out var nt) ? nt : Guid.Empty;
+            // BUG-135: linha marcada sem produto/tamanho novo é erro visível (antes era ignorada em silêncio).
+            if (!Guid.TryParse(form[$"novoProduto_{idx}"], out var novoProdutoId) || novoProdutoId == Guid.Empty
+                || !Guid.TryParse(form[$"novoTamanho_{idx}"], out var novoTamanhoId) || novoTamanhoId == Guid.Empty)
+            {
+                Erro("Selecione o produto novo e o tamanho para cada item marcado.");
+                return Redirect($"/trocas/nova?funcionarioId={funcionarioId}&armazemId={armazemId}");
+            }
             Guid? novoCertId = Guid.TryParse(form[$"novoCertificado_{idx}"], out var nc) ? nc : null;
             var qtd = QuantidadeParse.Tentar(form[$"quantidade_{idx}"], out var q) ? q : 0m;
             // BUG-118: R03 na troca (supervisor/senha/motivo) + "o novo tamanho passa a ser o fixado".

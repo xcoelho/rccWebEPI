@@ -26,4 +26,19 @@ public class CnpjAlfanumericoTests
         Assert.Equal("12ABC345018Y00", Regras.SomenteAlfanumerico("12.abc.345/018y-00"));
         Assert.Equal("11222333000181", Regras.SomenteAlfanumerico("11.222.333/0001-81"));
     }
+
+    [Theory]
+    [InlineData("12ABC34501ÇY00", false)] // BUG-142: Ç Unicode não é letra válida de CNPJ
+    [InlineData("12ABC345018É00", false)]
+    [InlineData("12ÁBC345018Y00", false)]
+    public void CnpjValido_RejeitaLetrasUnicode(string cnpj, bool esperado) =>
+        Assert.Equal(esperado, Regras.CnpjValido(cnpj));
+
+    [Fact]
+    public void NormalizacaoDescartaCaracteresUnicode()
+    {
+        // BUG-142: apenas ASCII [0-9A-Z] sobrevive à normalização.
+        Assert.Equal("12ABC34501800", Regras.SomenteAlfanumerico("12AÁBC34501Ç8-00"));
+        Assert.Equal("1245678", Regras.SomenteDigitos("12٣4-5678"));
+    }
 }

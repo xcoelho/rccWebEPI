@@ -50,14 +50,17 @@ try {
   const armPage = await admin.req('/armazens');
   const armazemId = (armPage.text.match(/<option value="([^"]+)">Portaria Central/) || [])[1]
     || (armPage.text.match(/\/armazens\/detalhe\/([0-9a-fA-F-]{36})/) || [])[1];
+  // BUG-138: o GET da troca já bloqueia com confirmação obrigatória (não só o POST).
   const trocaPage = await admin.req(`/trocas/nova?funcionarioId=${joaoId}&armazemId=${armazemId}`);
-  const trocaPost = await admin.postForm('/trocas/registrar', trocaPage.text, [
+  ok('GET /trocas/nova bloqueado com ExigirConfirmacao (302 → /trocas)', trocaPage.status === 302 && trocaPage.location.endsWith('/trocas'), `status=${trocaPage.status} loc=${trocaPage.location}`);
+  // POST direto (token de outra página) continua bloqueado no controller/serviço.
+  const trocaPost = await admin.postForm('/trocas/registrar', funcPage.text, [
     ['funcionarioId', joaoId], ['armazemId', armazemId]
   ]);
-  // Sem itens, o bloqueio de confirmação deve disparar antes da validação de itens.
-  const voltaTroca = await admin.req(trocaPost.location.replace(A, ''));
+  const volta1 = trocaPost.location ? await admin.req(trocaPost.location.replace(A, '')) : { status: 0, location: '', text: '' };
+  const voltaTroca = volta1.location ? await admin.req(volta1.location.replace(A, '')) : volta1;
   const msgTroca = toastErro(voltaTroca.text);
-  ok('Troca web bloqueada com ExigirConfirmacao (serviço/controller)', /exige confirmação|bloqueada/i.test(msgTroca) || trocaPost.location.includes('/trocas/nova'), `msg="${msgTroca.slice(0, 160)}" loc=${trocaPost.location}`);
+  ok('Troca web bloqueada com ExigirConfirmacao (serviço/controller)', trocaPost.status === 302 && !trocaPost.location.endsWith('/trocas') && (/exige confirmação|bloqueada/i.test(msgTroca) || trocaPost.location.includes('/trocas/nova')), `msg="${msgTroca.slice(0, 160)}" loc=${trocaPost.location}`);
 
   // Desliga a exigência e confirma que o bloqueio some (volta o erro de "sem item", não o de confirmação).
   const bioPage2 = await admin.req('/biometria');
@@ -66,6 +69,7 @@ try {
     ['permitirFallbackSenha', 'true'], ['permitirFallbackSupervisor', 'true']
   ]);
   const trocaPage2 = await admin.req(`/trocas/nova?funcionarioId=${joaoId}&armazemId=${armazemId}`);
+  ok('Sem ExigirConfirmacao, GET /trocas/nova volta a abrir (200)', trocaPage2.status === 200, `status=${trocaPage2.status} loc=${trocaPage2.location}`);
   const trocaPost2 = await admin.postForm('/trocas/registrar', trocaPage2.text, [
     ['funcionarioId', joaoId], ['armazemId', armazemId]
   ]);

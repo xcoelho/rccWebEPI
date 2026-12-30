@@ -23,11 +23,12 @@ public sealed class RetiradaPreparoService
             var ids = _tenant.SetoresPermitidos.ToList();
             funcs = funcs.Where(f => f.SetorId != null && ids.Contains(f.SetorId.Value));
         }
-        // BUG-051 (D3): supervisores elegíveis (conta ativa da empresa com alguma permissão de edição).
+        // BUG-051 (D3): supervisores elegíveis (conta ativa da empresa com permissão de edição).
+        // BUG-137: o mesmo critério da validação (BUG-105) — só quem tem ponto_entrega Editar.
         var supervisores = await (from u in _db.Users.AsNoTracking()
             where u.EmpresaId == empresaId && u.Ativo && u.TipoEscopo == TipoEscopoUsuario.Empresa
                 && u.NivelAcessoId != null
-                && _db.NiveisAcessoPermissoes.Any(p => p.EmpresaId == empresaId && p.NivelAcessoId == u.NivelAcessoId.Value && p.Editar)
+                && _db.NiveisAcessoPermissoes.Any(p => p.EmpresaId == empresaId && p.NivelAcessoId == u.NivelAcessoId.Value && p.Entidade == "ponto_entrega" && p.Editar)
             orderby u.NomeExibicao
             select new SupervisorOpcao(u.Id, u.NomeExibicao ?? u.Email ?? u.UserName ?? "Supervisor")).ToListAsync(ct);
         var vm = new RetiradaPreparoResultado
@@ -57,13 +58,21 @@ public sealed class RetiradaPreparoService
         var hist = await (from r in _db.Retiradas
                           join it in _db.RetiradaItens on r.Id equals it.RetiradaId
                           where r.FuncionarioId == func.Id && r.Status == StatusRetirada.Entregue
-                          select new { it.ProdutoId, r.DataEntrega }).ToListAsync(ct);
+                          select new { it.ProdutoId, Data = r.DataEntrega }).ToListAsync(ct);
+        // BUG-136: troca reinicia o relógio (mesma regra do TransacaoService/BUG-055); sem isto a tela
+        // exibia EPI recém-trocado como vencido e divergia do servidor na R05/R02.
+        var histTroca = await (from t in _db.Trocas
+                               join ti in _db.TrocaItens on t.Id equals ti.TrocaId
+                               where t.FuncionarioId == func.Id && t.Status == StatusRetirada.Entregue
+                               select new { ProdutoId = ti.ProdutoNovoId, Data = t.DataHora }).ToListAsync(ct);
+        var ultimaPorProduto = hist.Concat(histTroca)
+            .GroupBy(h => h.ProdutoId).ToDictionary(g => g.Key, g => g.Max(x => x.Data));
         foreach (var gp in gps)
         {
             if (gp.Produto == null) continue;
             if (!gp.Produto.Ativo) continue;
             var fix = func.TamanhosFixados.FirstOrDefault(x => x.ProdutoId == gp.ProdutoId);
-            var ultima = hist.Where(h => h.ProdutoId == gp.ProdutoId).Select(h => (DateTimeOffset?)h.DataEntrega).Max();
+            DateTimeOffset? ultima = ultimaPorProduto.TryGetValue(gp.ProdutoId, out var ultimaData) ? ultimaData : null;
             StatusUsoEpi? status = null; int? dias = null;
             var periodo = gp.PeriodoDias > 0 ? gp.PeriodoDias : gp.Produto.TempoMaximoUsoDias;
             if (ultima.HasValue)

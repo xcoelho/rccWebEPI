@@ -1,3 +1,0 @@
-Endereco publico : https://jade-professionals-often-cameras.trycloudflare.com
-Link p/ definir a senha (vale 2h): https://jade-professionals-often-cameras.trycloudflare.com/redefinir-senha?token=J9E0aFJtvvMQZonJn9WLHqTKLUlRiLUXdIQXFPwUFPM&email=teste.remoto%40empresa-a.localhost
-Usuario          : teste.remoto

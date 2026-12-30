@@ -12,6 +12,8 @@ public sealed class RelatorioFiltro
     public string? TipoEntrega { get; set; }
     public Guid? FuncionarioId { get; set; }
     public Guid? SetorId { get; set; }
+    // BUG-139: filtro de função da exportação de funcionários (antes ia em Tipo e era ignorado).
+    public Guid? FuncaoId { get; set; }
     public Guid? CentroCustoId { get; set; }
     public Guid? CentroCusto2Id { get; set; }
     public Guid? ProdutoId { get; set; }

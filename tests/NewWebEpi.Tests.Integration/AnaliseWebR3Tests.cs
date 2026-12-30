@@ -151,7 +151,11 @@ public sealed class AnaliseWebR3Tests
         using var _ = scope;
         await GarantirSemConfirmacaoAsync(scope, empresaId);
         var sufixo = Guid.NewGuid().ToString("N")[..8];
-        var adminId = await db.Users.Where(u => u.EmpresaId == empresaId && u.TipoEscopo == TipoEscopoUsuario.Empresa).Select(u => u.Id).FirstAsync();
+        // Conta com mais permissões de edição (admin da empresa) — estável com usuários criados por outras baterias.
+        var adminId = await (from x in db.Users
+                             where x.EmpresaId == empresaId && x.TipoEscopo == TipoEscopoUsuario.Empresa
+                             orderby db.NiveisAcessoPermissoes.Count(p => p.NivelAcessoId == x.NivelAcessoId && p.Editar) descending
+                             select x.Id).FirstAsync();
         user.Id = adminId; user.Nome = "Admin Teste";
         var setorId = await db.Setores.Where(s => s.EmpresaId == empresaId).Select(s => s.Id).FirstAsync();
         var armazem = new Armazem { EmpresaId = empresaId, Nome = $"ArmazémT118 {sufixo}", Tipo = TipoArmazem.Estoque, Ativo = true };
@@ -231,7 +235,11 @@ public sealed class AnaliseWebR3Tests
         using var _ = scope;
         await GarantirSemConfirmacaoAsync(scope, empresaId);
         var sufixo = Guid.NewGuid().ToString("N")[..8];
-        var adminId = await db.Users.Where(u => u.EmpresaId == empresaId && u.TipoEscopo == TipoEscopoUsuario.Empresa).Select(u => u.Id).FirstAsync();
+        // Conta com mais permissões de edição (admin da empresa) — estável com usuários criados por outras baterias.
+        var adminId = await (from x in db.Users
+                             where x.EmpresaId == empresaId && x.TipoEscopo == TipoEscopoUsuario.Empresa
+                             orderby db.NiveisAcessoPermissoes.Count(p => p.NivelAcessoId == x.NivelAcessoId && p.Editar) descending
+                             select x.Id).FirstAsync();
         user.Id = adminId; user.Nome = "Admin Teste";
         var setorId = await db.Setores.Where(s => s.EmpresaId == empresaId).Select(s => s.Id).FirstAsync();
         var armazem = new Armazem { EmpresaId = empresaId, Nome = $"ArmazémT118b {sufixo}", Tipo = TipoArmazem.Estoque, Ativo = true };
@@ -287,7 +295,11 @@ public sealed class AnaliseWebR3Tests
         var empresaId = _fx.EmpresaIdPorSlug("empresa-a");
         var (scope, tenant, user, db) = Abrir(empresaId);
         using var _ = scope;
-        var adminId = await db.Users.Where(u => u.EmpresaId == empresaId && u.TipoEscopo == TipoEscopoUsuario.Empresa).Select(u => u.Id).FirstAsync();
+        // Conta com mais permissões de edição (admin da empresa) — estável com usuários criados por outras baterias.
+        var adminId = await (from x in db.Users
+                             where x.EmpresaId == empresaId && x.TipoEscopo == TipoEscopoUsuario.Empresa
+                             orderby db.NiveisAcessoPermissoes.Count(p => p.NivelAcessoId == x.NivelAcessoId && p.Editar) descending
+                             select x.Id).FirstAsync();
         user.Id = adminId; user.Nome = "Admin Teste";
 
         var sufixo = Guid.NewGuid().ToString("N")[..8];
@@ -347,7 +359,11 @@ public sealed class AnaliseWebR3Tests
         var empresaId = _fx.EmpresaIdPorSlug("empresa-a");
         var (scope, tenant, user, db) = Abrir(empresaId);
         using var _ = scope;
-        var adminId = await db.Users.Where(u => u.EmpresaId == empresaId && u.TipoEscopo == TipoEscopoUsuario.Empresa).Select(u => u.Id).FirstAsync();
+        // Conta com mais permissões de edição (admin da empresa) — estável com usuários criados por outras baterias.
+        var adminId = await (from x in db.Users
+                             where x.EmpresaId == empresaId && x.TipoEscopo == TipoEscopoUsuario.Empresa
+                             orderby db.NiveisAcessoPermissoes.Count(p => p.NivelAcessoId == x.NivelAcessoId && p.Editar) descending
+                             select x.Id).FirstAsync();
         user.Id = adminId; user.Nome = "Admin Teste";
 
         var sufixo = Guid.NewGuid().ToString("N")[..8];
@@ -355,7 +371,7 @@ public sealed class AnaliseWebR3Tests
         var func = new Funcionario
         {
             EmpresaId = empresaId, Nome = $"FuncDesl {sufixo}", Matricula = $"DESL{sufixo}", Situacao = SituacaoFuncionario.Ativo,
-            SetorId = setor.Id, SenhaDispositivoHash = "pbkdf2$100000$salt$hash"
+            SetorId = setor.Id, SenhaDispositivoHash = "pbkdf2$100000$salt$hash", AcessoWeb = true
         };
         db.Funcionarios.Add(func);
         var usuarioVinculado = new ApplicationUser
@@ -389,6 +405,8 @@ public sealed class AnaliseWebR3Tests
         var f = await db.Funcionarios.AsNoTracking().FirstAsync(x => x.Id == func.Id);
         Assert.Equal(SituacaoFuncionario.Desligado, f.Situacao);
         Assert.Null(f.SenhaDispositivoHash);
+        // BUG-140: indicador "Acesso web" também é desligado.
+        Assert.False(f.AcessoWeb);
     }
 
     [Fact]
@@ -397,7 +415,11 @@ public sealed class AnaliseWebR3Tests
         var empresaId = _fx.EmpresaIdPorSlug("empresa-a");
         var (scope, tenant, user, db) = Abrir(empresaId);
         using var _ = scope;
-        var adminId = await db.Users.Where(u => u.EmpresaId == empresaId && u.TipoEscopo == TipoEscopoUsuario.Empresa).Select(u => u.Id).FirstAsync();
+        // Conta com mais permissões de edição (admin da empresa) — estável com usuários criados por outras baterias.
+        var adminId = await (from x in db.Users
+                             where x.EmpresaId == empresaId && x.TipoEscopo == TipoEscopoUsuario.Empresa
+                             orderby db.NiveisAcessoPermissoes.Count(p => p.NivelAcessoId == x.NivelAcessoId && p.Editar) descending
+                             select x.Id).FirstAsync();
         user.Id = adminId; user.Nome = "Admin Teste";
 
         var sufixo = Guid.NewGuid().ToString("N")[..8];
@@ -448,7 +470,11 @@ public sealed class AnaliseWebR3Tests
         using var _ = scope;
         await GarantirSemConfirmacaoAsync(scope, empresaId);
         var sufixo = Guid.NewGuid().ToString("N")[..8];
-        var adminId = await db.Users.Where(u => u.EmpresaId == empresaId && u.TipoEscopo == TipoEscopoUsuario.Empresa).Select(u => u.Id).FirstAsync();
+        // Conta com mais permissões de edição (admin da empresa) — estável com usuários criados por outras baterias.
+        var adminId = await (from x in db.Users
+                             where x.EmpresaId == empresaId && x.TipoEscopo == TipoEscopoUsuario.Empresa
+                             orderby db.NiveisAcessoPermissoes.Count(p => p.NivelAcessoId == x.NivelAcessoId && p.Editar) descending
+                             select x.Id).FirstAsync();
         user.Id = adminId; user.Nome = "Admin Teste";
         var setorId = await db.Setores.Where(s => s.EmpresaId == empresaId).Select(s => s.Id).FirstAsync();
         var armazem = new Armazem { EmpresaId = empresaId, Nome = $"Armazém123 {sufixo}", Tipo = TipoArmazem.Estoque, Ativo = true };
@@ -514,7 +540,11 @@ public sealed class AnaliseWebR3Tests
         using var _ = scope;
         await GarantirSemConfirmacaoAsync(scope, empresaId);
         var sufixo = Guid.NewGuid().ToString("N")[..8];
-        var adminId = await db.Users.Where(u => u.EmpresaId == empresaId && u.TipoEscopo == TipoEscopoUsuario.Empresa).Select(u => u.Id).FirstAsync();
+        // Conta com mais permissões de edição (admin da empresa) — estável com usuários criados por outras baterias.
+        var adminId = await (from x in db.Users
+                             where x.EmpresaId == empresaId && x.TipoEscopo == TipoEscopoUsuario.Empresa
+                             orderby db.NiveisAcessoPermissoes.Count(p => p.NivelAcessoId == x.NivelAcessoId && p.Editar) descending
+                             select x.Id).FirstAsync();
         user.Id = adminId; user.Nome = "Admin Teste";
         var setorId = await db.Setores.Where(s => s.EmpresaId == empresaId).Select(s => s.Id).FirstAsync();
         var armazem = new Armazem { EmpresaId = empresaId, Nome = $"Armazém129 {sufixo}", Tipo = TipoArmazem.Estoque, Ativo = true };

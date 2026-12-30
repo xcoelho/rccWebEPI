@@ -213,8 +213,9 @@ public sealed class HttpFaceBiometriaService : IFaceBiometriaService
             PausaConfig = _opcoes.CircuitBreakerAbertoSegundos
         };
         _agoraFn = agoraFn ?? (() => DateTimeOffset.UtcNow);
+        // Auditoria §5 (melhoria 1): pool com vida curta — evita conexão/IP obsoleto após restart do motor.
         _http = handler == null
-            ? new HttpClient { BaseAddress = Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) ? uri : null, Timeout = TimeSpan.FromSeconds(_opcoes.TimeoutSeconds) }
+            ? new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(2) }) { BaseAddress = Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) ? uri : null, Timeout = TimeSpan.FromSeconds(_opcoes.TimeoutSeconds) }
             : new HttpClient(handler, disposeHandler: false)
             {
                 BaseAddress = Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri2) ? uri2 : null,

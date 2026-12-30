@@ -30,7 +30,7 @@
             <option value="">Todos os funcionários</option>
             @foreach (var f in funcionarios)
             {
-                <option value="@f.Id" selected="@(funcionarioId == f.Id ? "selected" : null)">@f.Nome (@f.Matricula)</option>
+                <option value="@f.Id" selected="@(funcionarioId == f.Id ? "selected" : null)">@f.Nome (@f.Matricula)@(f.Situacao == SituacaoFuncionario.Desligado ? " [Desligado]" : "")</option>
             }
         </select>
         <select class="input" name="modeloId" data-auto-submit style="max-width:200px">

@@ -115,14 +115,39 @@ public class AccountController : Controller
             model.Erro = "Informe o código de 6 dígitos do aplicativo autenticador.";
             return View(model);
         }
+        // BUG-140: no desafio 2FA o principal ainda não está autenticado; auditoria e contagem de
+        // falhas (lockout Identity) usam o usuário do cookie Identity.TwoFactorUserId.
+        var pendente = await _signIn.GetTwoFactorAuthenticationUserAsync();
+        if (pendente == null)
+        {
+            model.Erro = "Sessão de verificação expirada. Faça login novamente.";
+            return View(model);
+        }
+        var falhasAntes = await _users.GetAccessFailedCountAsync(pendente);
         var result = await _signIn.TwoFactorAuthenticatorSignInAsync(codigo, model.Lembrar, rememberClient: false);
         if (result.Succeeded)
         {
-            await _audit.RegistrarAsync("Login 2FA", "Conta", null, "Login com código 2FA.", empresaId: EmpresaId);
+            await _users.ResetAccessFailedCountAsync(pendente);
+            await _audit.RegistrarAsync("Login 2FA", "Conta", pendente.Id.ToString(), "Login com código 2FA.", empresaId: EmpresaId);
             if (!string.IsNullOrWhiteSpace(model.ReturnUrl) && Url.IsLocalUrl(model.ReturnUrl)) return LocalRedirect(model.ReturnUrl);
             return Redirect("/");
         }
-        model.Erro = "Código inválido ou expirado.";
+        if (await _users.IsLockedOutAsync(pendente))
+        {
+            await _audit.RegistrarAsync("Login 2FA bloqueado", "Conta", pendente.Id.ToString(), "Conta temporariamente bloqueada por falhas de 2FA.", empresaId: EmpresaId);
+            model.Erro = "Conta temporariamente bloqueada por tentativas inválidas. Tente novamente em 15 minutos.";
+            return View(model);
+        }
+        // Algumas versões do Identity já incrementam a falha dentro do SignInManager; evita contagem dupla.
+        if (await _users.GetAccessFailedCountAsync(pendente) == falhasAntes)
+            await _users.AccessFailedAsync(pendente);
+        var bloqueadoAgora = await _users.IsLockedOutAsync(pendente);
+        await _audit.RegistrarAsync(bloqueadoAgora ? "Login 2FA bloqueado" : "Login 2FA falhou", "Conta", pendente.Id.ToString(),
+            bloqueadoAgora ? "Conta temporariamente bloqueada por falhas de 2FA." : "Código TOTP inválido na segunda etapa do login.",
+            empresaId: EmpresaId);
+        model.Erro = bloqueadoAgora
+            ? "Conta temporariamente bloqueada por tentativas inválidas. Tente novamente em 15 minutos."
+            : "Código inválido ou expirado.";
         return View(model);
     }
 
@@ -338,6 +363,7 @@ public class AccountController : Controller
     }
 
     [HttpPost("/redefinir-senha")]
+    [EnableRateLimiting("login")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> RedefinirSenha(string token, string email, string novaSenha, string confirmar)
     {
@@ -355,6 +381,8 @@ public class AccountController : Controller
         if (erro != null) { ViewBag.Erro = erro; return View(); }
         var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == registro.UsuarioId && u.EmpresaId == empresaId);
         if (user == null) { ViewBag.Erro = "Usuário não encontrado."; return View(); }
+        // BUG-140: token emitido enquanto a conta estava ativa não pode trocar a senha de conta inativa.
+        if (!user.Ativo) { ViewBag.Erro = "Conta inativa. Procure o administrador do sistema."; return View(); }
         // BUG-103: consome o token ANTES do reset (UPDATE atômico) — duas requisições concorrentes
         // com o mesmo token não trocam a senha duas vezes; se o reset falhar depois, o usuário
         // solicita um novo link (comportamento seguro). Reset NÃO reativa conta desativada.
@@ -387,6 +415,7 @@ public class AccountController : Controller
     }
 
     [HttpPost("/convite")]
+    [EnableRateLimiting("login")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Convite(string token, string email, string novaSenha, string confirmar)
     {

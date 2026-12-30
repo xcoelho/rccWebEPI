@@ -104,7 +104,8 @@ public interface ITransacaoService
 
 public interface INotificacaoService
 {
-    Task<int> DispararAsync(Guid empresaId, TipoAlerta tipo, string? contexto = null, CancellationToken ct = default);
+    // BUG-147: alertaId restringe ao alerta escolhido; ignorarDedup é usado no disparo manual.
+    Task<int> DispararAsync(Guid empresaId, TipoAlerta tipo, string? contexto = null, CancellationToken ct = default, Guid? alertaId = null, bool ignorarDedup = false);
 }
 
 public interface ISecretProtector
