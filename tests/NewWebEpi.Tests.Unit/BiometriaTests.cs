@@ -21,12 +21,13 @@ public class BiometriaTests
     }
 
     [Theory]
-    [InlineData(70, true)]
+    [InlineData(83, true)]
     [InlineData(85, true)]
     [InlineData(95, true)]
-    [InlineData(69, false)]
+    [InlineData(82, false)]
+    [InlineData(70, false)]
     [InlineData(96, false)]
-    public void ValidarLimiar_Entre70E95(int limiar, bool valido)
+    public void ValidarLimiar_Entre83E95(int limiar, bool valido)
         => Assert.Equal(valido, RegrasBiometria.ValidarLimiar(limiar) is null);
 
     [Theory]

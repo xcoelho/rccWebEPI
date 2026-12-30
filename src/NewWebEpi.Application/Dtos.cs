@@ -62,6 +62,9 @@ public sealed class RetiradaItemInput
     // autenticado na preparação) — a validação recheca identidade sem pedir a senha de novo.
     // Nunca aceitar esta marca a partir do formulário.
     public bool R03JaAutorizada { get; set; }
+    // BUG-118: isenta a R05 apenas na troca em que o produto novo é o mesmo que o devolvido
+    // (troca por defeito/tamanho). Definido pelo serviço (RegistrarTrocaAsync), nunca pelo formulário.
+    public bool IsencaoR05Troca { get; set; }
 }
 
 public sealed class DevolucaoInput
@@ -101,6 +104,14 @@ public sealed class TrocaItemInput
     public Guid TamanhoNovoId { get; set; }
     public Guid? CertificadoNovoId { get; set; }
     public decimal Quantidade { get; set; } = 1;
+    // BUG-118: autorização R03 na troca (espelha RetiradaItemInput; supervisor autenticado).
+    public bool TamanhoAutorizado { get; set; }
+    public string? AutorizadoPor { get; set; }
+    public string? MotivoAutorizacao { get; set; }
+    public Guid? SupervisorUsuarioId { get; set; }
+    public string? SupervisorSenha { get; set; }
+    // BUG-118: o novo tamanho passa a ser o fixado do funcionário (R03/R04) após a troca.
+    public bool FixarTamanho { get; set; }
 }
 
 // ---- Ficha / PDF ----

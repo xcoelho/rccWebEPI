@@ -37,6 +37,7 @@
 - **Organização**: Setores, Funções, Centros de Custo (CRUD + importar/exportar; nome único por empresa).
 - **Estoque**: Produtos (tempo máximo de uso, tamanhos, certificados/CA, imagem, permite devolução, estoque mínimo), Armazéns/Pontos de Entrega, Saldos e Movimentações (ledger imutável). Badges: Sem estoque / Estoque baixo.
 - **Operação**: Grupos (regras de produtos com quantidade/período + treinamentos), Treinamentos (arquivos PDF e vídeos MP4/WebM com validação), Máquinas (canais, status, logs operacionais).
+- **Funcionários**: marcar **Desligado** desativa o usuário web vinculado, revoga a biometria facial ativa e remove a senha do dispositivo. Na importação em modo **atualizar**, só as colunas presentes no arquivo são alteradas e situação vazia mantém a atual.
 
 ## 5. Operação diária
 
@@ -47,7 +48,7 @@
 
 ## 6. Biometria facial e Ponto de Entrega
 
-- **Configurações → Biometria facial** (`/biometria`): parâmetros por empresa (**Exigir confirmação no Ponto de Entrega**, limiar de similaridade 70–95, vivacidade e fallbacks por senha do dispositivo/supervisor), cadastro/revogação da biometria e pontos de entrega.
+- **Configurações → Biometria facial** (`/biometria`): parâmetros por empresa (**Exigir confirmação no Ponto de Entrega**, limiar de similaridade 83–95, vivacidade e fallbacks por senha do dispositivo/supervisor), cadastro/revogação da biometria e pontos de entrega.
 - **Cadastro da biometria**: selecione o funcionário, colha o aceite do termo de consentimento exibido e clique em **Capturar e cadastrar** (ou **Recadastrar biometria**). São capturadas 3 imagens da câmera frontal; o servidor gera e guarda apenas o **template cifrado** — nenhuma foto é armazenada. **Revogar biometria** apaga o template e registra auditoria.
 - **Pontos de entrega e pareamento**: cadastre o ponto vinculado a um armazém tipo Ponto de Entrega, gere um **código de pareamento** (válido 15 minutos, uso único) e digite-o no tablet em `/entrega/parear` (pareamento válido por 180 dias); **Revogar ponto** desconecta o tablet.
 - **Operação no posto**: com a confirmação facial ativa, a retirada tradicional é recusada e aponta para o Ponto de Entrega. O operador (permissão **Ponto de Entrega**, Editar) prepara a entrega no tablet; o funcionário confirma pela câmera (3 capturas, similaridade + vivacidade) ou por fallback autorizado. Indisponibilidade do motor facial **falha fechada** (sem bypass).

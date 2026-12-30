@@ -135,7 +135,7 @@
 <p>Menu <span class="menu">Organização → Funcionários</span>:</p>
 <ol class="passos">
   <li><strong>Novo funcionário</strong> (modal): nome, matrícula, e-mail, data de admissão, setor, função, centro de custo principal e secundário, grupo de EPI e tipo de acesso. Depois de criado, o cadastro completo abre para edição.</li>
-  <li><strong>Filtros:</strong> busca (nome/matrícula/e-mail), situação (Ativo/Inativo/Desligado), setor, função, centro de custo e grupo. <strong>Exportar/Importar</strong> seguem o mesmo padrão dos catálogos (modelo com colunas Nome, Matricula, Email, DataAdmissao, Situacao, Setor, Funcao, CentroCusto, CentroCusto2, Grupo).</li>
+  <li><strong>Filtros:</strong> busca (nome/matrícula/e-mail), situação (Ativo/Inativo/Desligado), setor, função, centro de custo e grupo. <strong>Exportar/Importar</strong> seguem o mesmo padrão dos catálogos (modelo com colunas Nome, Matricula, Email, DataAdmissao, Situacao, Setor, Funcao, CentroCusto, CentroCusto2, Grupo). Na importação em modo <strong>atualizar</strong>, só as colunas presentes no arquivo são alteradas e situação vazia mantém a atual.</li>
   <li><strong>Editar</strong> tem 4 abas:</li>
 </ol>
 <ul>
@@ -144,7 +144,7 @@
   <li><strong>Produtos bloqueados:</strong> itens que o funcionário não pode retirar (máximo 10).</li>
   <li><strong>Acesso:</strong> senha do dispositivo (usada como fallback no Ponto de Entrega — definir/remover com botões próprios) e cartão de acesso web com atalho para Usuários Web.</li>
 </ul>
-<div class="atencao">Funcionário com histórico (retiradas, treinamentos, fichas) <strong>não pode ser excluído</strong> — use a situação <strong>Desligado/Inativo</strong> para preservar o histórico. A exclusão só vale para cadastros sem nenhum vínculo.</div>
+<div class="atencao">Funcionário com histórico (retiradas, treinamentos, fichas) <strong>não pode ser excluído</strong> — use a situação <strong>Desligado/Inativo</strong> para preservar o histórico. A exclusão só vale para cadastros sem nenhum vínculo. Marcar <strong>Desligado</strong> também desativa o usuário web vinculado, revoga a biometria facial ativa e remove a senha do dispositivo.</div>
 
 <h2 id="estoque">6. Estoque: produtos, armazéns, saldos e movimentações</h2>
 <h3>6.1 Produtos (EPIs)</h3>
@@ -208,7 +208,7 @@
 <p>Menu <span class="menu">Configurações → Biometria facial</span>, card <strong>Parâmetros da empresa</strong>:</p>
 <ul>
   <li><strong>Exigir confirmação facial</strong> nas entregas (liga todo o fluxo).</li>
-  <li><strong>Limiar de similaridade</strong> (70–95): quanto maior, mais rigoroso — menos falsos positivos, mais recusas legítimas. Comece pelo padrão e ajuste com dados reais de uso.</li>
+  <li><strong>Limiar de similaridade</strong> (83–95): quanto maior, mais rigoroso — menos falsos positivos, mais recusas legítimas. Comece pelo padrão e ajuste com dados reais de uso.</li>
   <li><strong>Exigir vivacidade</strong> (prova de pessoa presente) — recomendado manter ligado.</li>
   <li><strong>Permitir fallback por senha do dispositivo</strong> e <strong>por supervisor</strong> — ligue só os métodos que a operação realmente usa; todo fallback é registrado com motivo.</li>
 </ul>

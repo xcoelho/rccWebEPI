@@ -95,9 +95,11 @@ public sealed class FichaService
         }
 
         var linhas = new List<FichaMovimentacaoLinha>();
+        // BUG-117: a ficha é documento de comprovação (NR-6) — só retiradas efetivamente entregues;
+        // tentativas recusadas no Ponto de Entrega (Status = Cancelada) não entram.
         var retiradas = await _db.Retiradas.Include(r => r.Armazem).Include(r => r.Itens).ThenInclude(i => i.Produto)
             .Include(r => r.Itens).ThenInclude(i => i.Tamanho).Include(r => r.Itens).ThenInclude(i => i.Certificado)
-            .Where(r => r.FuncionarioId == funcionarioId && r.EmpresaId == empresaId)
+            .Where(r => r.FuncionarioId == funcionarioId && r.EmpresaId == empresaId && r.Status == StatusRetirada.Entregue)
             .OrderByDescending(r => r.DataEntrega).ToListAsync(ct);
         var confirmacoes = await _db.ConfirmacoesEntrega.AsNoTracking()
             .Where(c => c.EmpresaId == empresaId && c.FuncionarioId == funcionarioId)

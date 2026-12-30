@@ -198,6 +198,8 @@ public class DevolucaoNovaVm
 
 public class TrocaNovaVm
 {
+    // BUG-118: supervisores elegíveis para a autorização R03 na troca (tamanho divergente).
+    public List<SupervisorOpcao> Supervisores { get; set; } = new();
     public List<Funcionario> Funcionarios { get; set; } = new();
     public List<Armazem> Armazens { get; set; } = new();
     public Guid? FuncionarioId { get; set; }

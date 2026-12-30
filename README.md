@@ -70,7 +70,7 @@ recusa a operação e aponta para o Ponto de Entrega.
 
 - Admin: **Configurações › Biometria facial** (`/biometria`) — consentimento, captura/revogação
   do template (cifrado via Data Protection `NewWebEpi.BiometriaTemplate.v1`, sem imagens),
-  parâmetros (limiar 70–95, vivacidade, fallbacks) e pontos de entrega com código de pareamento.
+  parâmetros (limiar 83–95, vivacidade, fallbacks) e pontos de entrega com código de pareamento.
 - Operador: **Transações › Ponto de Entrega** (`/entrega`) — acessa após parear o tablet
   (`/entrega/parear`) e exige permissão `ponto_entrega`.
 - Reconhecimento facial: contrato `IFaceBiometriaService`. Em Development/testes

@@ -2646,6 +2646,9 @@ namespace NewWebEpi.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("AutorizadoPor")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<Guid?>("CertificadoDevolvidoId")
                         .HasColumnType("uniqueidentifier");
 
@@ -2654,6 +2657,9 @@ namespace NewWebEpi.Infrastructure.Migrations
 
                     b.Property<Guid>("EmpresaId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("MotivoAutorizacao")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<Guid>("ProdutoDevolvidoId")
                         .HasColumnType("uniqueidentifier");
@@ -2664,6 +2670,9 @@ namespace NewWebEpi.Infrastructure.Migrations
                     b.Property<decimal>("Quantidade")
                         .HasPrecision(18, 4)
                         .HasColumnType("decimal(18,4)");
+
+                    b.Property<bool>("TamanhoAutorizado")
+                        .HasColumnType("bit");
 
                     b.Property<Guid>("TamanhoDevolvidoId")
                         .HasColumnType("uniqueidentifier");

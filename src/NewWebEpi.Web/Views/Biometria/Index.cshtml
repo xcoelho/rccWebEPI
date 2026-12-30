@@ -179,7 +179,7 @@
             @Html.AntiForgeryToken()
             <div class="form-grid">
                 <label class="check-field"><input type="checkbox" name="exigirConfirmacao" value="true" checked="@Model.Config.ExigirConfirmacao" /> Exigir confirmação no Ponto de Entrega</label>
-                <label class="field"><span>Limiar mínimo de similaridade (70–95)</span><input type="number" name="limiarSimilaridade" min="70" max="95" value="@Model.Config.LimiarSimilaridade" required /></label>
+                <label class="field"><span>Limiar mínimo de similaridade (83–95)</span><input type="number" name="limiarSimilaridade" min="83" max="95" value="@Model.Config.LimiarSimilaridade" required /></label>
                 <label class="check-field"><input type="checkbox" name="exigirVivacidade" value="true" checked="@Model.Config.ExigirVivacidade" /> Exigir vivacidade (anti-spoofing)</label>
                 <label class="check-field"><input type="checkbox" name="permitirFallbackSenha" value="true" checked="@Model.Config.PermitirFallbackSenha" /> Permitir fallback com senha do dispositivo</label>
                 <label class="check-field"><input type="checkbox" name="permitirFallbackSupervisor" value="true" checked="@Model.Config.PermitirFallbackSupervisor" /> Permitir fallback com supervisor</label>

@@ -82,7 +82,7 @@ else if (Model.Funcionario != null)
                     </div>
                     <div class="table-wrap">
                         <table class="table">
-                            <thead><tr><th>Item devolvido</th><th class="right">Disponível</th><th>Quantidade</th><th>Novo produto / tamanho / certificado</th></tr></thead>
+                            <thead><tr><th>Item devolvido</th><th class="right">Disponível</th><th>Quantidade</th><th>Novo produto / tamanho / certificado</th><th>Autorização de tamanho / fixado</th></tr></thead>
                             <tbody>
                                 @for (var i = 0; i < Model.ItensElegiveis.Count; i++)
                                 {
@@ -119,6 +119,16 @@ else if (Model.Funcionario != null)
                                             <select class="input" name="novoCertificado_@i" data-certificado-select>
                                                 <option value="">Nenhum certificado</option>
                                             </select>
+                                        </td>
+                                        <td style="min-width:230px">
+                                            <label class="check-field" style="margin-bottom:6px"><input type="checkbox" name="autorizado_@i" value="true" /> Autorizado</label>
+                                            <select class="input" name="supervisor_@i" style="margin-bottom:6px">
+                                                <option value="">Supervisor (conta)…</option>
+                                                @foreach (var s in Model.Supervisores) { <option value="@s.Id">@s.Nome</option> }
+                                            </select>
+                                            <input class="input" type="password" name="supervisorSenha_@i" placeholder="Senha do supervisor" style="margin-bottom:6px" autocomplete="off" />
+                                            <input class="input" name="motivo_@i" placeholder="Motivo (se tamanho divergente)" style="margin-bottom:6px" />
+                                            <label class="check-field"><input type="checkbox" name="fixarTamanho_@i" value="true" /> Novo tamanho passa a ser o fixado</label>
                                         </td>
                                     </tr>
                                 }

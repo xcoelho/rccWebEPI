@@ -525,8 +525,16 @@ public class TrocasController : BaseController
             var ids = Tenant.SetoresPermitidos.ToList();
             funcs = funcs.Where(f => f.SetorId != null && ids.Contains(f.SetorId.Value));
         }
+        // BUG-118: candidatos a supervisor da R03 na troca (mesma regra da retirada).
+        var supervisores = await (from u in Db.Users.AsNoTracking()
+            where u.EmpresaId == EmpresaId && u.Ativo && u.TipoEscopo == TipoEscopoUsuario.Empresa
+                && u.NivelAcessoId != null
+                && Db.NiveisAcessoPermissoes.Any(p => p.EmpresaId == EmpresaId && p.NivelAcessoId == u.NivelAcessoId.Value && p.Editar)
+            orderby u.NomeExibicao
+            select new SupervisorOpcao(u.Id, u.NomeExibicao ?? u.Email ?? u.UserName ?? "Supervisor")).ToListAsync(ct);
         var vm = new TrocaNovaVm
         {
+            Supervisores = supervisores,
             Funcionarios = await funcs.OrderBy(f => f.Nome).ToListAsync(ct),
             Armazens = await Db.Armazens.Where(a => a.EmpresaId == EmpresaId && a.Ativo).OrderBy(a => a.Nome).ToListAsync(ct),
             FuncionarioId = funcionarioId, ArmazemId = armazemId,
@@ -578,10 +586,19 @@ public class TrocasController : BaseController
             var novoTamanhoId = Guid.TryParse(form[$"novoTamanho_{idx}"], out var nt) ? nt : Guid.Empty;
             Guid? novoCertId = Guid.TryParse(form[$"novoCertificado_{idx}"], out var nc) ? nc : null;
             var qtd = QuantidadeParse.Tentar(form[$"quantidade_{idx}"], out var q) ? q : 0m;
+            // BUG-118: R03 na troca (supervisor/senha/motivo) + "o novo tamanho passa a ser o fixado".
+            var aut = form[$"autorizado_{idx}"].ToString();
+            var autorizado = aut is "true" or "on" or "1";
+            Guid? supId = Guid.TryParse(form[$"supervisor_{idx}"], out var s) ? s : null;
+            var fixarTxt = form[$"fixarTamanho_{idx}"].ToString();
+            var fixar = fixarTxt is "true" or "on" or "1";
             input.Itens.Add(new TrocaItemInput
             {
                 ProdutoDevolvidoId = devProdutoId, TamanhoDevolvidoId = devTamanhoId, CertificadoDevolvidoId = devCertId,
-                ProdutoNovoId = novoProdutoId, TamanhoNovoId = novoTamanhoId, CertificadoNovoId = novoCertId, Quantidade = qtd
+                ProdutoNovoId = novoProdutoId, TamanhoNovoId = novoTamanhoId, CertificadoNovoId = novoCertId, Quantidade = qtd,
+                TamanhoAutorizado = autorizado, AutorizadoPor = form[$"autorizadoPor_{idx}"],
+                MotivoAutorizacao = form[$"motivo_{idx}"], SupervisorUsuarioId = supId,
+                SupervisorSenha = form[$"supervisorSenha_{idx}"], FixarTamanho = fixar
             });
         }
         if (input.Itens.Count == 0) { Erro("Selecione ao menos um item para troca."); return Redirect($"/trocas/nova?funcionarioId={funcionarioId}&armazemId={armazemId}"); }

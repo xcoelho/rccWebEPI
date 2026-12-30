@@ -49,7 +49,7 @@ public sealed class TransacaoService : ITransacaoService
             Quantidade = i.Quantidade, TamanhoAutorizado = i.TamanhoAutorizado,
             AutorizadoPor = i.AutorizadoPor, MotivoAutorizacao = i.MotivoAutorizacao,
             SupervisorUsuarioId = i.SupervisorUsuarioId, SupervisorSenha = i.SupervisorSenha,
-            R03JaAutorizada = i.R03JaAutorizada
+            R03JaAutorizada = i.R03JaAutorizada, IsencaoR05Troca = i.IsencaoR05Troca
         }).ToList()
     };
 
@@ -136,7 +136,9 @@ public sealed class TransacaoService : ITransacaoService
             // R05 — período mínimo do grupo: antes da janela de vencimento, nova
             // entrega do mesmo EPI é recusada. Libera quando "a vencer" (dentro
             // da janela) ou vencido (R02 manda repor).
-            if (ultimaPorProduto.TryGetValue(item.ProdutoId, out var ultimaEntrega))
+            // BUG-118: na troca do MESMO produto (defeito/tamanho), o item devolvido é
+            // substituído — a R05 não pode bloquear; a marca só é definida pelo serviço.
+            if (!item.IsencaoR05Troca && ultimaPorProduto.TryGetValue(item.ProdutoId, out var ultimaEntrega))
             {
                 var vencR05 = DateOnly.FromDateTime(_dt.ParaLocal(ultimaEntrega).DateTime).AddDays(gp.PeriodoDias);
                 var (statusR05, _) = Regras.CalcularStatusUso(vencR05, _dt.Hoje, regras.JanelaAvisoVencimentoDias);
@@ -180,6 +182,9 @@ public sealed class TransacaoService : ITransacaoService
             foreach (var gp in grupoProdutos)
             {
                 if (gp.Produto == null) continue;
+                // BUG-123: produto inativo não pode ser entregue (validado no item acima) nem exigido
+                // pela R02 — senão o funcionário fica travado para qualquer retirada.
+                if (!gp.Produto.Ativo) continue;
                 if (bloqueados.Contains(gp.ProdutoId)) continue;
                 if (!Regras.ExigeReposicao(gp.Produto.RetiradaObrigatoria, regras.RetiradaObrigatoria)) continue;
                 if (!ultimaPorProduto.TryGetValue(gp.ProdutoId, out var ultima)) continue;
@@ -218,8 +223,13 @@ public sealed class TransacaoService : ITransacaoService
 
     public async Task<OperacaoResultado> ValidarRetiradaAsync(RetiradaInput input, CancellationToken ct = default)
     {
-        var (contexto, falha) = await ConstruirValidarAsync(CopiarInput(input), validarEstoque: true, ct);
+        var copia = CopiarInput(input);
+        var (contexto, falha) = await ConstruirValidarAsync(copia, validarEstoque: true, ct);
         if (falha != null || contexto == null) return falha ?? OperacaoResultado.Falha("Não foi possível validar a retirada.");
+        // BUG-129: a validação autentica o supervisor na cópia; devolve o nome AUTENTICADO ao
+        // chamador (a entrega pendente não pode gravar o texto livre digitado no formulário).
+        for (var i = 0; i < input.Itens.Count && i < copia.Itens.Count; i++)
+            if (input.Itens[i].TamanhoAutorizado) input.Itens[i].AutorizadoPor = copia.Itens[i].AutorizadoPor;
         return OperacaoResultado.Sucesso(mensagem: "Pré-validação concluída.");
     }
 
@@ -821,6 +831,9 @@ public sealed class TransacaoService : ITransacaoService
         // situação do funcionário, R01 (grupo), R05 (bloqueio), R03 (tamanho fixado),
         // R06 (duplicidade), certificado/tamanho e estoque. R02 (reposição de todos os
         // vencidos) fica fora: a troca substitui um item, não é uma retirada completa.
+        // BUG-118: a R05 é isentada apenas quando o produto novo é o mesmo que o devolvido
+        // (troca por defeito/tamanho) — marca definida aqui, nunca pelo formulário.
+        // A autorização R03 (supervisor/senha/motivo) agora também vale para a troca.
         var novoInput = new RetiradaInput
         {
             FuncionarioId = input.FuncionarioId,
@@ -828,7 +841,11 @@ public sealed class TransacaoService : ITransacaoService
             Itens = input.Itens.Select(i => new RetiradaItemInput
             {
                 ProdutoId = i.ProdutoNovoId, TamanhoId = i.TamanhoNovoId,
-                CertificadoId = i.CertificadoNovoId, Quantidade = i.Quantidade
+                CertificadoId = i.CertificadoNovoId, Quantidade = i.Quantidade,
+                TamanhoAutorizado = i.TamanhoAutorizado, AutorizadoPor = i.AutorizadoPor,
+                MotivoAutorizacao = i.MotivoAutorizacao, SupervisorUsuarioId = i.SupervisorUsuarioId,
+                SupervisorSenha = i.SupervisorSenha,
+                IsencaoR05Troca = i.ProdutoNovoId == i.ProdutoDevolvidoId
             }).ToList()
         };
         var (contexto, falhaValidacao) = await ConstruirValidarAsync(novoInput, validarEstoque: true, ct, validarR02: false);
@@ -884,8 +901,10 @@ public sealed class TransacaoService : ITransacaoService
                 return OperacaoResultado.Falha(errosR07);
             }
 
-            foreach (var item in input.Itens)
+            for (var idx = 0; idx < input.Itens.Count; idx++)
             {
+                var item = input.Itens[idx];
+                var itemNovo = novoInput.Itens[idx];
                 var dev = produtos[item.ProdutoDevolvidoId];
                 var novo = produtos[item.ProdutoNovoId];
                 var baixou = await _motor.BaixarAsync(input.ArmazemId, novo.Id, item.TamanhoNovoId, item.CertificadoNovoId, item.Quantidade,
@@ -906,8 +925,31 @@ public sealed class TransacaoService : ITransacaoService
                     EmpresaId = empresaId.Value, TrocaId = troca.Id,
                     ProdutoDevolvidoId = dev.Id, TamanhoDevolvidoId = item.TamanhoDevolvidoId, CertificadoDevolvidoId = item.CertificadoDevolvidoId,
                     ProdutoNovoId = novo.Id, TamanhoNovoId = item.TamanhoNovoId, CertificadoNovoId = item.CertificadoNovoId,
-                    Quantidade = item.Quantidade, TotalUnidades = item.Quantidade * (novo.UnidadesPorEmbalagem ?? 1)
+                    Quantidade = item.Quantidade, TotalUnidades = item.Quantidade * (novo.UnidadesPorEmbalagem ?? 1),
+                    // BUG-118: persiste a autorização R03 (mesmo padrão do RetiradaItem); o nome vem
+                    // do supervisor autenticado pela validação (itemNovo), nunca do formulário.
+                    TamanhoAutorizado = itemNovo.TamanhoAutorizado,
+                    AutorizadoPor = itemNovo.TamanhoAutorizado ? itemNovo.AutorizadoPor?.Trim() : null,
+                    MotivoAutorizacao = itemNovo.TamanhoAutorizado ? itemNovo.MotivoAutorizacao?.Trim() : null
                 });
+
+                // BUG-118: opcionalmente, o novo tamanho passa a ser o fixado do funcionário (R03/R04).
+                if (item.FixarTamanho)
+                {
+                    var fix = func.TamanhosFixados.FirstOrDefault(f => f.ProdutoId == novo.Id);
+                    if (fix == null)
+                    {
+                        fix = new FuncionarioTamanhoFixado
+                        {
+                            EmpresaId = empresaId.Value, FuncionarioId = func.Id, ProdutoId = novo.Id, RegraBloqueio = 0
+                        };
+                        func.TamanhosFixados.Add(fix);
+                        _db.FuncionarioTamanhosFixados.Add(fix);
+                    }
+                    fix.TamanhoId = item.TamanhoNovoId;
+                    fix.TamanhoSugeridoId = item.TamanhoNovoId;
+                    fix.AtualizadoEmUtc = _dt.UtcNow;
+                }
             }
             _db.Trocas.Add(troca);
             _db.LogsOperacionais.Add(new LogOperacional

@@ -77,10 +77,17 @@ public sealed class JobsTenantTests
             var ponto = await dbSeed.PontosEntrega.AsNoTracking().FirstOrDefaultAsync(p => p.EmpresaId == empresaId);
             var func = await dbSeed.Funcionarios.AsNoTracking().FirstOrDefaultAsync(f => f.EmpresaId == empresaId);
             var arm = await dbSeed.Armazens.AsNoTracking().FirstOrDefaultAsync(a => a.EmpresaId == empresaId);
-            Assert.NotNull(ponto); Assert.NotNull(func); Assert.NotNull(arm);
+            Assert.NotNull(func); Assert.NotNull(arm);
+            if (ponto == null)
+            {
+                // Autossuficiência: o seed não cria PontoEntrega (antes dependia de resíduo de outra rodada).
+                ponto = new PontoEntrega { EmpresaId = empresaId, Nome = $"Ponto Job {Guid.NewGuid():N}", ArmazemId = arm!.Id, Ativo = true };
+                dbSeed.PontosEntrega.Add(ponto);
+                await dbSeed.SaveChangesAsync();
+            }
             var entrega = new EntregaPendente
             {
-                EmpresaId = empresaId, FuncionarioId = func!.Id, ArmazemId = arm!.Id, PontoEntregaId = ponto!.Id,
+                EmpresaId = empresaId, FuncionarioId = func!.Id, ArmazemId = arm!.Id, PontoEntregaId = ponto.Id,
                 OperadorUsuarioId = Guid.NewGuid(), Status = StatusEntregaPendente.AguardandoConfirmacao,
                 Origem = OrigemEntrega.Online, CriadaEmUtc = DateTimeOffset.UtcNow.AddMinutes(-20),
                 ExpiraEmUtc = DateTimeOffset.UtcNow.AddMinutes(-5)

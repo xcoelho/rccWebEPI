@@ -26,13 +26,8 @@ https:// {
 }
 
 # BUG-114: porta 80 redireciona para HTTPS (o bloco on-demand não gera redirect automático).
-# O desafio ACME HTTP-01 fica no proxy reverso (handle antes do redirect).
+# BUG-119: o Caddy já atende o desafio ACME HTTP-01 internamente (antes das rotas);
+# o antigo handle @acme fazia reverse_proxy para caddy:80 (o próprio container) → loop.
 http:// {
-	@acme path /.well-known/acme-challenge/*
-	handle @acme {
-		reverse_proxy caddy:80
-	}
-	handle {
-		redir https://{host}{uri} 308
-	}
+	redir https://{host}{uri} 308
 }

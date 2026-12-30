@@ -112,6 +112,10 @@ public class TrocaItem : EntityBase, ITenantEntity
     public Guid? CertificadoNovoId { get; set; }
     public decimal Quantidade { get; set; } = 1;
     public decimal TotalUnidades { get; set; } = 1;
+    // BUG-118: autorização R03 do novo tamanho (espelha RetiradaItem).
+    public bool TamanhoAutorizado { get; set; }
+    public string? AutorizadoPor { get; set; }
+    public string? MotivoAutorizacao { get; set; }
 }
 
 public class TempoUsoEpiSnapshot : EntityBase, ITenantEntity

@@ -141,16 +141,16 @@
   }
   window.mostrarToast = mostrarToast;
 
-  /* ---------- Validação do limiar facial (70–95): feedback claro ---------- */
+  /* ---------- Validação do limiar facial (83–95): feedback claro ---------- */
   document.addEventListener('submit', e => {
     const form = e.target.closest('form[data-validar-limiar]');
     if (!form) return;
     const inp = form.querySelector('input[name=limiarSimilaridade]');
     if (!inp) return;
     const v = Number(inp.value);
-    if (!Number.isFinite(v) || v < 70 || v > 95) {
+    if (!Number.isFinite(v) || v < 83 || v > 95) {
       e.preventDefault();
-      mostrarToast('error', 'O limiar mínimo de similaridade deve ficar entre 70 e 95.');
+      mostrarToast('error', 'O limiar mínimo de similaridade deve ficar entre 83 e 95.');
       inp.focus(); inp.select();
     }
   }, true);

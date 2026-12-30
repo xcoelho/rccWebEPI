@@ -68,7 +68,8 @@ public interface IBiometriaTemplateProtector
 public static class RegrasBiometria
 {
     public const string VersaoConsentimentoAtual = "1.0";
-    public const int LimiarMinimo = 70;
+    // BUG-130: nota 70 = cosseno 0,40 (permissivo demais para Facenet512); mínimo 83 (~0,66).
+    public const int LimiarMinimo = 83;
     public const int LimiarMaximo = 95;
     public const int LimiarPadrao = 85;
     public const int QualidadeMinimaCadastro = 60;

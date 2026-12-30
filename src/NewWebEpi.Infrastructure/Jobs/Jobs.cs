@@ -94,6 +94,9 @@ public sealed class ManutencaoJobs
     {
         await LimparEntregasExpiradas();
         await PurgarAuditoriaAsync();
+        // BUG-128: as duas etapas acima rodam cross-empresa com bypass; o laço abaixo usa
+        // escopo por empresa (DefinirEmpresa) sem bypass — desliga explicitamente.
+        _tenant.DefinirBypass(false);
         var empresas = await _db.Empresas.Where(e => e.Ativo).Select(e => e.Id).ToListAsync();
         foreach (var id in empresas)
         {

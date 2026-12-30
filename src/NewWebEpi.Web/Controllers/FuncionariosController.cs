@@ -191,9 +191,46 @@ public class FuncionariosController : BaseController
         { Erro("Já existe um funcionário com esta matrícula."); return Redirect($"/funcionarios/editar/{id}?tab=geral"); }
         var erroRef = await ValidarReferenciasAsync(func, ct);
         if (erroRef != null) { Erro(erroRef); return Redirect($"/funcionarios/editar/{id}?tab=geral"); }
+        // BUG-122: desligar corta o acesso (usuário web inativo, biometria revogada, senha removida).
+        var desligouAcesso = func.Situacao == SituacaoFuncionario.Desligado && await AplicarDesligamentoAsync(func, ct);
         await Db.SaveChangesAsync(ct);
+        if (desligouAcesso)
+            await Audit.RegistrarAsync("DesligarAcesso", "Funcionario", id.ToString(),
+                "Funcionário desligado: acesso web desativado, biometria revogada e senha do dispositivo removida.");
         Ok("Dados do funcionário atualizados.");
         return Redirect($"/funcionarios/editar/{id}?tab=geral");
+    }
+
+    // BUG-122: ao marcar Desligado, desativa o usuário web vinculado (renovando o security stamp),
+    // revoga a biometria ativa (apagando o template) e remove a senha do dispositivo.
+    private async Task<bool> AplicarDesligamentoAsync(Funcionario func, CancellationToken ct)
+    {
+        var alterou = false;
+        var usuario = await Db.Users.FirstOrDefaultAsync(u => u.EmpresaId == EmpresaId && u.FuncionarioId == func.Id, ct);
+        if (usuario != null && usuario.Ativo)
+        {
+            usuario.Ativo = false;
+            usuario.SecurityStamp = Guid.NewGuid().ToString();
+            alterou = true;
+        }
+        var agora = Dt.UtcNow;
+        var biometrias = await Db.FuncionarioBiometrias
+            .Where(b => b.EmpresaId == EmpresaId && b.FuncionarioId == func.Id && b.Status == StatusBiometria.Ativa).ToListAsync(ct);
+        foreach (var b in biometrias)
+        {
+            b.Status = StatusBiometria.Revogada;
+            b.TemplateProtegido = "";
+            b.RevogadoEmUtc = agora;
+            b.RevogadoPorUsuarioId = UserAtual.Id;
+            b.RevogadoMotivo = "Desligamento do funcionário";
+            alterou = true;
+        }
+        if (func.SenhaDispositivoHash != null)
+        {
+            func.SenhaDispositivoHash = null;
+            alterou = true;
+        }
+        return alterou;
     }
 
     [HttpPost]
@@ -379,6 +416,12 @@ public class FuncionariosController : BaseController
                 foreach (var k in chaves) if (linha.TryGetValue(k, out var v)) return (v ?? "").Trim();
                 return "";
             }
+            // BUG-121: no modo atualizar, só altera os campos cujas colunas existem no arquivo.
+            bool TemColuna(params string[] chaves)
+            {
+                foreach (var k in chaves) if (linha.ContainsKey(k)) return true;
+                return false;
+            }
             var nome = Val("Nome"); var matricula = Val("Matricula", "Matrícula");
             if (nome.Length == 0 || matricula.Length == 0) { resultado.Erros.Add(new ImportErro(num, "Nome e Matrícula são obrigatórios.")); continue; }
             var email = Val("Email", "E-mail"); if (email.Length > 0 && !email.Contains('@')) { resultado.Erros.Add(new ImportErro(num, "E-mail inválido.")); continue; }
@@ -390,11 +433,16 @@ public class FuncionariosController : BaseController
                 { resultado.Erros.Add(new ImportErro(num, "DataAdmissao inválida (use dd/MM/yyyy).")); continue; }
                 admissao = d;
             }
-            var sit = Val("Situacao", "Situação").ToLowerInvariant() switch { "" or "ativo" or "1" => SituacaoFuncionario.Ativo, "inativo" or "2" => SituacaoFuncionario.Inativo, "desligado" or "3" => SituacaoFuncionario.Desligado, _ => (SituacaoFuncionario?)null };
-            if (sit == null) { resultado.Erros.Add(new ImportErro(num, "Situacao inválida (Ativo, Inativo ou Desligado).")); continue; }
+            // BUG-121: situação vazia/ausente mantém a atual no modo atualizar (não reativa desligados);
+            // na criação o padrão continua Ativo.
+            var sitTexto = Val("Situacao", "Situação").ToLowerInvariant();
+            SituacaoFuncionario? sit = sitTexto switch { "ativo" or "1" => SituacaoFuncionario.Ativo, "inativo" or "2" => SituacaoFuncionario.Inativo, "desligado" or "3" => SituacaoFuncionario.Desligado, _ => null };
+            if (sitTexto.Length > 0 && sit == null) { resultado.Erros.Add(new ImportErro(num, "Situacao inválida (Ativo, Inativo ou Desligado).")); continue; }
+            var existente = await Db.Funcionarios.FirstOrDefaultAsync(f => f.EmpresaId == EmpresaId && f.Matricula.ToLower() == matricula.ToLower(), ct);
             Setor? setor = null; var setorNome = Val("Setor");
             if (setorNome.Length > 0) { setor = setores.FirstOrDefault(x => x.Nome.Equals(setorNome, StringComparison.OrdinalIgnoreCase)); if (setor == null) { resultado.Erros.Add(new ImportErro(num, $"Setor \"{setorNome}\" não encontrado.")); continue; } }
-            if (RestricaoSetoresAtiva && (setor == null || !SetorPermitido(setor.Id))) { resultado.Erros.Add(new ImportErro(num, "Setor não permitido para o seu nível de acesso.")); continue; }
+            // BUG-121: sem a coluna Setor num update, o setor atual é preservado (validado no bloco do existente).
+            if (RestricaoSetoresAtiva && (existente == null || TemColuna("Setor")) && (setor == null || !SetorPermitido(setor.Id))) { resultado.Erros.Add(new ImportErro(num, "Setor não permitido para o seu nível de acesso.")); continue; }
             Funcao? funcao = null; var funcaoNome = Val("Funcao", "Função");
             if (funcaoNome.Length > 0) { funcao = funcoes.FirstOrDefault(x => x.Nome.Equals(funcaoNome, StringComparison.OrdinalIgnoreCase)); if (funcao == null) { resultado.Erros.Add(new ImportErro(num, $"Função \"{funcaoNome}\" não encontrada.")); continue; } }
             CentroCusto? cc = null; var ccNome = Val("CentroCusto");
@@ -404,14 +452,23 @@ public class FuncionariosController : BaseController
             Grupo? grupo = null; var grupoNome = Val("Grupo");
             if (grupoNome.Length > 0) { grupo = grupos.FirstOrDefault(x => x.Nome.Equals(grupoNome, StringComparison.OrdinalIgnoreCase)); if (grupo == null) { resultado.Erros.Add(new ImportErro(num, $"Grupo \"{grupoNome}\" não encontrado.")); continue; } }
 
-            var existente = await Db.Funcionarios.FirstOrDefaultAsync(f => f.EmpresaId == EmpresaId && f.Matricula.ToLower() == matricula.ToLower(), ct);
             if (existente != null)
             {
                 if (!SetorPermitido(existente.SetorId)) { resultado.Erros.Add(new ImportErro(num, "Funcionário fora dos setores permitidos para o seu nível de acesso.")); continue; }
                 if (modo == "criar") { resultado.Erros.Add(new ImportErro(num, "Já existe funcionário com esta matrícula.")); continue; }
-                existente.Nome = nome; existente.Email = email.Length == 0 ? null : email; existente.DataAdmissao = admissao; existente.Situacao = sit.Value;
-                existente.SetorId = setor?.Id; existente.FuncaoId = funcao?.Id; existente.CentroCustoId = cc?.Id; existente.CentroCusto2Id = cc2?.Id; existente.GrupoId = grupo?.Id;
+                // BUG-121: altera somente os campos cujas colunas existem no arquivo.
+                existente.Nome = nome;
+                if (TemColuna("Email", "E-mail")) existente.Email = email.Length == 0 ? null : email;
+                if (TemColuna("DataAdmissao", "Admissão")) existente.DataAdmissao = admissao;
+                if (sit.HasValue) existente.Situacao = sit.Value;
+                if (TemColuna("Setor")) existente.SetorId = setor?.Id;
+                if (TemColuna("Funcao", "Função")) existente.FuncaoId = funcao?.Id;
+                if (TemColuna("CentroCusto")) existente.CentroCustoId = cc?.Id;
+                if (TemColuna("CentroCusto2")) existente.CentroCusto2Id = cc2?.Id;
+                if (TemColuna("Grupo")) existente.GrupoId = grupo?.Id;
                 existente.AtualizadoEmUtc = Dt.UtcNow;
+                // BUG-122: desligado perde acesso web, biometria e senha do dispositivo.
+                if (existente.Situacao == SituacaoFuncionario.Desligado) await AplicarDesligamentoAsync(existente, ct);
                 resultado.Atualizados++;
             }
             else
@@ -420,7 +477,7 @@ public class FuncionariosController : BaseController
                 Db.Funcionarios.Add(new Funcionario
                 {
                     EmpresaId = EmpresaId, Nome = nome, Matricula = matricula, Email = email.Length == 0 ? null : email, DataAdmissao = admissao,
-                    Situacao = sit.Value, SetorId = setor?.Id, FuncaoId = funcao?.Id, CentroCustoId = cc?.Id, CentroCusto2Id = cc2?.Id, GrupoId = grupo?.Id
+                    Situacao = sit ?? SituacaoFuncionario.Ativo, SetorId = setor?.Id, FuncaoId = funcao?.Id, CentroCustoId = cc?.Id, CentroCusto2Id = cc2?.Id, GrupoId = grupo?.Id
                 });
                 resultado.Criados++;
             }

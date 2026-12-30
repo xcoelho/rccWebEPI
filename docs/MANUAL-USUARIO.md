@@ -29,7 +29,7 @@ Erros comuns: senha incorreta mostra mensagem genérica (não revela qual dado f
 ## 4. Devolução e troca
 
 - **Devolução**: escolha funcionário e itens retirados (quantidade até o limite retirado). Itens cujo produto permite devolução voltam ao estoque automaticamente.
-- **Troca**: informe o produto devolvido e o novo (com tamanhos); os saldos são ajustados nos dois sentidos.
+- **Troca**: informe o produto devolvido e o novo (com tamanhos); os saldos são ajustados nos dois sentidos. Trocar pelo mesmo produto (defeito/tamanho) dispensa o período mínimo (R05); tamanho divergente do fixado exige autorização de supervisor (conta, senha e motivo) e o novo tamanho pode ser marcado como o fixado.
 
 ## 5. Ponto de Entrega e confirmação facial (tablet)
 

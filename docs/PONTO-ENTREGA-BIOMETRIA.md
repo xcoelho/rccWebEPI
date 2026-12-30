@@ -41,7 +41,7 @@ cifrado (Data Protection, propósito `NewWebEpi.BiometriaTemplate.v1`).
 | `GET /biometria` | `PodeEditar("biometria")` | Admin: lista/detalhe, consentimento, captura/revogação, parâmetros, pontos |
 | `POST /biometria/{funcionarioId}/capturar` | `biometria` + antiforgery + rate limit `facial` | JSON `{ consentimentoAceito, consentimentoVersao, frames[3] }` |
 | `POST /biometria/{funcionarioId}/revogar` | `biometria` | Apaga template (`TemplateProtegido = ""`) e registra auditoria |
-| `POST /biometria/config` | `biometria` | Limiar 70–95, vivacidade, `ExigirConfirmacao`, fallbacks |
+| `POST /biometria/config` | `biometria` | Limiar 83–95, vivacidade, `ExigirConfirmacao`, fallbacks |
 | `POST /biometria/pontos/salvar` | `biometria` | Cria/atualiza ponto de entrega (nome + armazém) |
 | `POST /biometria/pontos/{id}/codigo` | `biometria` | Gera código temporário (15 min, uso único, exibido uma vez) |
 | `POST /biometria/pontos/{id}/revogar` | `biometria` | Inativa posto, apaga token/código e desconecta o tablet |

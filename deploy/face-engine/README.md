@@ -11,7 +11,7 @@ compose (dev/prod); o web só alcança `http://face-engine:8000`.
   → `{ "template": "...", "engine": "...", "modelVersion": "...", "quality": 0-100 }`
   ou erro (`4xx`/`5xx` com `detail`).
 - `POST /v1/verify` (header `X-API-Key`):
-  `{ "template": "...", "frames": ["<base64 jpeg>", ...], "threshold": 70-95, "requireLiveness": true }`
+  `{ "template": "...", "frames": ["<base64 jpeg>", ...], "threshold": 83-95, "requireLiveness": true }`
   → `{ "score": 0-100, "liveness": true|false, "engine": "...", "modelVersion": "...", "quality": 0-100 }`
   ou erro (`5xx` em indisponibilidade — o NewWebEpi falha fechado, sem bypass).
 
@@ -30,7 +30,7 @@ gravados em `/home/engine/.deepface/weights` — o runtime é offline por padrã
 - `FACE_ENGINE_LIVENESS`: `on` (MiniFASNet) ou `off`.
 - Template: JSON `{"v":1,"model":"Facenet512","dim":512,"emb":[...]}` — embedding médio
   L2-normalizado dos 3 frames; o `score` 0–100 é `(cosine+1)/2*100` (comparado ao limiar
-  70–95 configurado na empresa).
+  83–95 configurado na empresa).
 
 Sem os pesos, o serviço só entra em modo stub determinístico (marcadores `DEV_*`) se
 `FACE_ENGINE_ALLOW_STUB=1` (dev/CI). Fora isso, `/health` reporta `"status":"erro"` com
